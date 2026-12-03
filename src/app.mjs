@@ -95,6 +95,15 @@ function cardOf(item) {
   if (item.url) {
     try { domain = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
   }
+  const m = item.meta && typeof item.meta === "object" ? item.meta : {};
+  const details = {};
+  for (const key of ["group", "fit", "status", "provenance", "section"]) {
+    if (typeof m[key] === "string" && m[key].trim()) details[key] = m[key].trim().slice(0, 240);
+  }
+  if (Array.isArray(m.tags)) {
+    const tags = m.tags.filter((t) => typeof t === "string" && t.trim()).slice(0, 12);
+    if (tags.length) details.tags = tags;
+  }
   return {
     id: item.id,
     title: item.title,
@@ -102,10 +111,11 @@ function cardOf(item) {
     body: item.body,
     url: item.url,
     domain,
-    origin: typeof item.meta?.origin === "string" ? item.meta.origin : null,
-    preview: [item.meta?.preview, item.meta?.image].find(isLocalImage) ?? null,
+    origin: typeof m.origin === "string" ? m.origin : null,
+    details: Object.keys(details).length ? details : null,
+    preview: [m.preview, m.image].find(isLocalImage) ?? null,
     // Visual dossier for brand-kit items: same-origin screenshots, motion, colours and type. Never a rating.
-    brandKit: item.meta?.brand_kit ? publicBrandKit(item.meta.brand_kit) : null,
+    brandKit: m.brand_kit ? publicBrandKit(m.brand_kit) : null,
   };
 }
 

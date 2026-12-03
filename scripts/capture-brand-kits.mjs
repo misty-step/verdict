@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(import.meta.url), "..", "..");
 const OUT = join(root, "public", "brand-kits");
-const PW = process.env.PLAYWRIGHT_CORE ?? "/tmp/pw/node_modules/playwright-core/index.mjs";
+const PW = process.env.PLAYWRIGHT_CORE ?? (existsSync("/tmp/pw/node_modules/playwright-core/index.mjs") ? "/tmp/pw/node_modules/playwright-core/index.mjs" : "playwright-core");
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const SITE_BUDGET_MS = 45_000;
 const CONCURRENCY = Number(process.env.KIT_CONCURRENCY ?? 2);
@@ -115,11 +115,37 @@ async function challenged(page, response) {
   return null;
 }
 
-async function settle(page) {
-  await page.waitForLoadState("load", { timeout: 8_000 }).catch(() => {});
-  await page.waitForLoadState("networkidle", { timeout: 2_500 }).catch(() => {});
+async function settle(page, { heroMedia = false } = {}) {
+  await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => {});
+  await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
   await page.evaluate(() => document.fonts?.ready).catch(() => {});
-  await page.waitForTimeout(700);
+  // Wait for above-the-fold images to finish decoding.
+  await page.waitForFunction(() => {
+    const vh = innerHeight;
+    const imgs = [...document.querySelectorAll("img")].filter((img) => {
+      const r = img.getBoundingClientRect();
+      return r.width > 16 && r.height > 16 && r.top < vh * 1.2 && r.bottom > 0;
+    });
+    return imgs.every((img) => img.complete && img.naturalWidth > 0);
+  }, null, { timeout: 4_000 }).catch(() => {});
+  if (heroMedia) {
+    // Wait for any above-the-fold hero <video> to reach a decoded frame (or poster) and settle cleanly.
+    await page.waitForFunction(() => {
+      const vh = innerHeight;
+      const vids = [...document.querySelectorAll("video")].filter((v) => {
+        const r = v.getBoundingClientRect();
+        return r.width > 80 && r.height > 80 && r.top < vh && r.bottom > 0;
+      });
+      if (!vids.length) return true;
+      return vids.every((v) => {
+        if (v.readyState >= 2 && v.videoWidth > 0) return v.paused || v.currentTime >= 1.2;
+        return Boolean(v.poster);
+      });
+    }, null, { timeout: 6_000 }).catch(() => {});
+    await page.waitForTimeout(2_500);
+  } else {
+    await page.waitForTimeout(900);
+  }
 }
 
 /** Close an ordinary cookie/consent banner so it doesn't cover the hero. Never touches anti-bot widgets. */
@@ -143,7 +169,7 @@ async function open(page, brandUrl, seedUrl) {
     let response = null, error = null;
     try {
       response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15_000 });
-      await settle(page);
+      await settle(page, { heroMedia: true });
     } catch (e) { error = e.message.split("\n")[0]; }
     const gate = error ? `navigation failed (${error})` : await challenged(page, response);
     visits.push({ url, status: response?.status() ?? null, gate });
@@ -415,7 +441,7 @@ async function captureOne(browser, item) {
       let mobileNote = null;
       try {
         const res = await mpage.goto(nav.finalUrl, { waitUntil: "domcontentloaded", timeout: 12_000 });
-        await settle(mpage);
+        await settle(mpage, { heroMedia: true });
         const gate = await challenged(mpage, res);
         if (gate) mobileNote = `mobile view gated (${gate}); not bypassed`;
         else await dismissConsent(mpage);

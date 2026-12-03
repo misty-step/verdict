@@ -11,17 +11,17 @@
         {
           "id": "aesthetic",
           "title": "Aesthetic craft",
-          "question": "Whose visual & interaction craft would you rather study?"
+          "question": "Which company's aesthetic craft — typography, visual restraint, motion, and surface polish — would you rather study?"
         },
         {
           "id": "product",
           "title": "Product model",
-          "question": "Whose product model & workflow design inspires you more?"
+          "question": "Which company's product & business model — what they build, how value compounds, and how they win customers — do you admire more?"
         },
         {
           "id": "work",
           "title": "Way of working",
-          "question": "Which team's problems & way of working would you rather collaborate with?"
+          "question": "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?"
         }
       ],
       "items": [
@@ -320,7 +320,7 @@
             "brand_kit": {
               "version": 1,
               "kit": "/brand-kits/anthropic/kit.json",
-              "captured_at": "2026-12-03T17:46:00.336Z",
+              "captured_at": "2026-12-03T19:47:32.484Z",
               "source_url": "https://www.anthropic.com/",
               "used_fallback": false,
               "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
@@ -843,17 +843,17 @@
         {
           "id": "product-name",
           "title": "Flagship product",
-          "question": "Which name feels stronger for a flagship software product?"
+          "question": "Which name carries more authority and staying power for a flagship software product?"
         },
         {
           "id": "systems-tool",
           "title": "Systems tool",
-          "question": "Which name fits a sharp developer/agent infrastructure tool?"
+          "question": "Which name fits a sharp developer CLI or agent infrastructure engine better?"
         },
         {
           "id": "memorable",
           "title": "Memorable",
-          "question": "Which name sticks in your head longer when spoken aloud?"
+          "question": "Which name is easier to pronounce, spell, and remember after hearing it aloud?"
         }
       ],
       "items": [
@@ -1220,17 +1220,17 @@
         {
           "id": "editorial",
           "title": "Editorial restraint",
-          "question": "Which reference nails editorial restraint & visual clarity better?"
+          "question": "Which reference achieves stronger editorial restraint — hierarchy, whitespace, and quiet typographic clarity?"
         },
         {
           "id": "density",
           "title": "Information density",
-          "question": "Which reference handles rich information density more gracefully?"
+          "question": "Which reference handles rich operational information density without clutter or fatigue?"
         },
         {
           "id": "warmth",
           "title": "Warmth",
-          "question": "Which reference feels warmer, calmer, and more timeless?"
+          "question": "Which reference feels warmer, calmer, and more timeless — like a well-made physical instrument?"
         }
       ],
       "items": [
