@@ -1,0 +1,143 @@
+{
+  "slug": "flexport",
+  "title": "Flexport",
+  "captured_at": "2026-12-03T17:48:44.275Z",
+  "source": {
+    "url": "https://www.flexport.com/",
+    "final_url": "https://www.flexport.com/",
+    "status": 200,
+    "brand_url": "https://www.flexport.com/",
+    "seed_url": "https://support.portal.flexport.com/hc/en-us/articles/115003016994-Understanding-Shipment-Statuses",
+    "used_fallback": false,
+    "page_title": "Freight Forwarding & Supply Chain Platform | Flexport"
+  },
+  "capture_note": null,
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/flexport/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/flexport/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/flexport/hero-mobile.webp",
+    "motion": "/brand-kits/flexport/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 4541,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#ffffff",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#000304",
+      "usage": "panel / section fill (div)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#595959",
+      "usage": "primary text (p), 7.0:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#39414d",
+      "usage": "secondary / muted text (span), 10.3:1 on background"
+    },
+    {
+      "role": "accent",
+      "hex": "#3048df",
+      "usage": "button / CTA fill"
+    },
+    {
+      "role": "accent-2",
+      "hex": "#566ae5",
+      "usage": "button / CTA fill"
+    },
+    {
+      "role": "accent-3",
+      "hex": "#67768d",
+      "usage": "fill"
+    },
+    {
+      "role": "border",
+      "hex": "#dae3f3",
+      "usage": "hairline / divider"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "Zalando Sans-c8107d83ff0d568d",
+      "stack": "\"Zalando Sans-c8107d83ff0d568d\", \"Zalando Sans-c8107d83ff0d568d fallback: Arial\", \"Helvetica Neue\", helvetica, arial, sans-serif",
+      "weight": 200,
+      "style": "normal",
+      "size_px": 58,
+      "line_height_px": 63.8,
+      "line_height": 1.1,
+      "letter_spacing": "-2.32px",
+      "text_transform": "none",
+      "color": "#ffffff",
+      "sample": "AI-powered logistics for the real world"
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "Zalando Sans-c8107d83ff0d568d",
+      "stack": "\"Zalando Sans-c8107d83ff0d568d\", \"Zalando Sans-c8107d83ff0d568d fallback: Arial\", \"Helvetica Neue\", helvetica, arial, sans-serif",
+      "weight": 200,
+      "style": "normal",
+      "size_px": 52,
+      "line_height_px": 57.2,
+      "line_height": 1.1,
+      "letter_spacing": "-2.08px",
+      "text_transform": "none",
+      "color": "#000000",
+      "sample": "AI-powered logistics services grounded in the real world."
+    },
+    "body": {
+      "selector": "p (most running text)",
+      "family": "Zalando Sans-c8107d83ff0d568d",
+      "stack": "\"Zalando Sans-c8107d83ff0d568d\", \"Zalando Sans-c8107d83ff0d568d fallback: Arial\", \"Helvetica Neue\", helvetica, arial, sans-serif",
+      "weight": 300,
+      "style": "normal",
+      "size_px": 20,
+      "line_height_px": 24,
+      "line_height": 1.2,
+      "letter_spacing": "-0.4px",
+      "text_transform": "none",
+      "color": "#ffffff",
+      "sample": "Save up to 10% on global logistics with our AI-enabled freight forwarding, custo"
+    },
+    "code": {
+      "selector": "monospace-styled text",
+      "family": "Roboto Mono-888962e1f433b191",
+      "stack": "\"Roboto Mono-888962e1f433b191\", \"Courier New\", courier",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 14,
+      "line_height_px": 18.2,
+      "line_height": 1.3,
+      "letter_spacing": "0.7px",
+      "text_transform": "uppercase",
+      "color": "#ffffff",
+      "sample": "TIME NAMES THE FLEXPORT CUSTOMS TECHNOLOGY SUITE BEST INVENTIONS OF 2026"
+    }
+  },
+  "fonts_loaded": [
+    "Zalando Sans-c8107d83ff0d568d 200 600",
+    "Roboto Mono-888962e1f433b191 400"
+  ]
+}

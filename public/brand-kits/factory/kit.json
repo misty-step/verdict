@@ -1,0 +1,129 @@
+{
+  "slug": "factory",
+  "title": "Factory",
+  "captured_at": "2026-12-03T17:47:25.534Z",
+  "source": {
+    "url": "https://factory.ai/",
+    "final_url": "https://factory.com/",
+    "status": 200,
+    "brand_url": "https://factory.ai/",
+    "seed_url": "https://factory.ai/product/droids",
+    "used_fallback": false,
+    "page_title": "Factory | Agent-Native Software Development"
+  },
+  "capture_note": null,
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/factory/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/factory/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/factory/hero-mobile.webp",
+    "motion": "/brand-kits/factory/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 3447,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#f9f9f9",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#ebebeb",
+      "usage": "panel / section fill (div)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#020202",
+      "usage": "primary text (span), 19.7:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#8a8380",
+      "usage": "secondary / muted text (span), 3.5:1 on background"
+    },
+    {
+      "role": "border",
+      "hex": "#b8b3b0",
+      "usage": "hairline / divider"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "Geist",
+      "stack": "Geist, \"Geist Fallback\", sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 60.48,
+      "line_height_px": 60.48,
+      "line_height": 1,
+      "letter_spacing": "-2.4192px",
+      "text_transform": "uppercase",
+      "color": "#020202",
+      "sample": "AI CODING AGENTS FOR THE ENTERPRISE"
+    },
+    "h2": {
+      "selector": "second-largest display text (no visible h2)",
+      "family": "Geist",
+      "stack": "Geist, \"Geist Fallback\", sans-serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 12,
+      "line_height_px": 12,
+      "line_height": 1,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#020202",
+      "sample": "Product"
+    },
+    "body": {
+      "selector": "p (most running text)",
+      "family": "Geist Mono",
+      "stack": "\"Geist Mono\", \"Geist Mono Fallback\", monospace",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 18.69,
+      "line_height_px": 20.56,
+      "line_height": 1.1,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#8a8380",
+      "sample": "Model agnostic. Deployed anywhere."
+    },
+    "code": {
+      "selector": "code",
+      "family": "Geist Mono",
+      "stack": "\"Geist Mono\", \"Geist Mono Fallback\", monospace",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 12,
+      "line_height_px": 16.5,
+      "line_height": 1.38,
+      "letter_spacing": "-0.24px",
+      "text_transform": "none",
+      "color": "#020202",
+      "sample": "> curl -fsSL https://app.factory.ai/cli | sh"
+    }
+  },
+  "fonts_loaded": [
+    "Geist Pixel Square 400",
+    "Geist 100 900",
+    "Geist Mono 100 900"
+  ]
+}

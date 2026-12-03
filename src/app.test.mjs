@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
@@ -81,6 +81,42 @@ test("migrations seed three lists with three lenses each, and seeding again is i
   const check = spawnSync(process.execPath, [join(repo, "scripts", "seed.mjs"), "check"], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
   assert.equal(readFileSync(join(repo, "seed", "seed.sql"), "utf8"), readFileSync(join(repo, "migrations", "0002_seed.sql"), "utf8"));
+});
+
+test("migration 0003 attaches a captured brand kit to every company, idempotently, without touching votes", async () => {
+  const c = client();
+  assert.ok(c.sql("SELECT name FROM d1_migrations").some((r) => r.name === "0003_company_brand_kits.sql"));
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" });
+  const before = c.sql("SELECT * FROM votes");
+
+  const items = (await c.get("/api/lists/companies")).json.items;
+  assert.equal(items.length, 9);
+  for (const it of items) {
+    const kit = it.meta.brand_kit;
+    assert.ok(kit, `${it.id} has a brand kit`);
+    for (const key of ["hero_desktop", "mid_desktop", "hero_mobile", "motion", "kit"]) {
+      assert.match(kit[key], new RegExp(`^/brand-kits/${it.id}/[a-z-]+\\.(webp|mp4|json)$`), `${it.id}.${key}`);
+      assert.ok(statSync(join(repo, "public", kit[key])).size > 0, `${it.id}.${key} exists`);
+    }
+    assert.ok(statSync(join(repo, "public", kit.motion)).size <= 1_000_000, `${it.id} motion.mp4 fits in 1 MB`);
+    const roles = kit.colors.map((x) => x.role);
+    for (const role of ["background", "ink-primary"]) assert.ok(roles.includes(role), `${it.id} ${role}`);
+    for (const x of kit.colors) assert.match(x.hex, /^#[0-9a-f]{6}$/);
+    for (const k of ["h1", "body"]) assert.ok(kit.typography[k]?.family && kit.typography[k].size_px > 0, `${it.id} ${k}`);
+    if (it.meta.group) assert.equal(it.meta.group, "Frontier Labs", "other meta keys survive");
+  }
+
+  // Re-running the migration converges to the same rows and leaves the vote log as it was.
+  const meta = c.sql("SELECT id, meta FROM items WHERE list_id = 'companies' ORDER BY id");
+  c.env.DB.sqlite.exec(readFileSync(join(repo, "migrations", "0003_company_brand_kits.sql"), "utf8"));
+  assert.deepEqual(c.sql("SELECT id, meta FROM items WHERE list_id = 'companies' ORDER BY id"), meta);
+  assert.deepEqual(c.sql("SELECT * FROM votes"), before);
+  assert.throws(() => c.env.DB.sqlite.exec("UPDATE votes SET outcome = 'right'"), /append-only/);
+  assert.throws(() => c.env.DB.sqlite.exec("DELETE FROM votes"), /append-only/);
+
+  const asset = await c.get(items[0].meta.brand_kit.hero_desktop);
+  assert.equal(asset.status, 200);
 });
 
 /** Every key, at any depth. */

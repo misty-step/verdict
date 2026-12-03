@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 // Seed lists for Verdict.
 //   node scripts/seed.mjs extract [taste-dir]   read supercortex taste/ → seed/lists.json + reference previews
+//   node scripts/seed.mjs kits                  public/brand-kits/<slug>/kit.json → meta.brand_kit in seed/lists.json
 //   node scripts/seed.mjs build                 seed/lists.json → seed/seed.sql + migrations/0002_seed.sql
+//                                               + migrations/0003_company_brand_kits.sql
 //   node scripts/seed.mjs check                 exit 1 if the SQL files drift from seed/lists.json
 // Only taste/companies.md, taste/names.md and taste/references/ are read. Nothing else from supercortex is seeded.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(import.meta.url), "..", "..");
 const SEED_JSON = join(root, "seed", "lists.json");
 const SQL_FILES = [join(root, "seed", "seed.sql"), join(root, "migrations", "0002_seed.sql")];
+const KIT_SQL = join(root, "migrations", "0003_company_brand_kits.sql");
+const KITS = join(root, "public", "brand-kits");
+const KIT_MEDIA = { hero_desktop: "hero-desktop.webp", mid_desktop: "mid-desktop.webp", hero_mobile: "hero-mobile.webp", motion: "motion.mp4" };
 const CREATED_AT = "2026-12-03T00:00:00.000Z";
 
 const clip = (t, max = 600) => {
@@ -140,9 +145,46 @@ function references(taste) {
   };
 }
 
+/** The compact, UI-facing summary of a captured kit.json that lives in the item's meta.brand_kit. */
+function brandKit(slug) {
+  const file = join(KITS, slug, "kit.json");
+  if (!existsSync(file)) return null;
+  const kit = JSON.parse(readFileSync(file, "utf8"));
+  const media = Object.entries(KIT_MEDIA).filter(([, f]) => existsSync(join(KITS, slug, f)) && statSync(join(KITS, slug, f)).size > 0);
+  if (media.length !== Object.keys(KIT_MEDIA).length) return null; // gated or partial capture: leave the item unchanged
+  const type = (t) => t && {
+    family: t.family, stack: t.stack, weight: t.weight, size_px: t.size_px, line_height_px: t.line_height_px,
+    letter_spacing: t.letter_spacing, text_transform: t.text_transform, sample: t.sample,
+  };
+  return {
+    version: 1,
+    kit: `/brand-kits/${slug}/kit.json`,
+    captured_at: kit.captured_at,
+    source_url: kit.source.final_url,
+    used_fallback: kit.source.used_fallback,
+    capture_note: kit.capture_note ?? null,
+    theme: kit.theme,
+    ...Object.fromEntries(media.map(([k, f]) => [k, `/brand-kits/${slug}/${f}`])),
+    colors: kit.colors.map(({ role, hex, usage }) => ({ role, hex, usage })),
+    typography: Object.fromEntries(["h1", "h2", "body", "code"].map((k) => [k, type(kit.typography?.[k]) ?? null])),
+  };
+}
+
+function kits() {
+  const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
+  const companies = seed.lists.find((l) => l.id === "companies");
+  for (const item of companies.items) {
+    const kit = brandKit(item.id);
+    if (kit) item.meta = { ...item.meta, brand_kit: kit };
+    console.log(`${item.id}: ${kit ? `brand kit (${kit.colors.length} colours)` : "no complete brand kit; unchanged"}`);
+  }
+  writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");
+}
+
 async function build() {
-  const { renderSeedSql } = await import("../src/seed.mjs");
-  return renderSeedSql(JSON.parse(readFileSync(SEED_JSON, "utf8")));
+  const { renderSeedSql, renderBrandKitSql } = await import("../src/seed.mjs");
+  const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
+  return [...SQL_FILES.map((f) => [f, renderSeedSql(seed)]), [KIT_SQL, renderBrandKitSql(seed)]];
 }
 
 const [cmd, arg] = process.argv.slice(2);
@@ -152,16 +194,17 @@ if (cmd === "extract") {
   mkdirSync(join(root, "seed"), { recursive: true });
   writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");
   for (const l of seed.lists) console.log(`${l.id}: ${l.items.length} items, ${l.lenses.length} lenses`);
+} else if (cmd === "kits") {
+  kits();
 } else if (cmd === "build") {
-  const sql = await build();
-  for (const f of SQL_FILES) writeFileSync(f, sql);
-  console.log(`wrote ${SQL_FILES.map((f) => f.slice(root.length + 1)).join(", ")}`);
+  const out = await build();
+  for (const [f, sql] of out) writeFileSync(f, sql);
+  console.log(`wrote ${out.map(([f]) => f.slice(root.length + 1)).join(", ")}`);
 } else if (cmd === "check") {
-  const sql = await build();
-  const stale = SQL_FILES.filter((f) => !existsSync(f) || readFileSync(f, "utf8") !== sql);
+  const stale = (await build()).filter(([f, sql]) => !existsSync(f) || readFileSync(f, "utf8") !== sql).map(([f]) => f);
   for (const f of stale) console.error(`seed: ${f.slice(root.length + 1)} is stale; run \`node scripts/seed.mjs build\``);
   process.exitCode = stale.length ? 1 : 0;
 } else {
-  console.error("usage: node scripts/seed.mjs extract [taste-dir] | build | check");
+  console.error("usage: node scripts/seed.mjs extract [taste-dir] | kits | build | check");
   process.exitCode = 2;
 }

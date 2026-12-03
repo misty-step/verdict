@@ -35,7 +35,7 @@ node src/dev-server.mjs --db :memory:   # throwaway database
 
 The dev server runs the Worker's own request handler (`src/app.mjs`) on Node's HTTP server, with D1 emulated on
 `node:sqlite` (`src/d1-sqlite.mjs`) and `migrations/*.sql` applied in order, exactly as `wrangler d1 migrations apply`
-does. The three seed lists arrive with migration `0002_seed.sql`.
+does. The three seed lists arrive with migration `0002_seed.sql`; the companies' brand kits with `0003_company_brand_kits.sql`.
 
 To run on the real Workers runtime (workerd + local D1) instead: `npm install`, `cp .dev.vars.example .dev.vars`,
 `npm run cf:migrate:local`, `npm run cf:dev`.
@@ -102,7 +102,7 @@ Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep
 npm install
 npx wrangler login
 npx wrangler d1 create verdict           # paste the printed database_id into wrangler.toml
-npm run cf:migrate                       # applies 0001_init.sql and 0002_seed.sql to the remote D1
+npm run cf:migrate                       # applies 0001_init.sql, 0002_seed.sql and 0003_company_brand_kits.sql to the remote D1
 npx wrangler deploy --var RELEASE:$(git rev-parse --short HEAD)
 curl -s https://verdict.mistystep.io/healthz
 ```
@@ -123,8 +123,27 @@ captured previews in `public/media/references/`). Each list has three lenses.
 
 ```sh
 node scripts/seed.mjs extract [path/to/supercortex/taste]   # regenerate seed/lists.json and the previews
-node scripts/seed.mjs build                                 # → seed/seed.sql and migrations/0002_seed.sql
+node scripts/seed.mjs kits                                  # public/brand-kits/*/kit.json → meta.brand_kit (rerun after extract)
+node scripts/seed.mjs build                                 # → seed/seed.sql, migrations/0002_seed.sql and 0003_company_brand_kits.sql
 ```
+
+### Company brand kits
+
+Each company carries `meta.brand_kit`, captured from its real public site into `public/brand-kits/<slug>/`:
+`hero-desktop.webp` and `mid-desktop.webp` (1440×900), `hero-mobile.webp` (390×844), `motion.mp4` (6 s scroll and
+hover clip, H.264 yuv420p +faststart, 960 px wide, ≤ 1 MB) and `kit.json` (computed colour swatches with usage roles,
+and an h1/h2/body/code typography specimen). `0002_seed.sql` never changes after deploy; the kits land through
+`0003_company_brand_kits.sql`, which `json_set`s only `meta.brand_kit` on the nine company items and never touches votes.
+
+```sh
+DISPLAY=:0 node scripts/capture-brand-kits.mjs              # capture companies without a complete kit (resumable)
+DISPLAY=:0 node scripts/capture-brand-kits.mjs --only warp  # recapture one slug (comma-separate for several)
+node scripts/seed.mjs kits && node scripts/seed.mjs build    # fold the kits into the seed and regenerate 0003
+```
+
+Each site is visited once, with a 45 s budget. An anti-bot challenge (CAPTCHA, Turnstile, 403/429/503) is never solved
+or bypassed. The capture falls back once to the company's seed URL, or records an honest `capture_note`. A slug's
+files are replaced only after its new capture fully succeeds, so a failed run never wipes an earlier kit.
 
 ## v0.1 and the Folio
 

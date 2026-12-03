@@ -1,0 +1,145 @@
+{
+  "slug": "warp",
+  "title": "Warp",
+  "captured_at": "2026-12-03T17:48:02.506Z",
+  "source": {
+    "url": "https://www.warp.dev/",
+    "final_url": "https://www.warp.dev/",
+    "status": 200,
+    "brand_url": "https://www.warp.dev/",
+    "seed_url": "https://docs.warp.dev/",
+    "used_fallback": false,
+    "page_title": "Warp — Open Infrastructure for Cloud Software Factories"
+  },
+  "capture_note": null,
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/warp/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/warp/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/warp/hero-mobile.webp",
+    "motion": "/brand-kits/warp/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 3780,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#fbfdfd",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#e5e5e5",
+      "usage": "panel / section fill (div)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#1a1522",
+      "usage": "primary text (span), 17.5:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#5d5a63",
+      "usage": "secondary / muted text (span), 6.6:1 on background"
+    },
+    {
+      "role": "accent",
+      "hex": "#2a1eff",
+      "usage": "button / CTA fill"
+    },
+    {
+      "role": "accent-2",
+      "hex": "#edf872",
+      "usage": "button / CTA fill"
+    },
+    {
+      "role": "accent-3",
+      "hex": "#f6339a",
+      "usage": "fill"
+    },
+    {
+      "role": "border",
+      "hex": "#a1a1a1",
+      "usage": "hairline / divider"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "azeretSemiMono",
+      "stack": "azeretSemiMono, \"azeretSemiMono Fallback\", \"Azeret SemiMono\", ui-monospace, monospace",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 54,
+      "line_height_px": 63.72,
+      "line_height": 1.18,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#1a1522",
+      "sample": "The software factory infrastructure platform"
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "azeretSemiMono",
+      "stack": "azeretSemiMono, \"azeretSemiMono Fallback\", \"Azeret SemiMono\", ui-monospace, monospace",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 34,
+      "line_height_px": 40.12,
+      "line_height": 1.18,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#1a1522",
+      "sample": "Define how your organization builds software."
+    },
+    "body": {
+      "selector": "p (most running text)",
+      "family": "matter",
+      "stack": "matter, \"matter Fallback\", Matter, system-ui, sans-serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 16,
+      "line_height_px": 24.8,
+      "line_height": 1.55,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#5d5a63",
+      "sample": "build on Warp: factories as code, any model or harness, with evals, benchmarks, "
+    },
+    "code": {
+      "selector": "monospace-styled text",
+      "family": "azeretSemiMono",
+      "stack": "azeretSemiMono, \"azeretSemiMono Fallback\", \"Azeret SemiMono\", ui-monospace, monospace",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 12,
+      "line_height_px": 16.8,
+      "line_height": 1.4,
+      "letter_spacing": "0.6px",
+      "text_transform": "uppercase",
+      "color": "#1a1522",
+      "sample": "PRODUCTS"
+    }
+  },
+  "fonts_loaded": [
+    "azeretSemiMono 400",
+    "azeretSemiMono 500",
+    "Matter 400",
+    "Matter 500"
+  ]
+}

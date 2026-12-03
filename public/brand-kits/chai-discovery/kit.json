@@ -1,0 +1,117 @@
+{
+  "slug": "chai-discovery",
+  "title": "Chai Discovery",
+  "captured_at": "2026-12-03T17:47:36.631Z",
+  "source": {
+    "url": "https://www.chaidiscovery.com/",
+    "final_url": "https://www.chaidiscovery.com/",
+    "status": 200,
+    "brand_url": "https://www.chaidiscovery.com/",
+    "seed_url": "https://www.chaidiscovery.com/",
+    "used_fallback": false,
+    "page_title": "Chai Discovery"
+  },
+  "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/chai-discovery/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/chai-discovery/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/chai-discovery/hero-mobile.webp",
+    "motion": "/brand-kits/chai-discovery/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 990,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#ffffff",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#5771fe",
+      "usage": "panel / section fill (div)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#000000",
+      "usage": "primary text (h3), 21.0:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#7f7f7f",
+      "usage": "secondary / muted text (a), 4.0:1 on background"
+    },
+    {
+      "role": "accent",
+      "hex": "#bcc6ff",
+      "usage": "fill"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "Labil Grotesk Regular",
+      "stack": "\"Labil Grotesk Regular\", \"Labil Grotesk Regular Placeholder\", sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 48,
+      "line_height_px": 48,
+      "line_height": 1,
+      "letter_spacing": "0.24px",
+      "text_transform": "none",
+      "color": "#ffffff",
+      "sample": "Engineering molecules with artificial intelligence"
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "Labil Grotesk Regular",
+      "stack": "\"Labil Grotesk Regular\", \"Labil Grotesk Regular Placeholder\", sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 21,
+      "line_height_px": 29.4,
+      "line_height": 1.4,
+      "letter_spacing": "0.21px",
+      "text_transform": "none",
+      "color": "#ffffff",
+      "sample": "Chai powers drug discovery programs at the world's leading pharmaceutical compan"
+    },
+    "body": {
+      "selector": "p (most running text)",
+      "family": "Labil Grotesk Regular",
+      "stack": "\"Labil Grotesk Regular\", \"Labil Grotesk Regular Placeholder\", sans-serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 14,
+      "line_height_px": 18.2,
+      "line_height": 1.3,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#000000",
+      "sample": "Research & News"
+    },
+    "code": null
+  },
+  "fonts_loaded": [
+    "Labil Grotesk Regular 500",
+    "Labil Grotesk Medium 600",
+    "Labil Grotesk Medium normal",
+    "Labil Grotesk Regular normal"
+  ]
+}
