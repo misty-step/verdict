@@ -64,6 +64,9 @@ const state = {
   note: "",
   locked: false,
   inFlight: false,
+  inFlightToken: null,
+  navGen: 0,
+  requestSeq: 0,
   shownAt: 0,
   skipSalt: 0,
   ackTimer: 0,
@@ -74,6 +77,9 @@ const state = {
 
 const currentList = () => state.lists.find((l) => l.id === state.listId) ?? null;
 const currentLens = () => currentList()?.lenses.find((l) => l.id === state.lensId) ?? null;
+const isCurrentView = (gen, view, listId = state.listId, lensId = state.lensId) =>
+  state.navGen === gen && state.view === view && state.listId === listId && state.lensId === lensId;
+const lensPath = (listId, lensId) => `/api/lists/${enc(listId)}/lenses/${enc(lensId)}`;
 
 function resolve(listId, lensId) {
   const list = state.lists.find((l) => l.id === listId) ?? state.lists.find((l) => l.id === store.get("list")) ?? state.lists[0] ?? null;
@@ -133,6 +139,10 @@ function navigate(path, { replace = false, motion = null } = {}) {
 
 async function route({ motion = null } = {}) {
   closeMenu();
+  state.navGen += 1;
+  state.requestSeq += 1;
+  state.inFlight = false;
+  state.inFlightToken = null;
   const r = parse(location.pathname, location.search, location.hash);
   const { list, lens } = resolve(r.list, r.lens);
   const previousView = state.view;
@@ -394,6 +404,10 @@ async function showJudge({ motion = null, fresh = true } = {}) {
   const lens = currentLens();
   if (!els || fresh || !els.view.isConnected) buildJudge();
   if (!list || !lens) return;
+  const gen = state.navGen;
+  const reqSeq = ++state.requestSeq;
+  const listId = list.id;
+  const lensId = lens.id;
   renderArenaLenses(list, lens);
   if (els.question.textContent !== lens.question) {
     renderQuestionNode(els.question, lens.question);
@@ -401,10 +415,11 @@ async function showJudge({ motion = null, fresh = true } = {}) {
   }
   setNote("");
   hideError();
+  state.pair = null;
   state.locked = true;
   try {
-    const data = await api(`/api/lists/${enc(list.id)}/lenses/${enc(lens.id)}/pair`);
-    if (state.view !== "judge" || state.lensId !== lens.id || state.listId !== list.id) return;
+    const data = await api(`${lensPath(listId, lensId)}/pair`);
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     if (data.lens?.question && els.question.textContent !== data.lens.question) {
       renderQuestionNode(els.question, data.lens.question);
     }
@@ -413,6 +428,7 @@ async function showJudge({ motion = null, fresh = true } = {}) {
     if (!data.pair) return renderEmpty(data.empty);
     showPair(data.pair, motion ?? "arrive");
   } catch (err) {
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     renderEmpty(`Couldn't load a pair. ${err.message}`);
   }
 }
@@ -880,8 +896,9 @@ function showPair(pair, motion = "arrive") {
   if (motion) { void els.stage.offsetWidth; els.stage.classList.add(motion); }
   state.shownAt = performance.now();
   state.locked = true;
+  const gen = state.navGen;
   const halfVisible = reduceMotion.matches ? 60 : 100;
-  setTimeout(() => { if (state.pair === pair) state.locked = false; }, motion ? halfVisible : 0);
+  setTimeout(() => { if (state.pair === pair && state.navGen === gen) state.locked = false; }, motion ? halfVisible : 0);
 }
 
 function renderProgress() {
@@ -928,13 +945,16 @@ function stageNote(text) {
   if (state.note) { acknowledge("Note staged for this pair"); announce(`Note staged: ${state.note}`); }
 }
 
-const apiLens = () => `/api/lists/${enc(state.listId)}/lenses/${enc(state.lensId)}`;
-
 /** Cast a judgment for the pair on screen now. */
 async function choose(outcome) {
   if (state.locked || state.inFlight || !state.pair) return;
   const pair = state.pair;
+  const gen = state.navGen;
+  const listId = state.listId;
+  const lensId = state.lensId;
+  const reqSeq = ++state.requestSeq;
   state.inFlight = true;
+  state.inFlightToken = reqSeq;
   state.locked = true;
   const ms = Math.round(performance.now() - state.shownAt);
   const [leftCard, rightCard] = els.stage.children;
@@ -946,50 +966,66 @@ async function choose(outcome) {
   hideError();
   const started = performance.now();
   try {
-    const res = await api(`${apiLens()}/votes`, { method: "POST", body: { left: pair.left.id, right: pair.right.id, outcome, note: state.note || undefined, ms } });
+    const res = await api(`${lensPath(listId, lensId)}/votes`, { method: "POST", body: { left: pair.left.id, right: pair.right.id, outcome, note: state.note || undefined, ms } });
+    bumpJudgments(1, listId);
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     await sleep(Math.max(0, 80 - (performance.now() - started)));
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     setNote("");
     const [w, l] = outcome === "right" ? [pair.right, pair.left] : [pair.left, pair.right];
     const said = outcome === "tie" ? `${pair.left.title} and ${pair.right.title} tied` : `${w.title} over ${l.title}`;
     acknowledge(`${said} · u to undo`);
     state.progress = res.next.progress;
     renderProgress();
-    bumpJudgments(1);
     if (!res.next.pair) { renderEmpty(res.next.empty); announce(`${said}.`); return; }
     showPair(res.next.pair, "arrive");
     announce(`${outcome === "tie" ? said : `Chose ${said}`}. Press U to undo. New pair: ${res.next.pair.left.title} or ${res.next.pair.right.title}.`);
   } catch (err) {
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     leftCard.classList.remove("chosen", "dimmed");
     rightCard.classList.remove("chosen", "dimmed");
     showError("Couldn't save that judgment. It's back on screen; try again.");
     announce("Couldn't save that judgment. It's back on screen; try again.");
     state.locked = false;
   } finally {
-    state.inFlight = false;
+    if (state.inFlightToken === reqSeq) {
+      state.inFlight = false;
+      state.inFlightToken = null;
+    }
   }
 }
 
 /** Undo: the server appends a retraction; the retracted pair returns with the same sides and note ([JUDGE-5]). */
 async function undo() {
   if (state.inFlight) return;
+  const gen = state.navGen;
+  const listId = state.listId;
+  const lensId = state.lensId;
+  const reqSeq = ++state.requestSeq;
   state.inFlight = true;
+  state.inFlightToken = reqSeq;
   state.locked = true;
   try {
-    const res = await api(`${apiLens()}/undo`, { method: "POST", body: {} });
+    const res = await api(`${lensPath(listId, lensId)}/undo`, { method: "POST", body: {} });
+    if (res.retracted) bumpJudgments(-1, listId);
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     if (!res.retracted) { acknowledge("Nothing to undo in this lens"); state.locked = !state.pair; return; }
     hideError();
     showPair({ left: res.restored.left, right: res.restored.right }, "return");
     setNote(res.restored.note);
     state.progress = res.progress;
     renderProgress();
-    bumpJudgments(-1);
     acknowledge("Judgment undone");
     announce(`Judgment undone. Back to ${res.restored.left.title} or ${res.restored.right.title}.`);
   } catch (err) {
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     showError("Couldn't undo that judgment. Nothing changed; try again.");
     if (state.pair) state.locked = false;
   } finally {
-    state.inFlight = false;
+    if (state.inFlightToken === reqSeq) {
+      state.inFlight = false;
+      state.inFlightToken = null;
+    }
   }
 }
 
@@ -997,25 +1033,35 @@ async function undo() {
 async function skip() {
   if (state.locked || state.inFlight || !state.pair) return;
   const pair = state.pair;
+  const gen = state.navGen;
+  const listId = state.listId;
+  const lensId = state.lensId;
+  const reqSeq = ++state.requestSeq;
   state.inFlight = true;
+  state.inFlightToken = reqSeq;
   state.locked = true;
   state.skipSalt += 1;
   try {
-    const res = await api(`${apiLens()}/pair?skip=${enc(`${pair.left.id}~${pair.right.id}`)}&salt=${state.skipSalt}`);
+    const res = await api(`${lensPath(listId, lensId)}/pair?skip=${enc(`${pair.left.id}~${pair.right.id}`)}&salt=${state.skipSalt}`);
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     if (!res.pair) return renderEmpty(res.empty);
     showPair(res.pair, "arrive");
     acknowledge("Skipped, nothing recorded");
     announce(`Skipped. New pair: ${res.pair.left.title} or ${res.pair.right.title}.`);
   } catch {
+    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     showError("Couldn't load another pair. Try again.");
     state.locked = false;
   } finally {
-    state.inFlight = false;
+    if (state.inFlightToken === reqSeq) {
+      state.inFlight = false;
+      state.inFlightToken = null;
+    }
   }
 }
 
-function bumpJudgments(delta) {
-  const list = currentList();
+function bumpJudgments(delta, listId = state.listId) {
+  const list = state.lists.find((l) => l.id === listId);
   if (list) {
     list.judgments = Math.max(0, (list.judgments ?? 0) + delta);
     renderListSwitcher();
@@ -1074,7 +1120,11 @@ async function showLeaderboard() {
   const list = currentList();
   const lens = currentLens();
   if (!list || !lens) return showLists();
-  const base = `/api/lists/${enc(list.id)}/lenses/${enc(lens.id)}`;
+  const gen = state.navGen;
+  const reqSeq = ++state.requestSeq;
+  const listId = list.id;
+  const lensId = lens.id;
+  const base = lensPath(listId, lensId);
   const judgeQ = state.boardJudge === "me" ? "" : `?judge=${enc(state.boardJudge)}`;
   const exports = h("div", { class: "page-actions" },
     h("a", { class: "button", href: `/api/lists/${enc(list.id)}/votes.jsonl`, download: `${list.id}.votes.jsonl` }, "Export votes.jsonl"),
@@ -1100,10 +1150,11 @@ async function showLeaderboard() {
     // Visual lists rank what they look like: each row carries its hero screenshot or preview.
     for (const it of items?.items ?? []) { const src = it.brandKit?.media.hero ?? it.preview; if (src) thumbs.set(it.id, src); }
   } catch (err) {
+    if (!isCurrentView(gen, "leaderboard", listId, lensId) || state.requestSeq !== reqSeq) return;
     body.replaceChildren(h("p", { class: "import-status error" }, `Couldn't load the leaderboard. ${err.message}`));
     return;
   }
-  if (state.view !== "leaderboard" || state.lensId !== lens.id) return;
+  if (!isCurrentView(gen, "leaderboard", listId, lensId) || state.requestSeq !== reqSeq) return;
 
   meta.replaceChildren(...[
     h("span", { class: "model" }, "Elo"),
@@ -1165,7 +1216,10 @@ async function refreshLists() {
 
 async function showLists() {
   els = null;
+  const gen = state.navGen;
+  const reqSeq = ++state.requestSeq;
   try { await refreshLists(); } catch {}
+  if (state.navGen !== gen || state.view !== "lists" || state.requestSeq !== reqSeq) return;
   renderBar();
   const rows = state.lists.map((list) => {
     const lensId = list.id === state.listId ? state.lensId : store.get(`lens.${list.id}`) ?? list.lenses[0]?.id;

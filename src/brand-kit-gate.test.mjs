@@ -10,10 +10,13 @@ import { fileURLToPath } from "node:url";
 import {
   ImportError, VisualProofError, assertVisualProof, brandKitProblems, isAestheticList, parseSource, publicBrandKit, visualProof,
 } from "./import.mjs";
-import { SEED_LISTS, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderSeedSql, seedVisualProofProblems } from "./seed.mjs";
+import {
+  SEED_LISTS, renderAnthropicHeroCaptureSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderSeedSql, seedVisualProofProblems,
+} from "./seed.mjs";
 import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
 import { createEnv } from "./dev-server.mjs";
-import worker, { CSP as WORKER_CSP } from "../worker/index.mjs";
+import * as workerMod from "../worker/index.mjs";
+const worker = workerMod.default;
 
 const repo = resolve(fileURLToPath(import.meta.url), "..", "..");
 const ORIGIN = "http://verdict.test";
@@ -112,21 +115,26 @@ test("every referenced visual-proof file exists on disk, non-empty, in the forma
   }
 });
 
-test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits, 0004 late previews, 0005 lens questions", () => {
+test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen, 0004 late previews, 0005 lens questions, 0006 anthropic recapture", () => {
   const read = (f) => readFileSync(join(repo, "migrations", f), "utf8");
   assert.equal(read("0002_seed.sql"), renderSeedSql());
   assert.doesNotMatch(read("0002_seed.sql"), /xai-grok\.webp|brand_kit/, "0002 is exactly what shipped");
   assert.equal(read("0003_company_brand_kits.sql"), renderBrandKitSql());
+  assert.match(read("0003_company_brand_kits.sql"), /"captured_at":"2026-12-03T17:46:00\.336Z"/, "0003 keeps its original applied Anthropic timestamp");
   assert.equal(read("0004_reference_previews.sql"), renderLatePreviewSql());
   assert.match(read("0004_reference_previews.sql"), /'\$\.preview', '\/media\/references\/xai-grok\.webp'\) WHERE list_id = 'references' AND id = 'xai-grok'/);
   assert.equal(read("0005_lens_questions.sql"), renderLensQuestionsSql());
   assert.match(read("0005_lens_questions.sql"), /product & business model/i);
   assert.match(read("0005_lens_questions.sql"), /way of working/i);
+  assert.equal(read("0006_anthropic_hero_capture.sql"), renderAnthropicHeroCaptureSql());
+  assert.match(read("0006_anthropic_hero_capture.sql"), /"captured_at":"2026-12-03T19:47:32\.484Z"/);
 });
 
-test("after migrations 0001..0005, the live database passes the gate too", async () => {
+test("after migrations 0001..0006, the live database passes the gate too", async () => {
   const c = client();
-  assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), ["0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql"]);
+  assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), [
+    "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
+  ]);
   for (const list of (await c.get("/api/lists")).json.lists) {
     const detail = (await c.get(`/api/lists/${list.id}`)).json;
     const offenders = detail.items.filter((it) => !visualProof(it.meta).kind).map((it) => it.id);
@@ -190,11 +198,10 @@ test("the judging API hands both cards their dossier: media, palette and type, n
 });
 
 test("CSP allows self-hosted screenshots (img-src 'self' data:) and motion clips (media-src 'self'), in the Worker too", async () => {
-  for (const policy of [CSP, WORKER_CSP]) {
-    assert.match(policy, /(^|; )img-src 'self' data:(;|$)/);
-    assert.match(policy, /(^|; )media-src 'self'(;|$)/);
-    assert.match(policy, /(^|; )default-src 'self'(;|$)/);
-  }
+  assert.deepEqual(Object.keys(workerMod), ["default"], "worker entrypoint must only export default for workerd");
+  assert.match(CSP, /(^|; )img-src 'self' data:(;|$)/);
+  assert.match(CSP, /(^|; )media-src 'self'(;|$)/);
+  assert.match(CSP, /(^|; )default-src 'self'(;|$)/);
   const env = createEnv({ dbPath: ":memory:" });
   const res = await worker.fetch(new Request(`${ORIGIN}/brand-kits/warp/motion.mp4`, { headers: { Range: "bytes=0-1023" } }), env);
   assert.equal(res.status, 206, "video byte ranges pass through");

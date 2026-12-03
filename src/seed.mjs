@@ -46,6 +46,15 @@ export const LATE_PREVIEWS = [{ list: "references", item: "xai-grok" }];
 const isLatePreview = (listId, itemId) => LATE_PREVIEWS.some((p) => p.list === listId && p.item === itemId);
 
 /**
+ * Brand kits recaptured after migrations/0003_company_brand_kits.sql shipped. 0003 stays byte-identical to
+ * origin/master so applied production migration history remains immutable, while
+ * migrations/0006_anthropic_hero_capture.sql updates existing databases idempotently.
+ */
+export const RECAPTURED_BRAND_KITS = [
+  { list: "companies", item: "anthropic", legacyCapturedAt: "2026-12-03T17:46:00.336Z" },
+];
+
+/**
  * Lens questions as originally shipped in migrations/0002_seed.sql. Kept here solely so 0002 stays byte-identical
  * while migrations/0005_lens_questions.sql upgrades existing databases idempotently and store.mjs falls back cleanly
  * even before 0005 is applied.
@@ -137,8 +146,10 @@ export function renderBrandKitSql(seed = SEED) {
     for (const item of list.items) {
       const kit = item.meta?.brand_kit;
       if (!kit) continue;
+      const recaptured = RECAPTURED_BRAND_KITS.find((r) => r.list === list.id && r.item === item.id);
+      const renderedKit = recaptured ? { ...kit, captured_at: recaptured.legacyCapturedAt } : kit;
       lines.push(
-        `UPDATE items SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.brand_kit', json(${literal(JSON.stringify(kit))})) ` +
+        `UPDATE items SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.brand_kit', json(${literal(JSON.stringify(renderedKit))})) ` +
           `WHERE list_id = ${literal(list.id)} AND id = ${literal(item.id)};`,
       );
     }
@@ -186,6 +197,30 @@ export function renderLensQuestionsSql(seed = SEED) {
         `UPDATE lenses SET question = ${literal(lens.question)} WHERE list_id = ${literal(list.id)} AND id = ${literal(lens.id)};`,
       );
     }
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * migrations/0006_anthropic_hero_capture.sql: update Anthropic's `meta.brand_kit` with the recaptured hero metadata
+ * (public/brand-kits/anthropic/kit.json) on existing databases that already applied 0003_company_brand_kits.sql.
+ * Idempotent: json_set replaces only meta.brand_kit on companies/anthropic; other meta keys and votes are untouched.
+ */
+export function renderAnthropicHeroCaptureSql(seed = SEED) {
+  const lines = [
+    "-- Anthropic hero recapture brand-kit metadata, generated from seed/lists.json by `node scripts/seed.mjs build`. Do not edit by hand.",
+    "-- Updates meta.brand_kit on existing databases where 0003_company_brand_kits.sql was already applied.",
+    "-- Idempotent: json_set replaces only meta.brand_kit on companies/anthropic; other meta keys and votes are untouched.",
+    "",
+  ];
+  for (const { list: listId, item: itemId } of RECAPTURED_BRAND_KITS) {
+    const item = seed.lists.find((l) => l.id === listId)?.items.find((it) => it.id === itemId);
+    const kit = item?.meta?.brand_kit;
+    if (!kit) continue;
+    lines.push(
+      `UPDATE items SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.brand_kit', json(${literal(JSON.stringify(kit))})) ` +
+        `WHERE list_id = ${literal(listId)} AND id = ${literal(itemId)};`,
+    );
   }
   return lines.join("\n") + "\n";
 }

@@ -18,6 +18,7 @@ const SQL_FILES = [join(root, "seed", "seed.sql"), join(root, "migrations", "000
 const KIT_SQL = join(root, "migrations", "0003_company_brand_kits.sql");
 const PREVIEW_SQL = join(root, "migrations", "0004_reference_previews.sql");
 const LENS_SQL = join(root, "migrations", "0005_lens_questions.sql");
+const ANTHROPIC_KIT_SQL = join(root, "migrations", "0006_anthropic_hero_capture.sql");
 const KITS = join(root, "public", "brand-kits");
 const KIT_MEDIA = { hero_desktop: "hero-desktop.webp", mid_desktop: "mid-desktop.webp", hero_mobile: "hero-mobile.webp", motion: "motion.mp4" };
 const CREATED_AT = "2026-12-03T00:00:00.000Z";
@@ -188,7 +189,9 @@ function kits() {
 }
 
 async function build() {
-  const { renderSeedSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, seedVisualProofProblems } = await import("../src/seed.mjs");
+  const {
+    renderSeedSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderAnthropicHeroCaptureSql, seedVisualProofProblems,
+  } = await import("../src/seed.mjs");
   const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
   const bare = seedVisualProofProblems(seed);
   if (bare.length) {
@@ -200,6 +203,7 @@ async function build() {
     [KIT_SQL, renderBrandKitSql(seed)],
     [PREVIEW_SQL, renderLatePreviewSql(seed)],
     [LENS_SQL, renderLensQuestionsSql(seed)],
+    [ANTHROPIC_KIT_SQL, renderAnthropicHeroCaptureSql(seed)],
   ];
 }
 

@@ -6,7 +6,9 @@ import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
-import { createEnv } from "./dev-server.mjs";
+import { D1Database, applyMigrations } from "./d1-sqlite.mjs";
+import { assetsFromDir, createEnv } from "./dev-server.mjs";
+import { SHARPENED_LENS_QUESTIONS } from "./seed.mjs";
 
 const repo = resolve(fileURLToPath(import.meta.url), "..", "..");
 const ORIGIN = "http://verdict.test";
@@ -160,9 +162,12 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
     if (it.meta.group) assert.equal(it.meta.group, "Frontier Labs", "other meta keys survive");
   }
 
-  // Re-running the migration converges to the same rows and leaves the vote log as it was.
+  // Re-running 0003 followed by 0006 (and 0006 alone) converges to the same rows and leaves the vote log as it was.
   const meta = c.sql("SELECT id, meta FROM items WHERE list_id = 'companies' ORDER BY id");
+  c.env.DB.sqlite.exec(readFileSync(join(repo, "migrations", "0006_anthropic_hero_capture.sql"), "utf8"));
+  assert.deepEqual(c.sql("SELECT id, meta FROM items WHERE list_id = 'companies' ORDER BY id"), meta);
   c.env.DB.sqlite.exec(readFileSync(join(repo, "migrations", "0003_company_brand_kits.sql"), "utf8"));
+  c.env.DB.sqlite.exec(readFileSync(join(repo, "migrations", "0006_anthropic_hero_capture.sql"), "utf8"));
   assert.deepEqual(c.sql("SELECT id, meta FROM items WHERE list_id = 'companies' ORDER BY id"), meta);
   assert.deepEqual(c.sql("SELECT * FROM votes"), before);
   assert.throws(() => c.env.DB.sqlite.exec("UPDATE votes SET outcome = 'right'"), /append-only/);
@@ -170,6 +175,61 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
 
   const asset = await c.get(items[0].meta.brand_kit.hero_desktop);
   assert.equal(asset.status, 200);
+});
+
+test("migrations 0005 + 0006 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0006 databases", async () => {
+  const migrationsDir = join(repo, "migrations");
+  const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
+
+  // (a) Simulate an existing production D1 that already applied 0001..0004 and has live votes.
+  const upgraded = new D1Database(":memory:");
+  upgraded.sqlite.exec("CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)");
+  for (const name of ["0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql"]) {
+    upgraded.sqlite.exec(readFileSync(join(migrationsDir, name), "utf8"));
+    upgraded.sqlite.prepare("INSERT INTO d1_migrations (name) VALUES (?)").run(name);
+  }
+  const beforeAnthropic = JSON.parse(upgraded.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get().meta);
+  assert.equal(beforeAnthropic.brand_kit.captured_at, "2026-12-03T17:46:00.336Z", "existing prod D1 starts on 0003 capture timestamp");
+  upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
+
+  const applied = applyMigrations(upgraded, migrationsDir);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql"]);
+
+  // (b) Fresh D1 applying 0001..0006 from scratch.
+  const fresh = new D1Database(":memory:");
+  const freshApplied = applyMigrations(fresh, migrationsDir);
+  assert.deepEqual(freshApplied, [
+    "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
+  ]);
+
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005+0006", upgraded], ["fresh 0001..0006", fresh]]) {
+    const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
+    const meta = JSON.parse(row.meta);
+    assert.equal(meta.group, "Frontier Labs", `${label}: existing meta keys preserved`);
+    assert.equal(meta.brand_kit.captured_at, anthropicKit.captured_at, `${label}: Anthropic captured_at matches kit.json (${anthropicKit.captured_at})`);
+    assert.equal(meta.brand_kit.captured_at, "2026-12-03T19:47:32.484Z");
+    assert.equal(meta.brand_kit.source_url, anthropicKit.source.final_url);
+    assert.equal(meta.brand_kit.hero_desktop, anthropicKit.assets.hero_desktop);
+    assert.deepEqual(meta.brand_kit.colors, anthropicKit.colors.map(({ role, hex, usage }) => ({ role, hex, usage })));
+
+    const dbLenses = Object.fromEntries(
+      db.sqlite.prepare("SELECT list_id, id, question FROM lenses").all().map((r) => [`${r.list_id}/${r.id}`, r.question]),
+    );
+    assert.equal(Object.keys(dbLenses).length, 9, `${label}: all 9 lenses present`);
+    assert.deepEqual(dbLenses, SHARPENED_LENS_QUESTIONS, `${label}: all 9 sharpened lens questions stored in DB`);
+
+    const env = { DB: db, ASSETS: assetsFromDir(join(repo, "public")), ENVIRONMENT: "local", RELEASE: "dev", REQUIRE_ACCESS: "false" };
+    const apiLists = await (await handle(new Request(`${ORIGIN}/api/lists`), env)).json();
+    const apiLenses = Object.fromEntries(
+      apiLists.lists.flatMap((l) => l.lenses.map((x) => [`${l.id}/${x.id}`, x.question])),
+    );
+    assert.deepEqual(apiLenses, SHARPENED_LENS_QUESTIONS, `${label}: all 9 sharpened lens questions exposed via API`);
+  }
+
+  // Existing vote on upgraded DB survived untouched.
+  assert.equal(upgraded.sqlite.prepare("SELECT COUNT(*) AS n FROM votes").get().n, 1);
+  upgraded.close();
+  fresh.close();
 });
 
 /** Every key, at any depth. */
