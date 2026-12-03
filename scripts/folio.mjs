@@ -48,15 +48,37 @@ export function parseUnit(file, text) {
   return { file, id: meta.id, title: meta.title, body, criteria: criteria.length };
 }
 
-/** References like [PAIR-3] to a known unit must name a criterion that exists. */
+/**
+ * Every [PREFIX-N] in prose must name a known criterion: the prefix must be a known id (a typo such as [JUDG-2]
+ * fails as surely as [PAIR-99]) and N must exist under it.
+ */
 function checkReferences(file, text, known) {
   for (const [line, n] of proseLines(text)) {
-    for (const [, id, num] of line.matchAll(REFERENCE)) {
-      if (known.has(id) && (Number(num) < 1 || Number(num) > known.get(id))) {
-        throw new FolioError(`${file}:${n}: reference [${id}-${num}] does not exist`);
+    for (const [ref, id, num] of line.matchAll(REFERENCE)) {
+      if (!known.has(id)) {
+        throw new FolioError(`${file}:${n}: reference ${ref} names no unit (known: ${[...known.keys()].join(", ")})`);
+      }
+      if (Number(num) < 1 || Number(num) > known.get(id)) {
+        throw new FolioError(`${file}:${n}: reference ${ref} does not exist`);
       }
     }
   }
+}
+
+/** DESIGN.md numbers its own acceptance criteria [DSN-1], [DSN-2], … without gaps; returns how many. */
+export const DESIGN_ID = "DSN";
+export function designCriteria(text) {
+  const nums = [];
+  for (const [line, n] of proseLines(text)) {
+    const c = CRITERION.exec(line);
+    if (!c) continue;
+    if (c[1] !== DESIGN_ID) throw new FolioError(`DESIGN.md:${n}: criterion [${c[1]}-${c[2]}] must use DESIGN.md's id ${DESIGN_ID}`);
+    nums.push(Number(c[2]));
+  }
+  nums.forEach((num, i) => {
+    if (num !== i + 1) throw new FolioError(`DESIGN.md: criteria must number ${DESIGN_ID}-1, ${DESIGN_ID}-2, … without gaps (found ${DESIGN_ID}-${num} at position ${i + 1})`);
+  });
+  return nums.length;
 }
 
 export function loadUnits(root) {
@@ -125,6 +147,9 @@ export const CONTRAST_PAIRS = [
   ["focus", "canvas", 3], ["focus", "surface", 3],
 ];
 
+/** A CSS pixel length, validated whole before any number is read from it: "48%" and "48px-invalid" both fail. */
+const PX_LENGTH = /^\d+(\.\d+)?px$/;
+
 export function checkTokens(tokens) {
   const problems = [];
   for (const theme of ["light", "dark"]) {
@@ -136,8 +161,12 @@ export function checkTokens(tokens) {
       if (ratio < min) problems.push(`${theme}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1, needs ${min}:1`);
     }
   }
-  const target = parseFloat(tokens?.layout?.touchTarget);
-  if (!(target >= 44)) problems.push(`layout.touchTarget must be at least 44px (got ${tokens?.layout?.touchTarget})`);
+  const raw = tokens?.layout?.touchTarget;
+  if (typeof raw !== "string" || !PX_LENGTH.test(raw)) {
+    problems.push(`layout.touchTarget must be a CSS pixel length such as "48px" (got ${JSON.stringify(raw)})`);
+  } else if (Number.parseFloat(raw) < 44) {
+    problems.push(`layout.touchTarget must be at least 44px (got ${raw})`);
+  }
   return problems;
 }
 
@@ -148,7 +177,10 @@ export function check(root) {
     const expected = compile(units);
     let design = "";
     try { design = readFileSync(join(root, "DESIGN.md"), "utf8"); } catch { problems.push("DESIGN.md is missing"); }
-    checkReferences("DESIGN.md", design, criteriaById(units));
+    const known = criteriaById(units);
+    if (known.has(DESIGN_ID)) throw new FolioError(`intent/: unit id ${DESIGN_ID} is reserved for DESIGN.md's own criteria`);
+    known.set(DESIGN_ID, designCriteria(design));
+    checkReferences("DESIGN.md", design, known);
     let actual = "";
     try { actual = readFileSync(join(root, "PRODUCT.md"), "utf8"); } catch {}
     if (actual !== expected) problems.push("PRODUCT.md is stale: run `node scripts/folio.mjs build` and commit it");
