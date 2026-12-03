@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+// Seed lists for Verdict.
+//   node scripts/seed.mjs extract [taste-dir]   read supercortex taste/ → seed/lists.json + reference previews
+//   node scripts/seed.mjs build                 seed/lists.json → seed/seed.sql + migrations/0002_seed.sql
+//   node scripts/seed.mjs check                 exit 1 if the SQL files drift from seed/lists.json
+// Only taste/companies.md, taste/names.md and taste/references/ are read. Nothing else from supercortex is seeded.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(fileURLToPath(import.meta.url), "..", "..");
+const SEED_JSON = join(root, "seed", "lists.json");
+const SQL_FILES = [join(root, "seed", "seed.sql"), join(root, "migrations", "0002_seed.sql")];
+const CREATED_AT = "2026-12-03T00:00:00.000Z";
+
+const clip = (t, max = 600) => {
+  const s = String(t).replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const stop = cut.lastIndexOf(". ");
+  return stop > max * 0.6 ? cut.slice(0, stop + 1) : `${cut.trimEnd()}…`;
+};
+const unmd = (s) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
+
+function companies(taste) {
+  const md = readFileSync(join(taste, "companies.md"), "utf8");
+  const items = [];
+  for (const line of md.split("\n")) {
+    const m = /^- \*\*(.+?)\*\* — (.+)$/.exec(line);
+    if (!m || !m[1].includes("](")) continue;
+    const [head, body] = [m[1], unmd(m[2])];
+    const links = [...head.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)];
+    const group = /^([^([]+?)\s*\(/.exec(head)?.[1];
+    if (group && links.length > 1) {
+      // "Frontier Labs (Anthropic, OpenAI, Google DeepMind)": one item per lab, each keeping the group's description.
+      for (const [, title, url] of links) {
+        const singular = body.replace(/^Three places to watch/, "A place to watch").replace(/\btheir evaluations\b/, "its evaluations");
+        items.push({ title, url, body: singular === body ? `One of the ${group}. ${body}` : singular, meta: { group } });
+      }
+    } else {
+      items.push({ title: links[0][1], url: links[0][2], body, meta: {} });
+    }
+  }
+  const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return {
+    id: "companies",
+    title: "Admired companies",
+    description: "Teams whose craft, product model or way of working is worth studying. An editorial reference list, not a ranking.",
+    source: "supercortex taste/companies.md",
+    lenses: [
+      { id: "aesthetic", title: "Aesthetic craft", question: "Whose visual & interaction craft would you rather study?" },
+      { id: "product", title: "Product model", question: "Whose product model & workflow design inspires you more?" },
+      { id: "work", title: "Way of working", question: "Which team's problems & way of working would you rather collaborate with?" },
+    ],
+    items: items.map((it) => ({ id: slug(it.title), title: it.title, kind: "url", url: it.url, body: clip(it.body), meta: it.meta })),
+  };
+}
+
+// Curated standouts from the Naming Atlas: the Top 15 engine standouts (minus `chimera`, which is claimed), plus the
+// most evocative unclaimed names from the ten veins. Hooks and veins come from the atlas tables verbatim.
+const NAME_PICKS = [
+  "castra", "athanor", "homeostat", "ur", "quipu", "hypogeum", "siphonophore", "thran", "ziggurat", "auriga", "rubedo",
+  "undying", "groma", "remora", "eridu", "bulla", "ostracon", "ecdysis", "nudibranch", "stomatopod", "copal",
+  "lagerstatte", "weatherlight", "thamus", "compline", "anamnesis", "flyball", "fata-morgana", "parhelion", "derinkuyu",
+  "testudo", "lethe",
+];
+
+function names(taste) {
+  const md = readFileSync(join(taste, "names.md"), "utf8");
+  const claimed = /## Currently Claimed[\s\S]*?\n---/.exec(md)[0];
+  const atlas = new Map();
+  let vein = null;
+  for (const line of md.split("\n")) {
+    const h = /^### (V\d+) · (.+)$/.exec(line);
+    if (h) { vein = { code: h[1], name: h[2].trim() }; continue; }
+    if (/^## /.test(line)) vein = null;
+    const row = /^\| `([a-z-]+)` \| (.+?) \| (.+?) \|$/.exec(line);
+    if (vein && row && !atlas.has(row[1])) atlas.set(row[1], { hook: unmd(row[2]), fit: unmd(row[3]), vein });
+  }
+  const seeds = /## Raw Sparks[\s\S]*?\n---/.exec(md)[0];
+  for (const line of seeds.split("\n")) {
+    const row = /^\| `([a-z-]+)` \| (.+?) \| (.+?) \|$/.exec(line);
+    if (row && !atlas.has(row[1])) atlas.set(row[1], { hook: unmd(row[2]), fit: unmd(row[3]), vein: { code: "Seed", name: "Raw sparks" } });
+  }
+  const items = NAME_PICKS.map((name) => {
+    const entry = atlas.get(name);
+    if (!entry) throw new Error(`names.md: no atlas row for ${name}`);
+    if (new RegExp(`\`${name}\``).test(claimed)) throw new Error(`names.md: ${name} is already claimed`);
+    return {
+      id: name,
+      title: name,
+      kind: "text",
+      url: null,
+      body: clip(entry.hook),
+      meta: { origin: `${entry.vein.code} · ${entry.vein.name}`, fit: entry.fit },
+    };
+  });
+  return {
+    id: "names",
+    title: "Misty Step naming atlas",
+    description: "Unclaimed standout names from the Naming Atlas, each with its origin vein.",
+    source: "supercortex taste/names.md",
+    lenses: [
+      { id: "product-name", title: "Flagship product", question: "Which name feels stronger for a flagship software product?" },
+      { id: "systems-tool", title: "Systems tool", question: "Which name fits a sharp developer/agent infrastructure tool?" },
+      { id: "memorable", title: "Memorable", question: "Which name sticks in your head longer when spoken aloud?" },
+    ],
+    items,
+  };
+}
+
+function references(taste) {
+  const dir = join(taste, "references");
+  const index = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"));
+  const media = join(root, "public", "media", "references");
+  mkdirSync(media, { recursive: true });
+  const items = index.items.map((ref) => {
+    const asset = ref.assets?.desktop ?? ref.assets?.image ?? null;
+    let preview = null;
+    if (asset && existsSync(join(dir, asset))) {
+      const name = `${ref.id}.webp`;
+      copyFileSync(join(dir, asset), join(media, name));
+      preview = `/media/references/${name}`;
+    }
+    const meta = { tags: ref.tags ?? [], status: ref.status ?? "", provenance: ref.provenance ?? "" };
+    if (preview) meta.preview = preview;
+    return { id: ref.id, title: ref.title, kind: "url", url: ref.url, body: clip(ref.note ?? ""), meta };
+  });
+  return {
+    id: "references",
+    title: "Aesthetic references",
+    description: "The owner's aesthetic reference set: favourites, live surfaces and scout suggestions, with captured previews.",
+    source: "supercortex taste/references/index.json",
+    lenses: [
+      { id: "editorial", title: "Editorial restraint", question: "Which reference nails editorial restraint & visual clarity better?" },
+      { id: "density", title: "Information density", question: "Which reference handles rich information density more gracefully?" },
+      { id: "warmth", title: "Warmth", question: "Which reference feels warmer, calmer, and more timeless?" },
+    ],
+    items,
+  };
+}
+
+async function build() {
+  const { renderSeedSql } = await import("../src/seed.mjs");
+  return renderSeedSql(JSON.parse(readFileSync(SEED_JSON, "utf8")));
+}
+
+const [cmd, arg] = process.argv.slice(2);
+if (cmd === "extract") {
+  const taste = resolve(arg ?? "/home/user/supercortex-ref/taste");
+  const seed = { version: 1, createdAt: CREATED_AT, lists: [companies(taste), names(taste), references(taste)] };
+  mkdirSync(join(root, "seed"), { recursive: true });
+  writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");
+  for (const l of seed.lists) console.log(`${l.id}: ${l.items.length} items, ${l.lenses.length} lenses`);
+} else if (cmd === "build") {
+  const sql = await build();
+  for (const f of SQL_FILES) writeFileSync(f, sql);
+  console.log(`wrote ${SQL_FILES.map((f) => f.slice(root.length + 1)).join(", ")}`);
+} else if (cmd === "check") {
+  const sql = await build();
+  const stale = SQL_FILES.filter((f) => !existsSync(f) || readFileSync(f, "utf8") !== sql);
+  for (const f of stale) console.error(`seed: ${f.slice(root.length + 1)} is stale; run \`node scripts/seed.mjs build\``);
+  process.exitCode = stale.length ? 1 : 0;
+} else {
+  console.error("usage: node scripts/seed.mjs extract [taste-dir] | build | check");
+  process.exitCode = 2;
+}

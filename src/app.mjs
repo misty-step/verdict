@@ -1,0 +1,308 @@
+// Verdict's HTTP surface: the JSON API, exports, /healthz, and the app shell. One `handle(request, env)` serves both
+// the Cloudflare Worker (worker/index.mjs) and the local dev server (src/dev-server.mjs).
+//
+// env: DB (D1 binding), ASSETS (static assets fetcher), ENVIRONMENT, RELEASE, REQUIRE_ACCESS ("true" in production).
+import { verifyAccessJwt } from "./access.mjs";
+import { leaderboard, liveVotes, progress, selectPair } from "./elo.mjs";
+import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
+import { ImportError, parseSource } from "./import.mjs";
+import {
+  StoreError, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed,
+} from "./store.mjs";
+
+export const CSP = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+export const SECURITY_HEADERS = {
+  "Content-Security-Policy": CSP,
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+};
+
+export const ACCESS_HEADER = "Cf-Access-Authenticated-User-Email";
+export const ACCESS_JWT_HEADER = "Cf-Access-Jwt-Assertion";
+export const LOCAL_JUDGE = "local-judge";
+const NOTE_MAX = 500;
+const BODY_LIMIT = 2_000_000;
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+function withHeaders(response, extra = {}, { https = false } = {}) {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries({ ...SECURITY_HEADERS, ...extra })) headers.set(k, v);
+  if (https) headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+const json = (value, status = 200, headers = {}) =>
+  new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers } });
+
+const download = (body, filename, type) =>
+  new Response(body, {
+    headers: { "Content-Type": `${type}; charset=utf-8`, "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "no-store" },
+  });
+
+/**
+ * The judge. With ACCESS_TEAM_DOMAIN + ACCESS_AUD configured, only a verified Access JWT counts. Otherwise the
+ * Access email header is used when present, else `local-judge` (refused when REQUIRE_ACCESS is "true").
+ */
+export async function judgeFor(request, env) {
+  if (env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD) {
+    const email = await verifyAccessJwt(request.headers.get(ACCESS_JWT_HEADER), { team: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD, fetchImpl: env.ACCESS_FETCH ?? fetch });
+    return email ? email.trim().toLowerCase().slice(0, 320) : null;
+  }
+  const email = request.headers.get(ACCESS_HEADER)?.trim().toLowerCase();
+  if (email) return email.slice(0, 320);
+  if (String(env.REQUIRE_ACCESS ?? "false") === "true") return null;
+  return LOCAL_JUDGE;
+}
+
+async function readJson(request) {
+  const type = request.headers.get("Content-Type") ?? "";
+  if (!type.toLowerCase().startsWith("application/json")) throw new HttpError(415, "Send JSON with Content-Type: application/json.");
+  const text = await request.text();
+  if (text.length > BODY_LIMIT) throw new HttpError(413, "That request is too large.");
+  try { return text ? JSON.parse(text) : {}; } catch { throw new HttpError(400, "That request isn't valid JSON."); }
+}
+
+/** Cross-site requests may not write: a browser always sends Origin on POST, and it must be this host. */
+function assertSameOrigin(request, url) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== url.origin) throw new HttpError(403, "Cross-origin writes are not allowed.");
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && !["same-origin", "none"].includes(site)) throw new HttpError(403, "Cross-site writes are not allowed.");
+}
+
+/** What the judging screen may see of an item: content only, never a rating ([JUDGE-6]). */
+function cardOf(item) {
+  let domain = null;
+  if (item.url) {
+    try { domain = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
+  }
+  return {
+    id: item.id,
+    title: item.title,
+    kind: item.kind,
+    body: item.body,
+    url: item.url,
+    domain,
+    origin: typeof item.meta?.origin === "string" ? item.meta.origin : null,
+    preview: typeof item.meta?.preview === "string" && item.meta.preview.startsWith("/media/") ? item.meta.preview : null,
+  };
+}
+
+const parsePairParam = (value) => {
+  const parts = String(value ?? "").split("~");
+  return parts.length === 2 && parts[0] && parts[1] && parts[0] !== parts[1] ? parts : null;
+};
+
+/** Pairing state for one judge in one lens: the next pair (blind), the progress line, and an empty-state message. */
+function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}) {
+  const items = lensItems(ctx, lens);
+  const ids = new Set(items.map((i) => i.id));
+  const mine = liveVotes(records).filter((v) => v.judge === judge && v.lens === lens.id && ids.has(v.left) && ids.has(v.right));
+  const recent = mine.slice(-2).reverse().map((v) => [v.left, v.right]);
+  if (skip) recent.unshift(skip);
+  const lastSeq = records.reduce((m, r) => Math.max(m, r.seq), 0);
+  const pair = selectPair({ items: items.map((i) => i.id), votes: mine, recent, seed: [ctx.list.id, lens.id, judge, lastSeq, skip?.join("~") ?? "", salt].join("|") });
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const prog = progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) });
+  let empty = null;
+  if (!pair) {
+    empty = lens.filter && ctx.items.filter((i) => !i.retired).length >= 2
+      ? `This lens matches ${items.length} item${items.length === 1 ? "" : "s"}. Change its filter or add items.`
+      : "Add at least two items to start judging.";
+  }
+  return { pair: pair ? { left: cardOf(byId.get(pair.left)), right: cardOf(byId.get(pair.right)) } : null, progress: prog, empty };
+}
+
+function lensSummary(lens) {
+  return { id: lens.id, title: lens.title, question: lens.question, k: lens.k, filter: lens.filter, archived: lens.archived };
+}
+
+function judgeParam(url, judge) {
+  const j = url.searchParams.get("judge");
+  if (!j || j === "me") return judge;
+  if (j === "all") return null;
+  return j.slice(0, 320);
+}
+
+const fileSafe = (s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "-");
+
+async function api(request, env, url, judge) {
+  const db = env.DB;
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const method = request.method;
+  const parts = path.split("/").slice(2).map((p) => decodeURIComponent(p));
+  // parts: ["lists", list, "lenses", lens, action...]
+
+  if (method !== "GET" && method !== "HEAD") assertSameOrigin(request, url);
+
+  if (path === "/api/session" && method === "GET") {
+    return json({ judge, environment: env.ENVIRONMENT ?? "local", release: env.RELEASE ?? "dev" });
+  }
+  if (path === "/api/seed" && method === "POST") {
+    await readJson(request);
+    return json({ seeded: true, lists: await seed(db) });
+  }
+  if (path === "/api/lists" && method === "GET") return json({ lists: await listLists(db) });
+  if (path === "/api/lists/import" && method === "POST") {
+    const body = await readJson(request);
+    const parsed = parseSource(body.text, { format: body.format ?? "auto", section: body.section || null });
+    if (body.preview) {
+      return json({ format: parsed.format, title: parsed.title, sections: parsed.sections, items: parsed.items.map((it, index) => ({ index, ...it })) });
+    }
+    const chosen = Array.isArray(body.select) ? parsed.items.filter((_, i) => body.select.includes(i)) : parsed.items;
+    const result = await importItems(db, {
+      listId: body.list ? String(body.list) : null,
+      title: body.title ?? parsed.title,
+      description: body.description ?? "",
+      source: body.source ?? "import",
+      items: chosen,
+      lens: body.lens,
+    });
+    const ctx = await getList(db, result.listId);
+    return json({ ...result, list: ctx.list, lenses: ctx.lenses.map(lensSummary) }, 201);
+  }
+
+  if (parts[0] !== "lists" || !parts[1]) throw new HttpError(404, "Not found.");
+  const ctx = await getList(db, parts[1]);
+
+  if (parts.length === 2 && method === "GET") {
+    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it), meta: it.meta, retired: it.retired })) });
+  }
+  if (parts.length === 3 && parts[2] === "votes.jsonl" && method === "GET") {
+    const records = await getRecords(db, ctx.list.id);
+    return download(votesJsonl(records, { list: ctx.list.id }), `${fileSafe(ctx.list.id)}.votes.jsonl`, "application/x-ndjson");
+  }
+  if (parts[2] !== "lenses" || !parts[3]) throw new HttpError(404, "Not found.");
+  const lens = findLens(ctx, parts[3]);
+  const action = parts.slice(4).join("/");
+
+  if (action === "pair" && method === "GET") {
+    const records = await getRecords(db, ctx.list.id, lens.id);
+    const view = nextPairView(ctx, lens, records, judge, { skip: parsePairParam(url.searchParams.get("skip")), salt: (url.searchParams.get("salt") ?? "").slice(0, 32) });
+    return json({ lens: lensSummary(lens), ...view });
+  }
+
+  if (action === "votes" && method === "POST") {
+    const body = await readJson(request);
+    const active = new Set(lensItems(ctx, lens).map((i) => i.id));
+    const { left, right, outcome } = body;
+    if (typeof left !== "string" || typeof right !== "string" || left === right) throw new HttpError(400, "A judgment needs two different items, left and right.");
+    if (!active.has(left) || !active.has(right)) throw new HttpError(400, "Both items must be active in this lens.");
+    if (!["left", "right", "tie"].includes(outcome)) throw new HttpError(400, "outcome must be left, right or tie.");
+    let note = typeof body.note === "string" ? body.note.replace(/\s+/g, " ").trim() : "";
+    if (note.length > NOTE_MAX) throw new HttpError(400, `A note holds at most ${NOTE_MAX} characters.`);
+    const ms = Number.isFinite(body.ms) && body.ms >= 0 ? Math.min(Math.round(body.ms), 3_600_000) : null;
+    const vote = await appendVote(db, { listId: ctx.list.id, lensId: lens.id, judge, left, right, outcome, note: note || null, ms });
+    const records = await getRecords(db, ctx.list.id, lens.id);
+    return json({ vote, next: nextPairView(ctx, lens, records, judge) }, 201);
+  }
+
+  if (action === "undo" && method === "POST") {
+    await readJson(request);
+    const undone = await appendRetraction(db, { listId: ctx.list.id, lensId: lens.id, judge });
+    if (!undone) return json({ retracted: null, message: "Nothing to undo in this lens." });
+    const records = await getRecords(db, ctx.list.id, lens.id);
+    const view = nextPairView(ctx, lens, records, judge);
+    const byId = new Map(ctx.items.map((i) => [i.id, i]));
+    const { retracted, retraction } = undone;
+    return json({
+      retraction,
+      retracted,
+      restored: { left: cardOf(byId.get(retracted.left)), right: cardOf(byId.get(retracted.right)), note: retracted.note ?? "" },
+      progress: view.progress,
+    });
+  }
+
+  if (action === "leaderboard" && method === "GET") {
+    const records = await getRecords(db, ctx.list.id, lens.id);
+    const forJudge = judgeParam(url, judge);
+    const items = lensItems(ctx, lens);
+    const board = leaderboard(records, { items, lens: lens.id, judge: forJudge });
+    const judges = [...new Set(liveVotes(records).map((v) => v.judge))].sort();
+    const mine = liveVotes(records).filter((v) => v.judge === judge && v.lens === lens.id);
+    return json({ list: ctx.list, lens: lensSummary(lens), judges, progress: progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) }), ...board });
+  }
+
+  if (action === "export/eval-trial.jsonl" && method === "GET") {
+    const records = await getRecords(db, ctx.list.id, lens.id);
+    const commit = (await itemsDigest(ctx.items)).slice(0, 12);
+    const rows = evalTrialRows(records, { list: ctx.list.id, lens: lens.id, judge: judgeParam(url, judge), commit, repo: env.EXPORT_REPO || "verdict" });
+    return download(jsonl(rows), `${fileSafe(ctx.list.id)}.${fileSafe(lens.id)}.eval-trial.jsonl`, "application/x-ndjson");
+  }
+
+  if (action === "export/elo.json" && method === "GET") {
+    const records = await getRecords(db, ctx.list.id, lens.id);
+    const deck = eloDeck(records, {
+      list: ctx.list.id,
+      lens: lens.id,
+      title: `${ctx.list.title} · ${lens.title}`,
+      k: lens.k,
+      items: ctx.items,
+      activeIds: new Set(lensItems(ctx, lens).map((i) => i.id)),
+      judge: judgeParam(url, judge),
+      now: new Date().toISOString(),
+    });
+    return download(JSON.stringify(deck, null, 2) + "\n", `${fileSafe(ctx.list.id)}.${fileSafe(lens.id)}.elo.json`, "application/json");
+  }
+
+  throw new HttpError(404, "Not found.");
+}
+
+async function healthz(env) {
+  let d1 = "ok";
+  try {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM lists").first();
+    if (!row || typeof row.n !== "number") d1 = "error";
+  } catch { d1 = "error"; }
+  const body = { status: d1 === "ok" ? "ok" : "degraded", service: "verdict", environment: env.ENVIRONMENT ?? "local", release: env.RELEASE ?? "dev", d1 };
+  return json(body, d1 === "ok" ? 200 : 503);
+}
+
+const ASSET = /\.[a-z0-9]{2,6}$/i;
+
+async function asset(request, env, url) {
+  const isFile = ASSET.test(url.pathname);
+  const target = isFile ? request : new Request(new URL("/index.html", url), request);
+  const res = await env.ASSETS.fetch(target);
+  if (res.status === 404) return json({ error: "Not found." }, 404);
+  const cache = url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/media/") ? "public, max-age=31536000, immutable" : "no-cache";
+  return withHeaders(res, { "Cache-Control": cache });
+}
+
+export async function handle(request, env) {
+  const url = new URL(request.url);
+  const https = url.protocol === "https:";
+  try {
+    if (url.pathname === "/healthz") return withHeaders(await healthz(env), {}, { https });
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+      const judge = await judgeFor(request, env);
+      if (!judge) return withHeaders(json({ error: "Sign in through Cloudflare Access to use Verdict." }, 401), {}, { https });
+      return withHeaders(await api(request, env, url, judge), {}, { https });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") return withHeaders(json({ error: "Method not allowed." }, 405, { Allow: "GET, HEAD" }), {}, { https });
+    return withHeaders(await asset(request, env, url), {}, { https });
+  } catch (err) {
+    const status = err instanceof HttpError || err instanceof StoreError ? err.status : err instanceof ImportError ? 400 : 500;
+    if (status === 500) console.error("verdict: unhandled error", err);
+    const message = status === 500 ? "Something went wrong on the server. Nothing was lost; try again." : err.message;
+    return withHeaders(json({ error: message }, status), {}, { https });
+  }
+}

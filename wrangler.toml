@@ -1,0 +1,40 @@
+# Verdict on Cloudflare Workers + D1, served at https://verdict.mistystep.io/ behind Cloudflare Access.
+# First deploy: see README "Deploy". `database_id` must be replaced with the id printed by `wrangler d1 create verdict`.
+name = "verdict"
+main = "worker/index.mjs"
+compatibility_date = "2026-11-20"
+compatibility_flags = ["nodejs_compat"]
+
+# Only the custom domain serves Verdict: no *.workers.dev or preview URLs that would bypass Cloudflare Access.
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "verdict.mistystep.io", custom_domain = true },
+]
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+# The Worker handles every request first, so the API, /healthz and the security headers apply to assets too.
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "verdict"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+ENVIRONMENT = "production"
+RELEASE = "v0.1.0"
+# API requests without the Cf-Access-Authenticated-User-Email header are refused (401). /healthz stays open.
+REQUIRE_ACCESS = "true"
+# Recommended: verify the signed Cf-Access-Jwt-Assertion instead of trusting the email header. Set both, from the
+# Access application's settings (team domain, and its Application Audience (AUD) tag):
+# ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com"
+# ACCESS_AUD = "<application audience tag>"
+
+[observability]
+enabled = true

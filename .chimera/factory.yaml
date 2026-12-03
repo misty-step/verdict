@@ -13,8 +13,13 @@ surfaces:
       - node
       - --test
       - scripts/folio.test.mjs
+      - src/app.test.mjs
+      - src/elo.test.mjs
+      - src/export.test.mjs
+      - src/import.test.mjs
 overrides:
   loops:
-    # Verdict runs locally (`verdict serve`); there is no production deployment or Sentry project to observe yet.
+    # v0.1 runs on Cloudflare Workers + D1 (verdict.mistystep.io, behind Access) with GET /healthz as its probe.
+    # There is no Sentry project to observe yet.
     prod_observer_triage:
       enabled: false
