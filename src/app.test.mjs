@@ -46,7 +46,7 @@ test("every response carries the strict CSP and security headers", async () => {
   for (const path of ["/healthz", "/api/lists", "/", "/judge/companies/aesthetic", "/app.css", "/fonts/ibm-plex-sans-latin-400-normal.woff2", "/nope.png"]) {
     const res = await c.get(path);
     assert.equal(res.headers.get("Content-Security-Policy"), CSP, path);
-    assert.match(CSP, /^default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'/);
+    assert.match(CSP, /^default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; frame-ancestors 'none'/);
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff", path);
     assert.equal(res.headers.get("Referrer-Policy"), "no-referrer", path);
   }

@@ -1567,7 +1567,8 @@
               "minimal"
             ],
             "status": "favorite",
-            "provenance": "owner_anchor"
+            "provenance": "owner_anchor",
+            "preview": "/media/references/xai-grok.webp"
           }
         }
       ]

@@ -69,6 +69,7 @@ const state = {
   ackTimer: 0,
   boardJudge: "me",
   lastLensIndex: 0,
+  mediaTab: { left: "hero", right: "hero" },
 };
 
 const currentList = () => state.lists.find((l) => l.id === state.listId) ?? null;
@@ -247,7 +248,7 @@ function buildJudge() {
     h("footer", { class: "legend", id: "legend" },
       h("div", { class: "legend-keys" },
         keyHint("←", "left", "left"), keyHint("→", "right", "right"), keyHint("t", "tie", "tie"), keyHint("u", "undo", "undo"),
-        keyHint("n", "note", "note"), keyHint("space", "skip", "skip"), keyHint("?", "keys", "keys")),
+        keyHint("n", "note", "note"), keyHint("s", "skip", "skip"), keyHint("?", "keys", "keys")),
       h("p", { class: "legend-ack", id: "legend-ack", "aria-hidden": "true" }),
       h("p", { class: "progress-line", id: "progress-line" })),
     h("div", { class: "thumb-bar", role: "toolbar", "aria-label": "Judging actions" },
@@ -289,6 +290,7 @@ async function showJudge({ motion = null, fresh = true } = {}) {
 function renderEmpty(message) {
   state.pair = null;
   els.stage.className = "stage";
+  els.view.classList.remove("has-dossiers");
   els.stage.replaceChildren(h("div", { class: "empty-state", style: "grid-column: 1 / -1" },
     h("p", {}, message),
     h("a", { class: "button primary", href: "/lists#import", "data-link": true }, "Import")));
@@ -318,11 +320,219 @@ function cardEl(item, side) {
   return card;
 }
 
+// ---- Brand-kit dossier ----
+// An item with a brand kit is judged on what it looks like: screenshots, a motion clip, its palette and its type.
+// The dossier is an <article>, not a button, so its media switcher, swatches and link stay real controls; choosing is
+// the explicit Choose button (or the keys). Every control here is a plain button, so ← → A B T S U never get eaten:
+// the key handler runs in the capture phase and claims the shortcut before a focused <video> or button sees it.
+
+const MEDIA_TABS = [
+  { id: "hero", label: "Hero", alt: "desktop hero screenshot" },
+  { id: "motion", label: "Motion", alt: "motion walkthrough" },
+  { id: "mid", label: "Mid-page", alt: "desktop mid-page screenshot" },
+  { id: "mobile", label: "Mobile", alt: "mobile screenshot" },
+];
+
+const svgEl = (viewBox, d, extra = {}) => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", viewBox);
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", d);
+  for (const [k, v] of Object.entries({ fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linecap": "round", "stroke-linejoin": "round", ...extra })) path.setAttribute(k, v);
+  svg.append(path);
+  return svg;
+};
+const externalIcon = () => svgEl("0 0 12 12", "M4.5 2.5h5v5M9.5 2.5 3 9");
+const expandIcon = () => svgEl("0 0 14 14", "M8.5 2h3.5v3.5M12 2 8 6M5.5 12H2V8.5M2 12l4-4");
+
+/** "Zalando Sans-c8107d83ff0d568d" → "Zalando Sans"; "__Inter_a1b2c3" → "Inter". */
+function fontName(family) {
+  return String(family ?? "").replace(/["']/g, "").replace(/^_+/, "").replace(/[-_][0-9a-f]{6,}$/i, "").replace(/_/g, " ").trim() || "Unnamed";
+}
+
+/** background → Background, ink-primary → Ink, ink-secondary → Muted ink, accent-2 → Accent 2. */
+function roleLabel(role) {
+  const map = { background: "Background", surface: "Surface", "ink-primary": "Ink", ink: "Ink", "ink-secondary": "Muted ink", accent: "Accent", border: "Border" };
+  if (map[role]) return map[role];
+  const words = String(role).split("-");
+  return words.map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(" ");
+}
+
+const siteHost = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+
+function mediaNode(kit, tab, title) {
+  const src = kit.media[tab];
+  const meta = MEDIA_TABS.find((t) => t.id === tab);
+  if (tab === "motion") {
+    const video = h("video", {
+      class: "media-video", src, muted: true, loop: true, playsinline: true, controls: true, preload: "metadata",
+      autoplay: reduceMotion.matches ? null : true, poster: kit.media.hero, "aria-label": `${title} ${meta.alt}`,
+      disablepictureinpicture: true, controlslist: "nodownload noremoteplayback",
+    });
+    video.muted = true; // the attribute alone does not mute a node created from script
+    // Never let a video keep keyboard focus after a pointer interaction: the shortcut keys belong to judging.
+    video.addEventListener("pointerup", () => setTimeout(() => video.blur(), 0));
+    return video;
+  }
+  return h("img", { class: `media-img${tab === "mobile" ? " is-mobile" : ""}`, src, alt: `${title}: ${meta.alt}`, decoding: "async", draggable: "false" });
+}
+
+function swatchEl(color, title) {
+  const hex = color.hex;
+  const hexLabel = h("span", { class: "swatch-hex" }, hex);
+  const btn = h("button", {
+    class: "swatch", type: "button", style: `--swatch: ${hex}`,
+    title: `${roleLabel(color.role)} ${hex}${color.usage ? ` · ${color.usage}` : ""} · click to copy`,
+    "aria-label": `${title} ${roleLabel(color.role)} ${hex}. Copy hex.`,
+  }, h("span", { class: "swatch-chip", "aria-hidden": "true" }), h("span", { class: "swatch-role" }, roleLabel(color.role)), hexLabel);
+  let timer = 0;
+  btn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    let ok = false;
+    try { await navigator.clipboard.writeText(hex); ok = true; } catch {}
+    clearTimeout(timer);
+    btn.classList.add("copied");
+    hexLabel.textContent = ok ? "Copied" : hex;
+    announce(ok ? `Copied ${hex}` : `Couldn't copy; the hex is ${hex}`);
+    if (els) acknowledge(ok ? `Copied ${hex} · ${title} ${roleLabel(color.role).toLowerCase()}` : `Couldn't copy ${hex}`, 1600);
+    timer = setTimeout(() => { btn.classList.remove("copied"); hexLabel.textContent = hex; }, 1200);
+  });
+  return h("li", {}, btn);
+}
+
+function specimenRow(label, face, cap) {
+  if (!face) {
+    return h("div", { class: "spec-row is-empty" },
+      h("dt", {}, h("span", { class: "spec-label" }, label)),
+      h("dd", {}, h("span", { class: "spec-none" }, "None on the captured page")));
+  }
+  const size = Math.round(face.size_px * 10) / 10;
+  const shown = Math.min(face.size_px, cap);
+  const sample = h("span", { class: "spec-sample" }, (face.sample || "The quick brown fox jumps over the lazy dog").trim());
+  sample.style.fontFamily = face.stack || `"${face.family}"`;
+  sample.style.fontWeight = String(face.weight);
+  sample.style.fontSize = `${shown}px`;
+  const ls = /^(-?[\d.]+)px$/.exec(face.letter_spacing ?? "");
+  if (ls) sample.style.letterSpacing = `${(Number(ls[1]) * shown / face.size_px).toFixed(2)}px`;
+  if (face.text_transform && face.text_transform !== "none") sample.style.textTransform = face.text_transform;
+  return h("div", { class: "spec-row" },
+    h("dt", {},
+      h("span", { class: "spec-label" }, label),
+      h("span", { class: "spec-meta" }, `${fontName(face.family)} · ${face.weight} · ${size}px`)),
+    h("dd", {}, sample));
+}
+
+function dossierEl(item, side) {
+  const kit = item.brandKit;
+  const titleId = `dossier-title-${side}`;
+  const bodyId = `card-body-${side}`;
+  const tabs = MEDIA_TABS.filter((t) => kit.media[t.id]);
+  let current = tabs.some((t) => t.id === state.mediaTab[side]) ? state.mediaTab[side] : "hero";
+  const frame = h("div", { class: "media-frame", "data-tab": current });
+  const tabButtons = tabs.map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, "aria-pressed": String(t.id === current) }, t.label));
+  const cache = new Map();
+
+  const show = (tab) => {
+    current = tab;
+    state.mediaTab[side] = tab;
+    frame.dataset.tab = tab;
+    for (const b of tabButtons) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
+    for (const v of frame.querySelectorAll("video")) v.pause();
+    let node = cache.get(tab);
+    if (!node) {
+      node = mediaNode(kit, tab, item.title);
+      cache.set(tab, node);
+    }
+    const open = tab === "motion" ? null : h("button", { class: "media-open", type: "button", "aria-label": `Expand ${item.title} ${MEDIA_TABS.find((t) => t.id === tab).alt}`, onclick: () => openLightbox(item, tab) }, node);
+    frame.replaceChildren(open ?? node);
+    if (tab === "motion" && !reduceMotion.matches) node.play?.().catch(() => {});
+  };
+  tabButtons.forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
+
+  const site = kit.site;
+  const article = h("article", {
+    class: "card dossier",
+    "data-side": side,
+    "data-item": item.id,
+    "data-theme-captured": kit.theme,
+    "aria-labelledby": titleId,
+    "aria-describedby": item.body ? bodyId : null,
+  },
+    h("header", { class: "dossier-head" },
+      h("div", { class: "dossier-id" },
+        h("h2", { class: "card-title", id: titleId }, item.title),
+        h("a", { class: "site-link", href: site, target: "_blank", rel: "noopener noreferrer", title: `Open ${site} in a new tab` },
+          h("span", {}, siteHost(site)), externalIcon(), h("span", { class: "visually-hidden" }, " (opens in a new tab)"))),
+      h("button", { class: "choose", type: "button", "data-action": side, "aria-label": `Choose ${item.title}` },
+        h("span", {}, "Choose"), side === "left" ? keyCap("A") : keyCap("B"))),
+    item.body ? h("p", { class: "card-body", id: bodyId }, item.body) : null,
+    h("section", { class: "dossier-media", "aria-label": `${item.title} screenshots and motion` },
+      h("div", { class: "media-bar" },
+        h("div", { class: "media-tabs", role: "group", "aria-label": `${item.title} media` }, ...tabButtons),
+        h("button", { class: "media-expand", type: "button", "aria-label": `Expand ${item.title} media`, title: "Expand (Esc to close)", onclick: () => openLightbox(item, current) }, expandIcon())),
+      frame),
+    h("section", { class: "dossier-palette", "aria-label": `${item.title} colour scheme` },
+      h("ul", { class: "swatches" }, ...kit.colors.map((c) => swatchEl(c, item.title)))),
+    h("section", { class: "dossier-type", "aria-label": `${item.title} typography` },
+      h("dl", { class: "specimen" },
+        specimenRow("Display", kit.type.display, 24),
+        specimenRow("Body", kit.type.body, 15),
+        specimenRow("Mono", kit.type.mono, 13))));
+  $(".choose", article).addEventListener("click", () => choose(side));
+  // A screenshot that fails to load shows the muted frame rather than a broken-image mark (DSN-8).
+  frame.addEventListener("error", (e) => { if (e.target instanceof HTMLImageElement) e.target.classList.add("failed"); }, true);
+  show(current);
+  return article;
+}
+
+// ---- Lightbox ----
+
+let lightbox = null;
+
+function buildLightbox() {
+  const media = h("div", { class: "lightbox-media" });
+  const caption = h("p", { class: "lightbox-caption", id: "lightbox-caption" });
+  const tabs = h("div", { class: "media-tabs", role: "group", "aria-label": "Media" });
+  const close = h("button", { class: "button lightbox-close", type: "button" }, "Close ", h("kbd", {}, "Esc"));
+  const dialog = h("dialog", { class: "lightbox", id: "lightbox", "aria-labelledby": "lightbox-caption" },
+    h("div", { class: "lightbox-bar" }, caption, tabs, close),
+    media);
+  close.addEventListener("click", () => dialog.close());
+  // A click on the scrim (the dialog box itself, outside its content) closes it.
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener("close", () => { for (const v of media.querySelectorAll("video")) v.pause(); media.replaceChildren(); });
+  document.body.append(dialog);
+  lightbox = { dialog, media, caption, tabs };
+  return lightbox;
+}
+
+function openLightbox(item, tab) {
+  const lb = lightbox ?? buildLightbox();
+  const kit = item.brandKit;
+  const render = (t) => {
+    const node = mediaNode(kit, t, item.title);
+    node.classList.add("lightbox-node");
+    lb.media.replaceChildren(node);
+    lb.media.dataset.tab = t;
+    lb.caption.textContent = `${item.title} · ${MEDIA_TABS.find((x) => x.id === t).label}`;
+    for (const b of lb.tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === t));
+    if (t === "motion" && !reduceMotion.matches) node.play?.().catch(() => {});
+  };
+  lb.tabs.replaceChildren(...MEDIA_TABS.filter((t) => kit.media[t.id]).map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, onclick: () => render(t.id) }, t.label)));
+  render(tab);
+  if (!lb.dialog.open) lb.dialog.showModal();
+  lb.tabs.querySelector('[aria-pressed="true"]')?.focus();
+}
+
 /** Put a pair on screen. Keys open once it is at least half visible ([JUDGE-3]); earlier presses are dropped. */
 function showPair(pair, motion = "arrive") {
   state.pair = pair;
-  els.stage.className = "stage";
-  els.stage.replaceChildren(cardEl(pair.left, "left"), cardEl(pair.right, "right"));
+  const dossier = Boolean(pair.left.brandKit && pair.right.brandKit);
+  els.stage.className = dossier ? "stage dossiers" : "stage";
+  els.view.classList.toggle("has-dossiers", dossier);
+  const render = (item, side) => (dossier ? dossierEl(item, side) : cardEl(item, side));
+  els.stage.replaceChildren(render(pair.left, "left"), render(pair.right, "right"));
   if (motion) { void els.stage.offsetWidth; els.stage.classList.add(motion); }
   state.shownAt = performance.now();
   state.locked = true;
@@ -475,11 +685,11 @@ function act(action) {
 
 const KEYMAP = {
   ArrowLeft: "left", 1: "left", a: "left", A: "left",
-  ArrowRight: "right", 2: "right", l: "right", L: "right",
+  ArrowRight: "right", 2: "right", b: "right", B: "right", l: "right", L: "right",
   t: "tie", T: "tie", "=": "tie", ArrowDown: "tie",
   u: "undo", U: "undo", z: "undo", Z: "undo",
   n: "note", N: "note",
-  " ": "skip",
+  " ": "skip", s: "skip", S: "skip",
   "?": "keys",
 };
 
@@ -491,17 +701,19 @@ function onKeyDown(e) {
   if (e.key === "Escape" && !$("#menu-sheet").hidden) { closeMenu(); $("#menu-toggle").focus(); return; }
   if (state.view !== "judge" || !els) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (inTextField(e.target) || $("#keys-sheet").open) return; // shortcuts never fire while typing ([JUDGE-1])
+  if (inTextField(e.target) || $("#keys-sheet").open || lightbox?.dialog.open) return; // never while typing ([JUDGE-1])
   const action = KEYMAP[e.key];
   if (!action) return;
+  // Claimed in the capture phase: a focused <video> (seek/play) or button never sees a judging key.
   e.preventDefault();
+  e.stopPropagation();
   if (e.repeat) return; // holding a key casts one judgment, not a burst ([JUDGE-3])
   act(action);
 }
 
 // Space and Enter on a focused button would otherwise also "click" it on keyup.
 function onKeyUp(e) {
-  if (state.view === "judge" && e.key === " " && !inTextField(e.target) && e.target instanceof HTMLButtonElement) e.preventDefault();
+  if (state.view === "judge" && e.key === " " && !inTextField(e.target) && (e.target instanceof HTMLButtonElement || e.target instanceof HTMLMediaElement)) e.preventDefault();
 }
 
 // ---- Leaderboard ----
@@ -534,8 +746,12 @@ async function showLeaderboard() {
     h("p", { class: "board-foot" }, "Elo replayed from the vote log: K 32 for an item's first 10 judgments, then 16. The band is a 95% interval; ",
       h("span", { class: "band-label" }, "uncalibrated"), " under 3 judgments, ", h("span", { class: "band-label settled" }, "settled"), " within ±100 points.")));
   let data;
+  const thumbs = new Map();
   try {
-    data = await api(`${base}/leaderboard${judgeQ}`);
+    const [board, items] = await Promise.all([api(`${base}/leaderboard${judgeQ}`), api(`/api/lists/${enc(list.id)}`).catch(() => null)]);
+    data = board;
+    // Visual lists rank what they look like: each row carries its hero screenshot or preview.
+    for (const it of items?.items ?? []) { const src = it.brandKit?.media.hero ?? it.preview; if (src) thumbs.set(it.id, src); }
   } catch (err) {
     body.replaceChildren(h("p", { class: "import-status error" }, `Couldn't load the leaderboard. ${err.message}`));
     return;
@@ -556,11 +772,14 @@ async function showLeaderboard() {
   const rows = data.rows.map((r, i) => h("tr", { style: `animation-delay: ${Math.min(i, 12) * 12}ms` },
     h("td", { class: "col-rank" }, r.rank),
     h("td", { class: "col-item" },
-      h("div", { class: "item-name" }, r.title),
-      h("span", { class: "item-sub" },
-        h("span", { class: "record-inline" }, [r.wins, r.losses, r.ties].join("\u2060–\u2060"), h("span", { class: "visually-hidden" }, " wins, losses, ties"), " · "),
-        `${r.games}\u00a0${r.games === 1 ? "judgment" : "judgments"}`),
-      r.notes.length ? h("ul", { class: "item-notes", "aria-label": "Notes" }, ...r.notes.map((n) => h("li", {}, n))) : null),
+      h("div", { class: "item-line" },
+        thumbs.has(r.id) ? h("img", { class: "item-thumb", src: thumbs.get(r.id), alt: "", decoding: "async", draggable: "false" }) : null,
+        h("div", { class: "item-text" },
+          h("div", { class: "item-name" }, r.title),
+          h("span", { class: "item-sub" },
+            h("span", { class: "record-inline" }, [r.wins, r.losses, r.ties].join("\u2060–\u2060"), h("span", { class: "visually-hidden" }, " wins, losses, ties"), " · "),
+            `${r.games}\u00a0${r.games === 1 ? "judgment" : "judgments"}`),
+          r.notes.length ? h("ul", { class: "item-notes", "aria-label": "Notes" }, ...r.notes.map((n) => h("li", {}, n))) : null))),
     h("td", { class: "col-rating" },
       h("div", { class: "rating-cell" },
         h("span", { class: "num" }, r.rating.toFixed(1)),
@@ -762,8 +981,8 @@ function importForm() {
 // ---- Boot ----
 
 function wire() {
-  document.addEventListener("keydown", onKeyDown);
-  document.addEventListener("keyup", onKeyUp);
+  window.addEventListener("keydown", onKeyDown, { capture: true });
+  window.addEventListener("keyup", onKeyUp, { capture: true });
   document.addEventListener("click", (e) => {
     const a = e.target instanceof Element ? e.target.closest("a[data-link]") : null;
     if (a && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {

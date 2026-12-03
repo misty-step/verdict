@@ -92,10 +92,12 @@ async function shot(page, combo, label) {
 
 /** Choose a side, by key on desktop and by tapping on a phone. */
 async function judge(page, combo, how) {
-  const keys = { left: "ArrowLeft", right: "ArrowRight", tie: "t", left2: "a", right2: "l", tie2: "=", undo: "u", skip: " " };
+  const keys = { left: "ArrowLeft", right: "ArrowRight", tie: "t", left2: "a", right2: "b", tie2: "=", undo: "u", skip: " " };
   if (!combo.touch) return page.keyboard.press(keys[how]);
-  if (how.startsWith("left")) return page.tap("#stage .card[data-side=left]");
-  if (how.startsWith("right")) return page.tap("#stage .card[data-side=right]");
+  // A brand-kit dossier is chosen with its Choose button; a plain card is itself the button.
+  const target = async (side) => ((await page.$(`#stage .card[data-side=${side}] .choose`)) ? `#stage .card[data-side=${side}] .choose` : `#stage .card[data-side=${side}]`);
+  if (how.startsWith("left")) return page.tap(await target("left"));
+  if (how.startsWith("right")) return page.tap(await target("right"));
   return page.tap(`.thumb-bar [data-action=${how.replace(/2$/, "")}]`);
 }
 
@@ -150,13 +152,16 @@ async function run(browser, combo) {
     if (combo.touch) {
       check(combo.name, "phone: cards stack, 366px wide at 390px", cards[0].y < cards[1].y && Math.round(cards[0].w) === 366 && Math.round(cards[1].w) === 366, JSON.stringify(cards.map((c) => [Math.round(c.w), Math.round(c.h)])));
       check(combo.name, "phone: serif titles at 28px", cards.every((c) => c.size === "28px" && c.family.startsWith('"Instrument Serif"')));
+      const dossiers = await page.$$eval("#stage .dossier", (els) => els.map((e) => [e.querySelectorAll(".media-tab").length, e.querySelectorAll(".swatch").length, e.querySelectorAll(".spec-row").length]));
+      check(combo.name, "phone: companies show stacked brand-kit dossiers (media, palette, type)", dossiers.length === 2 && dossiers.every(([t, s, r]) => t === 4 && s >= 2 && r === 3), JSON.stringify(dossiers));
       const bar = await page.$eval(".thumb-bar", (e) => { const r = e.getBoundingClientRect(); return { bottom: r.bottom, buttons: [...e.querySelectorAll("button")].map((b) => [b.textContent, Math.round(b.getBoundingClientRect().height)]) }; });
       check(combo.name, "phone: thumb bar pinned at the bottom with 48px Undo · Tie · Note · Skip", Math.round(bar.bottom) === combo.viewport.height && bar.buttons.every(([, h]) => h >= 48) && bar.buttons.map(([t]) => t).join() === "Undo,Tie,Note,Skip", JSON.stringify(bar));
-      const fits = await page.evaluate(() => { const b = document.querySelector("#stage .card[data-side=right]").getBoundingClientRect(); const t = document.querySelector(".thumb-bar").getBoundingClientRect(); return b.bottom <= t.top && document.documentElement.scrollHeight <= innerHeight; });
-      check(combo.name, "phone: bar, question, both cards and thumb bar fit without scrolling (DSN-1)", fits);
+      // Dossiers are too rich for one phone screen: they stack and scroll, and the last one clears the pinned thumb bar.
+      const clears = await page.evaluate(() => { scrollTo(0, document.documentElement.scrollHeight); const b = document.querySelector("#stage .card[data-side=right]").getBoundingClientRect(); const t = document.querySelector(".thumb-bar").getBoundingClientRect(); const ok = b.bottom <= t.top; scrollTo(0, 0); return ok; });
+      check(combo.name, "phone: scrolled to the end, the second dossier clears the thumb bar", clears);
     } else {
       check(combo.name, "desktop: two 584px cards side by side, 32px gutter", Math.round(cards[0].w) === 584 && Math.round(cards[1].w) === 584 && Math.round(cards[1].x - (cards[0].x + cards[0].w)) === 32 && cards[0].y === cards[1].y, JSON.stringify(cards.map((c) => [Math.round(c.x), Math.round(c.w)])));
-      check(combo.name, "desktop: serif titles at 40px, equal card heights", cards.every((c) => c.size === "40px" && c.family.startsWith('"Instrument Serif"')) && cards[0].h === cards[1].h);
+      check(combo.name, "desktop: serif dossier titles at 30px, equal card heights", cards.every((c) => c.size === "30px" && c.family.startsWith('"Instrument Serif"')) && cards[0].h === cards[1].h, JSON.stringify(cards.map((c) => c.size)));
       const fits = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.querySelector(".progress-line").getBoundingClientRect().bottom <= innerHeight);
       check(combo.name, "desktop: bar, question, cards, legend and progress fit in 900px (DSN-1)", fits);
       const barH = await page.$eval(".bar", (e) => e.getBoundingClientRect().height);
@@ -176,7 +181,7 @@ async function run(browser, combo) {
     await judge(page, combo, combo.touch ? "right" : "right2");
     after = await nextPair(page, pair);
     let log = (await (await fetch(`${base}/api/lists/companies/votes.jsonl`)).text()).trim().split("\n").map(JSON.parse);
-    check(combo.name, `choose right${combo.touch ? " (tap)" : " (l key)"}: winner is the right-hand item`, log.at(-1).winner === pair.split("~")[1] && log.at(-1).left === pair.split("~")[0]);
+    check(combo.name, `choose right${combo.touch ? " (tap Choose)" : " (b key)"}: winner is the right-hand item`, log.at(-1).winner === pair.split("~")[1] && log.at(-1).left === pair.split("~")[0]);
 
     // Tie
     pair = after;
@@ -376,8 +381,8 @@ async function run(browser, combo) {
         const small = await smallTargets(page, 44);
         check(combo.name, `touch targets ≥ 44px on ${path}`, small.length === 0, small.join("; "));
         if (path.startsWith("/judge")) {
-          const primary = await page.$$eval("#stage .card, .thumb-bar button", (els) => els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height)));
-          check(combo.name, "primary targets (cards, thumb bar) ≥ 48px", primary.every((x) => x >= 48), JSON.stringify(primary.map(Math.round)));
+          const primary = await page.$$eval("#stage .choose, .thumb-bar button", (els) => els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height)));
+          check(combo.name, "primary targets (Choose buttons, thumb bar) ≥ 48px", primary.length === 6 && primary.every((x) => x >= 48), JSON.stringify(primary.map(Math.round)));
         }
       }
     }

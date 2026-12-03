@@ -13,6 +13,8 @@
     "check": "node scripts/folio.mjs check",
     "seed:build": "node scripts/seed.mjs build",
     "verify:browser": "node scripts/verify-browser.mjs",
+    "verify:brand-kits": "node scripts/verify-brand-kits.mjs",
+    "record:walkthrough": "node scripts/record-walkthrough.mjs",
     "cf:dev": "wrangler dev --local",
     "cf:migrate:local": "wrangler d1 migrations apply verdict --local",
     "cf:migrate": "wrangler d1 migrations apply verdict --remote",

@@ -1,7 +1,7 @@
 // Storage over the Cloudflare D1 API (prepare / bind / all / first / run / batch). The same code runs against D1 in
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
-import { assignIds, matchesFilter, slugify } from "./import.mjs";
+import { assertVisualProof, assignIds, matchesFilter, slugify } from "./import.mjs";
 import { seedStatements } from "./seed.mjs";
 
 export class StoreError extends Error {
@@ -183,13 +183,17 @@ export async function importItems(db, { listId = null, title, description = "", 
     statements.push(db.prepare("INSERT INTO lists (id, title, description, source, position, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, listTitle, String(description).slice(0, 500), String(source).slice(0, 200), position, at));
     const l = cleanLens(lens);
     statements.push(db.prepare("INSERT INTO lenses (list_id, id, title, question, k, filter, position, archived, created_at) VALUES (?, ?, ?, ?, 32, NULL, 1, 0, ?)").bind(id, l.id, l.title, l.question, at));
-    ctx = { list: { id }, lenses: [l], items: [] };
+    ctx = { list: { id, title: listTitle }, lenses: [l], items: [] };
   } else if (lens && (lens.title || lens.question)) {
     const l = cleanLens(lens);
     if (!ctx.lenses.some((x) => x.id === l.id)) {
       statements.push(db.prepare("INSERT INTO lenses (list_id, id, title, question, k, filter, position, archived, created_at) VALUES (?, ?, ?, ?, 32, NULL, ?, 0, ?)").bind(id, l.id, l.title, l.question, ctx.lenses.length + 1, at));
+      ctx = { ...ctx, lenses: [...ctx.lenses, l] };
     }
   }
+  // Anti-bare-text gate: an aesthetic list (or one gaining an aesthetic lens) only accepts items with visual proof.
+  // Synced items replace their meta, so the incoming items are what must carry it. Nothing is written on refusal.
+  assertVisualProof(ctx.list, items, ctx.lenses);
 
   const byId = new Map(ctx.items.map((it) => [it.id, it]));
   const byUrl = new Map(ctx.items.filter((it) => it.url).map((it) => [it.url, it]));

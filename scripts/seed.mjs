@@ -4,6 +4,8 @@
 //   node scripts/seed.mjs kits                  public/brand-kits/<slug>/kit.json → meta.brand_kit in seed/lists.json
 //   node scripts/seed.mjs build                 seed/lists.json → seed/seed.sql + migrations/0002_seed.sql
 //                                               + migrations/0003_company_brand_kits.sql
+//                                               + migrations/0004_reference_previews.sql
+//                                               (refuses when an aesthetic list holds a bare-text item)
 //   node scripts/seed.mjs check                 exit 1 if the SQL files drift from seed/lists.json
 // Only taste/companies.md, taste/names.md and taste/references/ are read. Nothing else from supercortex is seeded.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -14,6 +16,7 @@ const root = resolve(fileURLToPath(import.meta.url), "..", "..");
 const SEED_JSON = join(root, "seed", "lists.json");
 const SQL_FILES = [join(root, "seed", "seed.sql"), join(root, "migrations", "0002_seed.sql")];
 const KIT_SQL = join(root, "migrations", "0003_company_brand_kits.sql");
+const PREVIEW_SQL = join(root, "migrations", "0004_reference_previews.sql");
 const KITS = join(root, "public", "brand-kits");
 const KIT_MEDIA = { hero_desktop: "hero-desktop.webp", mid_desktop: "mid-desktop.webp", hero_mobile: "hero-mobile.webp", motion: "motion.mp4" };
 const CREATED_AT = "2026-12-03T00:00:00.000Z";
@@ -122,10 +125,12 @@ function references(taste) {
   const items = index.items.map((ref) => {
     const asset = ref.assets?.desktop ?? ref.assets?.image ?? null;
     let preview = null;
+    const name = `${ref.id}.webp`;
     if (asset && existsSync(join(dir, asset))) {
-      const name = `${ref.id}.webp`;
       copyFileSync(join(dir, asset), join(media, name));
       preview = `/media/references/${name}`;
+    } else if (existsSync(join(media, name))) {
+      preview = `/media/references/${name}`; // captured here after the fact (see LATE_PREVIEWS in src/seed.mjs)
     }
     const meta = { tags: ref.tags ?? [], status: ref.status ?? "", provenance: ref.provenance ?? "" };
     if (preview) meta.preview = preview;
@@ -182,9 +187,18 @@ function kits() {
 }
 
 async function build() {
-  const { renderSeedSql, renderBrandKitSql } = await import("../src/seed.mjs");
+  const { renderSeedSql, renderBrandKitSql, renderLatePreviewSql, seedVisualProofProblems } = await import("../src/seed.mjs");
   const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
-  return [...SQL_FILES.map((f) => [f, renderSeedSql(seed)]), [KIT_SQL, renderBrandKitSql(seed)]];
+  const bare = seedVisualProofProblems(seed);
+  if (bare.length) {
+    for (const b of bare) console.error(`seed: ${b.list}/${b.id} (${b.title}) has no visual proof: ${b.problems.join("; ")}`);
+    throw new Error("seed: every item in an aesthetic list needs a brand_kit or a same-origin image");
+  }
+  return [
+    ...SQL_FILES.map((f) => [f, renderSeedSql(seed)]),
+    [KIT_SQL, renderBrandKitSql(seed)],
+    [PREVIEW_SQL, renderLatePreviewSql(seed)],
+  ];
 }
 
 const [cmd, arg] = process.argv.slice(2);

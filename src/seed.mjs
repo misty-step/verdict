@@ -3,6 +3,7 @@
 // captured brand kits). Every statement is INSERT OR IGNORE, so seeding is
 // idempotent and never overwrites a list, lens or item that already exists.
 import SEED from "../seed/lists.json" with { type: "json" };
+import { isAestheticList, visualProofOffenders } from "./import.mjs";
 
 export const SEED_LISTS = SEED;
 
@@ -38,8 +39,16 @@ const literal = (v) => {
 };
 
 /**
- * The seed as it was when migrations/0002_seed.sql was applied: items without `meta.brand_kit`. Brand kits arrive
- * later through migrations/0003_company_brand_kits.sql, so 0002 stays byte-identical and is never edited after deploy.
+ * Visual proof captured after migrations/0002_seed.sql shipped. 0002 never changes after deploy, so these previews are
+ * stripped from its rendering and attached by migrations/0004_reference_previews.sql instead.
+ */
+export const LATE_PREVIEWS = [{ list: "references", item: "xai-grok" }];
+const isLatePreview = (listId, itemId) => LATE_PREVIEWS.some((p) => p.list === listId && p.item === itemId);
+
+/**
+ * The seed as it was when migrations/0002_seed.sql was applied: items without `meta.brand_kit` (attached by
+ * 0003_company_brand_kits.sql) and without the late previews (attached by 0004_reference_previews.sql), so 0002 stays
+ * byte-identical and is never edited after deploy.
  */
 export function withoutBrandKits(seed = SEED) {
   return {
@@ -47,8 +56,10 @@ export function withoutBrandKits(seed = SEED) {
     lists: seed.lists.map((list) => ({
       ...list,
       items: list.items.map((item) => {
-        if (!item.meta || !("brand_kit" in item.meta)) return item;
+        const late = isLatePreview(list.id, item.id) && item.meta && "preview" in item.meta;
+        if (!item.meta || (!("brand_kit" in item.meta) && !late)) return item;
         const { brand_kit, ...meta } = item.meta;
+        if (late) delete meta.preview;
         return { ...item, meta };
       }),
     })),
@@ -94,4 +105,40 @@ export function renderBrandKitSql(seed = SEED) {
     }
   }
   return lines.join("\n") + "\n";
+}
+
+/**
+ * migrations/0004_reference_previews.sql: attach previews captured after 0002 shipped (LATE_PREVIEWS) to `meta.preview`,
+ * so every item in an aesthetic list carries visual proof. Idempotent json_set on `items` only; votes are untouched.
+ */
+export function renderLatePreviewSql(seed = SEED) {
+  const lines = [
+    "-- Late reference previews, generated from seed/lists.json by `node scripts/seed.mjs build`. Do not edit by hand.",
+    "-- Visual proof for aesthetic items captured after 0002_seed.sql shipped (public/media/references/<id>.webp).",
+    "-- Idempotent: json_set replaces only meta.preview on the listed items; votes and their triggers are untouched.",
+    "",
+  ];
+  for (const { list: listId, item: itemId } of LATE_PREVIEWS) {
+    const item = seed.lists.find((l) => l.id === listId)?.items.find((it) => it.id === itemId);
+    const preview = item?.meta?.preview;
+    if (typeof preview !== "string") continue;
+    lines.push(
+      `UPDATE items SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.preview', ${literal(preview)}) ` +
+        `WHERE list_id = ${literal(listId)} AND id = ${literal(itemId)};`,
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * The structural visual-proof gate over the seed: every item in an aesthetic list (see isAestheticList) must carry
+ * a complete brand kit or a same-origin image. Returns [{ list, id, title, problems }]; empty means the gate passes.
+ */
+export function seedVisualProofProblems(seed = SEED) {
+  const out = [];
+  for (const list of seed.lists) {
+    if (!isAestheticList(list)) continue;
+    for (const o of visualProofOffenders(list.items)) out.push({ list: list.id, ...o });
+  }
+  return out;
 }
