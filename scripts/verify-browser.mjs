@@ -60,7 +60,7 @@ async function smallTargets(page, min = 44) {
     const sel = "a[href], button, select, input:not([type=hidden]), textarea, [role=button], summary";
     const out = [];
     for (const el of document.querySelectorAll(sel)) {
-      if (el.closest(".visually-hidden, .skip-link, [hidden], dialog:not([open])")) continue;
+      if (el.closest(".visually-hidden, .skip-link, [hidden], [inert], dialog:not([open])")) continue;
       const style = getComputedStyle(el);
       if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) continue;
       const target = el.matches("input[type=checkbox], input[type=radio]") ? el.closest("label") ?? el : el;
@@ -136,7 +136,9 @@ async function run(browser, combo) {
     await page.waitForSelector("#stage .card");
     check(combo.name, "opens on judging: Admired companies, Aesthetic craft", page.url().endsWith("/judge/companies/aesthetic"), page.url());
     const question = await page.textContent("#question");
-    check(combo.name, "lens question shown", question === "Whose visual & interaction craft would you rather study?", question);
+    check(combo.name, "sharpened lens question shown", question === "Which company's aesthetic craft — typography, visual restraint, motion, and surface polish — would you rather study?", question);
+    const switcherTabs = await page.$$eval("#list-switcher .list-tab", (els) => els.map((e) => e.dataset.listTab));
+    check(combo.name, "prominent all-lists switcher bar shows all 3 lists", switcherTabs.join(",") === "companies,names,references", switcherTabs.join(","));
     const crumb = await page.textContent("#crumb-list");
     check(combo.name, "bar names the list", crumb === "Admired companies", crumb);
     await page.waitForTimeout(400);
@@ -153,7 +155,7 @@ async function run(browser, combo) {
       check(combo.name, "phone: cards stack, 366px wide at 390px", cards[0].y < cards[1].y && Math.round(cards[0].w) === 366 && Math.round(cards[1].w) === 366, JSON.stringify(cards.map((c) => [Math.round(c.w), Math.round(c.h)])));
       check(combo.name, "phone: serif titles at 28px", cards.every((c) => c.size === "28px" && c.family.startsWith('"Instrument Serif"')));
       const dossiers = await page.$$eval("#stage .dossier", (els) => els.map((e) => [e.querySelectorAll(".media-tab").length, e.querySelectorAll(".swatch").length, e.querySelectorAll(".spec-row").length]));
-      check(combo.name, "phone: companies show stacked brand-kit dossiers (media, palette, type)", dossiers.length === 2 && dossiers.every(([t, s, r]) => t === 4 && s >= 2 && r === 3), JSON.stringify(dossiers));
+      check(combo.name, "phone: companies show stacked brand-kit dossiers with progressive disclosure (media, palette, type)", dossiers.length === 2 && dossiers.every(([t, s, r]) => t === 4 && s >= 2 && r >= 3), JSON.stringify(dossiers));
       const bar = await page.$eval(".thumb-bar", (e) => { const r = e.getBoundingClientRect(); return { bottom: r.bottom, buttons: [...e.querySelectorAll("button")].map((b) => [b.textContent, Math.round(b.getBoundingClientRect().height)]) }; });
       check(combo.name, "phone: thumb bar pinned at the bottom with 48px Undo · Tie · Note · Skip", Math.round(bar.bottom) === combo.viewport.height && bar.buttons.every(([, h]) => h >= 48) && bar.buttons.map(([t]) => t).join() === "Undo,Tie,Note,Skip", JSON.stringify(bar));
       // Dossiers are too rich for one phone screen: they stack and scroll, and the last one clears the pinned thumb bar.
@@ -244,16 +246,35 @@ async function run(browser, combo) {
     }
     await shot(page, combo, "2-judged");
 
-    // ---- Lens switch ----
+    // ---- Lens switch: Product model vs Way of working unmistakably distinct ----
     await page.selectOption("#lens-select", "product");
     await page.waitForURL("**/judge/companies/product");
-    await page.waitForFunction(() => document.querySelector("#question").textContent === "Whose product model & workflow design inspires you more?");
+    await page.waitForFunction(() => document.querySelector("#question").textContent === "Which company's product & business model — what they build, how value compounds, and how they win customers — do you admire more?");
     await page.waitForSelector("#stage .card");
-    check(combo.name, "lens switcher: Product model question, judging resumes", true);
+    check(combo.name, "lens switcher: Product model sharpened question, judging resumes", true);
     pair = await pairKey(page);
     await page.waitForTimeout(260);
     await judge(page, combo, "left");
     await nextPair(page, pair);
+
+    // Quick lens tab switch to Way of working
+    if (combo.touch) await page.tap("#lens-tabs [data-lens-tab=work]");
+    else await page.click("#lens-tabs [data-lens-tab=work]");
+    await page.waitForURL("**/judge/companies/work");
+    const workQ = await page.textContent("#question");
+    check(combo.name, "lens tabs: Way of working question is distinct and unmistakable", workQ === "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?", workQ);
+
+    // ---- Effortless all-lists switching from top switcher bar + URL query/hash support ----
+    if (combo.touch) await page.tap('#list-switcher [data-list-tab="names"]');
+    else await page.click('#list-switcher [data-list-tab="names"]');
+    await page.waitForURL("**/judge/names/**");
+    await page.waitForSelector("#stage .card");
+    check(combo.name, "top list switcher: effortless switch to Misty Step naming atlas", (await page.textContent("#crumb-list")) === "Misty Step naming atlas");
+    await page.goto(`${base}/?list=references&lens=density`);
+    await page.waitForURL("**/judge/references/density");
+    check(combo.name, "URL query state (?list=references&lens=density) routes cleanly", (await page.textContent("#crumb-list")) === "Aesthetic references" && /density/i.test(await page.textContent("#question")));
+    await page.goto(`${base}/judge/companies/aesthetic`);
+    await page.waitForSelector("#stage .card");
 
     // ---- Lists: Companies → Names → Aesthetic references ----
     await openView(page, combo, "lists");

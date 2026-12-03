@@ -49,11 +49,23 @@ const log = async (base) => {
   return text ? text.split("\n").map(JSON.parse) : [];
 };
 
-/** Inspect one dossier: every media tab really loads, palette, type specimen and link are right. Leaves Hero on. */
+/** Open a dossier's progressive disclosure drawer if closed. */
+async function ensureDrawerOpen(page, side, combo) {
+  const sel = `#stage .card[data-side=${side}]`;
+  const expanded = await page.$eval(`${sel} .disclosure-toggle`, (b) => b.getAttribute("aria-expanded") === "true");
+  if (!expanded) {
+    if (combo.touch) await page.tap(`${sel} .disclosure-toggle`);
+    else await page.click(`${sel} .disclosure-toggle`);
+    await page.waitForTimeout(280);
+  }
+}
+
+/** Inspect one dossier: drawer opens, carousel tabs load, palette, type specimen and link are right. */
 async function inspectDossier(page, side, combo) {
   const sel = `#stage .card[data-side=${side}]`;
   const id = await page.$eval(sel, (e) => e.dataset.item);
   const tap = (s) => (combo.touch ? page.tap(s) : page.click(s));
+  await ensureDrawerOpen(page, side, combo);
   const media = {};
   for (const tab of ["mid", "mobile", "motion", "hero"]) {
     await tap(`${sel} .media-tab[data-tab=${tab}]`);
@@ -70,20 +82,23 @@ async function inspectDossier(page, side, combo) {
     return {
       swatches: [...card.querySelectorAll(".swatch")].map((b) => ({ role: b.querySelector(".swatch-role").textContent, hex: b.querySelector(".swatch-hex").textContent, bg: getComputedStyle(b.querySelector(".swatch-chip")).backgroundColor })),
       spec: [...card.querySelectorAll(".spec-row")].map((r) => ({ label: r.querySelector(".spec-label").textContent, meta: r.querySelector(".spec-meta")?.textContent ?? null, family: r.querySelector(".spec-sample") ? getComputedStyle(r.querySelector(".spec-sample")).fontFamily : null })),
+      dots: card.querySelectorAll(".carousel-dot").length,
       link: { href: link.href, target: link.target, rel: link.rel },
     };
   });
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  const specLabels = details.spec.map((s) => s.label);
   const ok = {
     hero: media.hero?.w === 1440, mid: media.mid?.w === 1440, mobile: media.mobile?.w === 390,
     motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && media.motion.controls && media.motion.preload === "metadata"),
+    dots: details.dots === 4,
     palette: details.swatches.length >= 2 && details.swatches.every((s) => /^#[0-9a-f]{6}$/.test(s.hex) && s.bg === rgb(s.hex) && s.role),
     roles: ["Background", "Surface", "Ink"].every((r) => details.swatches.some((s) => s.role === r)),
-    type: details.spec.map((s) => s.label).join() === "Display,Body,Mono" && details.spec[0].meta && details.spec[1].meta && details.spec[0].family,
+    type: ["Display", "Body", "Mono"].every((l) => specLabels.includes(l)) && details.spec[0].meta && details.spec.find((s) => s.label === "Body")?.meta && details.spec[0].family,
     link: /^https:\/\//.test(details.link.href) && details.link.target === "_blank" && /noopener/.test(details.link.rel) && /noreferrer/.test(details.link.rel),
   };
   const bad = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
-  check(combo.name, `${id}: hero/mid/mobile screenshots load, motion plays (readyState ${media.motion?.readyState ?? "-"}), ${details.swatches.length} swatches, Display/Body/Mono specimen, new-tab link`, bad.length === 0, bad.length ? `failed: ${bad.join(", ")} ${JSON.stringify({ media, details }).slice(0, 400)}` : `${details.link.href}`);
+  check(combo.name, `${id}: drawer + carousel hero/mid/mobile load, motion plays (readyState ${media.motion?.readyState ?? "-"}), ${details.swatches.length} swatches, typography specimen, new-tab link`, bad.length === 0, bad.length ? `failed: ${bad.join(", ")} ${JSON.stringify({ media, details }).slice(0, 400)}` : `${details.link.href}`);
   return id;
 }
 
@@ -112,13 +127,13 @@ async function run(browser, combo) {
   try {
     await page.goto(`${base}/judge/companies/aesthetic`);
     await page.waitForSelector("#stage .dossier");
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage .media-frame img")].every((i) => i.complete && i.naturalWidth > 0));
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage .card-hero img")].every((i) => i.complete && i.naturalWidth > 0));
     await page.waitForTimeout(400);
     await noteOverflow("judge");
     if (combo.name === "desktop-light" || combo.name === "desktop-dark" || combo.name === "mobile-light") await page.screenshot({ path: join(SCREENS, `${combo.name}.png`) });
     if (!combo.touch) {
       const fits = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.querySelector(".progress-line").getBoundingClientRect().bottom <= innerHeight);
-      check(combo.name, "both dossiers, legend and progress line fit in 1440×900 without scrolling (DSN-1)", fits);
+      check(combo.name, "both dossiers (collapsed), legend and progress line fit in 1440×900 without scrolling (DSN-1)", fits);
     }
 
     // ---- Every company, by skipping (nothing recorded) until all nine have been on screen ----
@@ -143,6 +158,7 @@ async function run(browser, combo) {
     if (!combo.touch) {
       // ---- Keyboard voting is never hijacked by focus on a media tab, a swatch or a playing <video> ----
       let pair = await pairKey(page);
+      await ensureDrawerOpen(page, "left", combo);
       await page.click("#stage .card[data-side=left] .media-tab[data-tab=motion]");
       await page.waitForFunction(() => { const v = document.querySelector("#stage .card[data-side=left] video"); return v?.readyState >= 2 && v.currentTime > 1; }, null, { timeout: 8000 });
       await page.screenshot({ path: join(SCREENS, combo.name === "desktop-light" ? "motion-tab.png" : `${combo.name}-motion-tab.png`) });
@@ -153,12 +169,14 @@ async function run(browser, combo) {
       pair = await nextPair(page, judged);
       let l = await log(base);
       check(combo.name, "← with a playing <video> focused casts a left vote (no seek hijack)", l.length === 1 && l[0].winner === judged.split("~")[0], `t0=${t0.toFixed(2)}`);
+      await ensureDrawerOpen(page, "right", combo);
       await page.click("#stage .card[data-side=right] .media-tab[data-tab=mid]");
       await page.keyboard.press("b");
       await nextPair(page, pair);
       l = await log(base);
       check(combo.name, "B with a media tab focused casts a right vote", l.length === 2 && l[1].winner === pair.split("~")[1]);
       pair = await pairKey(page);
+      await ensureDrawerOpen(page, "left", combo);
       await page.focus("#stage .card[data-side=left] .swatch");
       await page.keyboard.press("t");
       await nextPair(page, pair);
@@ -179,6 +197,7 @@ async function run(browser, combo) {
       check(combo.name, "clicking Choose on the right card votes right", (await log(base)).at(-1).winner === pair.split("~")[1]);
 
       // ---- Swatch copy ----
+      await ensureDrawerOpen(page, "left", combo);
       const hex = await page.$eval("#stage .card[data-side=left] .swatch .swatch-hex", (e) => e.textContent);
       await page.click("#stage .card[data-side=left] .swatch");
       const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -187,6 +206,7 @@ async function run(browser, combo) {
 
       // ---- Lightbox: opens, shows the full screenshot, swallows voting keys, Esc closes ----
       const before = (await log(base)).length;
+      await ensureDrawerOpen(page, "right", combo);
       await page.click("#stage .card[data-side=right] .media-expand");
       await page.waitForFunction(() => { const i = document.querySelector("#lightbox[open] img"); return i && i.complete && i.naturalWidth > 0; });
       await page.keyboard.press("a");
@@ -210,6 +230,7 @@ async function run(browser, combo) {
       await page.tap(".thumb-bar [data-action=tie]");
       await nextPair(page, next);
       check(combo.name, "Tie from the thumb bar", (await log(base)).at(-1)?.tie === true);
+      await ensureDrawerOpen(page, "left", combo);
       await page.tap("#stage .card[data-side=left] .media-expand");
       await page.waitForFunction(() => { const i = document.querySelector("#lightbox[open] img"); return i && i.complete && i.naturalWidth > 0; });
       await noteOverflow("lightbox");

@@ -2,7 +2,7 @@
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
 import { assertVisualProof, assignIds, matchesFilter, slugify } from "./import.mjs";
-import { seedStatements } from "./seed.mjs";
+import { resolveLensQuestion, seedStatements } from "./seed.mjs";
 
 export class StoreError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -32,11 +32,11 @@ function itemFromRow(r) {
   };
 }
 
-function lensFromRow(r) {
+function lensFromRow(r, listId = r.list_id) {
   return {
     id: r.id,
     title: r.title,
-    question: r.question,
+    question: resolveLensQuestion(listId, r.id, r.question),
     k: r.k,
     filter: parseJson(r.filter, null),
     position: r.position,
@@ -78,7 +78,7 @@ export async function listLists(db) {
     source: l.source,
     itemCount: itemCount.get(l.id) ?? 0,
     judgments: voteCount.get(l.id) ?? 0,
-    lenses: lenses.results.filter((x) => x.list_id === l.id && !x.archived).map(lensFromRow),
+    lenses: lenses.results.filter((x) => x.list_id === l.id && !x.archived).map((x) => lensFromRow(x, l.id)),
   }));
 }
 
@@ -93,7 +93,7 @@ export async function getList(db, listId) {
   if (!row) throw new StoreError(`No list called ${JSON.stringify(listId)}.`, 404);
   return {
     list: { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at },
-    lenses: lenses.results.map(lensFromRow),
+    lenses: lenses.results.map((x) => lensFromRow(x, row.id)),
     items: items.results.map(itemFromRow),
   };
 }

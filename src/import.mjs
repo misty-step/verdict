@@ -390,6 +390,11 @@ export function publicBrandKit(kit) {
       mobile: kit.hero_mobile,
     },
     colors: kit.colors.slice(0, 10).map((c) => ({ role: String(c.role).slice(0, 40), hex: String(c.hex).toLowerCase(), usage: typeof c.usage === "string" ? c.usage.slice(0, 120) : "" })),
-    type: { display: face(display), body: face(kit.typography.body), mono: face(kit.typography.code) },
+    type: {
+      display: face(display),
+      heading: kit.typography.h2 && kit.typography.h2 !== display ? face(kit.typography.h2) : null,
+      body: face(kit.typography.body),
+      mono: face(kit.typography.code),
+    },
   };
 }

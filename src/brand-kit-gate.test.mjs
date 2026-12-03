@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   ImportError, VisualProofError, assertVisualProof, brandKitProblems, isAestheticList, parseSource, publicBrandKit, visualProof,
 } from "./import.mjs";
-import { SEED_LISTS, renderBrandKitSql, renderLatePreviewSql, renderSeedSql, seedVisualProofProblems } from "./seed.mjs";
+import { SEED_LISTS, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderSeedSql, seedVisualProofProblems } from "./seed.mjs";
 import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
 import { createEnv } from "./dev-server.mjs";
 import worker, { CSP as WORKER_CSP } from "../worker/index.mjs";
@@ -112,18 +112,21 @@ test("every referenced visual-proof file exists on disk, non-empty, in the forma
   }
 });
 
-test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits, 0004 late previews", () => {
+test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits, 0004 late previews, 0005 lens questions", () => {
   const read = (f) => readFileSync(join(repo, "migrations", f), "utf8");
   assert.equal(read("0002_seed.sql"), renderSeedSql());
   assert.doesNotMatch(read("0002_seed.sql"), /xai-grok\.webp|brand_kit/, "0002 is exactly what shipped");
   assert.equal(read("0003_company_brand_kits.sql"), renderBrandKitSql());
   assert.equal(read("0004_reference_previews.sql"), renderLatePreviewSql());
   assert.match(read("0004_reference_previews.sql"), /'\$\.preview', '\/media\/references\/xai-grok\.webp'\) WHERE list_id = 'references' AND id = 'xai-grok'/);
+  assert.equal(read("0005_lens_questions.sql"), renderLensQuestionsSql());
+  assert.match(read("0005_lens_questions.sql"), /product & business model/i);
+  assert.match(read("0005_lens_questions.sql"), /way of working/i);
 });
 
-test("after migrations 0001..0004, the live database passes the gate too", async () => {
+test("after migrations 0001..0005, the live database passes the gate too", async () => {
   const c = client();
-  assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), ["0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql"]);
+  assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), ["0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql"]);
   for (const list of (await c.get("/api/lists")).json.lists) {
     const detail = (await c.get(`/api/lists/${list.id}`)).json;
     const offenders = detail.items.filter((it) => !visualProof(it.meta).kind).map((it) => it.id);

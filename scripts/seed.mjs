@@ -17,6 +17,7 @@ const SEED_JSON = join(root, "seed", "lists.json");
 const SQL_FILES = [join(root, "seed", "seed.sql"), join(root, "migrations", "0002_seed.sql")];
 const KIT_SQL = join(root, "migrations", "0003_company_brand_kits.sql");
 const PREVIEW_SQL = join(root, "migrations", "0004_reference_previews.sql");
+const LENS_SQL = join(root, "migrations", "0005_lens_questions.sql");
 const KITS = join(root, "public", "brand-kits");
 const KIT_MEDIA = { hero_desktop: "hero-desktop.webp", mid_desktop: "mid-desktop.webp", hero_mobile: "hero-mobile.webp", motion: "motion.mp4" };
 const CREATED_AT = "2026-12-03T00:00:00.000Z";
@@ -56,9 +57,9 @@ function companies(taste) {
     description: "Teams whose craft, product model or way of working is worth studying. An editorial reference list, not a ranking.",
     source: "supercortex taste/companies.md",
     lenses: [
-      { id: "aesthetic", title: "Aesthetic craft", question: "Whose visual & interaction craft would you rather study?" },
-      { id: "product", title: "Product model", question: "Whose product model & workflow design inspires you more?" },
-      { id: "work", title: "Way of working", question: "Which team's problems & way of working would you rather collaborate with?" },
+      { id: "aesthetic", title: "Aesthetic craft", question: "Which company's aesthetic craft — typography, visual restraint, motion, and surface polish — would you rather study?" },
+      { id: "product", title: "Product model", question: "Which company's product & business model — what they build, how value compounds, and how they win customers — do you admire more?" },
+      { id: "work", title: "Way of working", question: "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?" },
     ],
     items: items.map((it) => ({ id: slug(it.title), title: it.title, kind: "url", url: it.url, body: clip(it.body), meta: it.meta })),
   };
@@ -109,9 +110,9 @@ function names(taste) {
     description: "Unclaimed standout names from the Naming Atlas, each with its origin vein.",
     source: "supercortex taste/names.md",
     lenses: [
-      { id: "product-name", title: "Flagship product", question: "Which name feels stronger for a flagship software product?" },
-      { id: "systems-tool", title: "Systems tool", question: "Which name fits a sharp developer/agent infrastructure tool?" },
-      { id: "memorable", title: "Memorable", question: "Which name sticks in your head longer when spoken aloud?" },
+      { id: "product-name", title: "Flagship product", question: "Which name carries more authority and staying power for a flagship software product?" },
+      { id: "systems-tool", title: "Systems tool", question: "Which name fits a sharp developer CLI or agent infrastructure engine better?" },
+      { id: "memorable", title: "Memorable", question: "Which name is easier to pronounce, spell, and remember after hearing it aloud?" },
     ],
     items,
   };
@@ -142,9 +143,9 @@ function references(taste) {
     description: "The owner's aesthetic reference set: favourites, live surfaces and scout suggestions, with captured previews.",
     source: "supercortex taste/references/index.json",
     lenses: [
-      { id: "editorial", title: "Editorial restraint", question: "Which reference nails editorial restraint & visual clarity better?" },
-      { id: "density", title: "Information density", question: "Which reference handles rich information density more gracefully?" },
-      { id: "warmth", title: "Warmth", question: "Which reference feels warmer, calmer, and more timeless?" },
+      { id: "editorial", title: "Editorial restraint", question: "Which reference achieves stronger editorial restraint — hierarchy, whitespace, and quiet typographic clarity?" },
+      { id: "density", title: "Information density", question: "Which reference handles rich operational information density without clutter or fatigue?" },
+      { id: "warmth", title: "Warmth", question: "Which reference feels warmer, calmer, and more timeless — like a well-made physical instrument?" },
     ],
     items,
   };
@@ -187,7 +188,7 @@ function kits() {
 }
 
 async function build() {
-  const { renderSeedSql, renderBrandKitSql, renderLatePreviewSql, seedVisualProofProblems } = await import("../src/seed.mjs");
+  const { renderSeedSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, seedVisualProofProblems } = await import("../src/seed.mjs");
   const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
   const bare = seedVisualProofProblems(seed);
   if (bare.length) {
@@ -198,6 +199,7 @@ async function build() {
     ...SQL_FILES.map((f) => [f, renderSeedSql(seed)]),
     [KIT_SQL, renderBrandKitSql(seed)],
     [PREVIEW_SQL, renderLatePreviewSql(seed)],
+    [LENS_SQL, renderLensQuestionsSql(seed)],
   ];
 }
 

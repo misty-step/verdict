@@ -74,13 +74,66 @@ test("migrations seed three lists with three lenses each, and seeding again is i
   ]);
   const companies = (await c.get("/api/lists/companies")).json.items.map((i) => i.title);
   for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery"]) assert.ok(companies.includes(name), name);
-  assert.equal((await c.get("/api/lists/companies/lenses/work/pair")).json.lens.question, "Which team's problems & way of working would you rather collaborate with?");
+  assert.equal((await c.get("/api/lists/companies/lenses/work/pair")).json.lens.question, "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?");
   const again = await c.post("/api/seed");
   assert.equal(again.status, 200);
   assert.deepEqual(again.json.lists.map((l) => l.itemCount), [9, 32, 18]);
   const check = spawnSync(process.execPath, [join(repo, "scripts", "seed.mjs"), "check"], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
   assert.equal(readFileSync(join(repo, "seed", "seed.sql"), "utf8"), readFileSync(join(repo, "migrations", "0002_seed.sql"), "utf8"));
+});
+
+test("v0.3: all lists expose sharpened distinct ranking questions, fallback works, and 0005 migration is idempotent", async () => {
+  const c = client();
+  assert.ok(c.sql("SELECT name FROM d1_migrations").some((r) => r.name === "0005_lens_questions.sql"));
+  const { lists } = (await c.get("/api/lists")).json;
+  assert.equal(lists.length, 3);
+  const seenQuestions = new Set();
+  for (const list of lists) {
+    assert.ok(list.lenses.length >= 3, `${list.id} has lenses`);
+    for (const lens of list.lenses) {
+      assert.ok(typeof lens.question === "string" && lens.question.trim().length > 20, `${list.id}/${lens.id} has sharp question`);
+      assert.ok(!seenQuestions.has(lens.question), `question is unique: ${lens.question}`);
+      seenQuestions.add(lens.question);
+    }
+  }
+  const companies = lists.find((l) => l.id === "companies");
+  const productQ = companies.lenses.find((l) => l.id === "product").question;
+  const workQ = companies.lenses.find((l) => l.id === "work").question;
+  assert.notEqual(productQ, workQ);
+  assert.match(productQ, /product & business model/i);
+  assert.match(workQ, /way of working/i);
+
+  // Fallback resolves sharpened questions even if a database still carries legacy 0002 wording.
+  const { resolveLensQuestion, LEGACY_0002_QUESTIONS } = await import("./seed.mjs");
+  assert.equal(resolveLensQuestion("companies", "product", LEGACY_0002_QUESTIONS["companies/product"]), productQ);
+  assert.equal(resolveLensQuestion("companies", "work", ""), workQ);
+  assert.equal(resolveLensQuestion("companies", "work", "Custom judge prompt?"), "Custom judge prompt?");
+
+  // Re-running 0005_lens_questions.sql is idempotent and leaves votes untouched.
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" });
+  const beforeVotes = c.sql("SELECT * FROM votes");
+  const beforeLenses = c.sql("SELECT list_id, id, question FROM lenses ORDER BY list_id, id");
+  c.env.DB.sqlite.exec(readFileSync(join(repo, "migrations", "0005_lens_questions.sql"), "utf8"));
+  assert.deepEqual(c.sql("SELECT list_id, id, question FROM lenses ORDER BY list_id, id"), beforeLenses);
+  assert.deepEqual(c.sql("SELECT * FROM votes"), beforeVotes);
+});
+
+test("v0.3: app shell and client expose all-lists switcher, progressive disclosure drawer, and carousel controls", async () => {
+  const c = client();
+  const html = (await c.get("/")).text;
+  assert.match(html, /id="list-switcher-bar"/);
+  assert.match(html, /id="list-switcher"/);
+  const js = (await c.get("/app.js")).text;
+  assert.match(js, /Inspect brand kit & notes/);
+  assert.match(js, /disclosure-toggle/);
+  assert.match(js, /disclosure-drawer/);
+  assert.match(js, /carousel-prev/);
+  assert.match(js, /carousel-next/);
+  assert.match(js, /carousel-dot/);
+  assert.match(js, /renderListSwitcher/);
+  assert.doesNotMatch(js, /\.innerHTML\s*=/, "no innerHTML assignment anywhere in client code");
 });
 
 test("migration 0003 attaches a captured brand kit to every company, idempotently, without touching votes", async () => {
