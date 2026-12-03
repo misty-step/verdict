@@ -102,8 +102,9 @@ outlined text.
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- The stage is centred, at most 1200px wide, and the cards fill the height left between the question and the
-  legend (minimum 360px). Everything fits in 900px without scrolling.
+- The stage is centred and at most 1200px wide. Image and HTML cards fill the height between the question and the
+  legend (minimum 360px). Text and URL cards stop at 520px, and the pair centres vertically, so a short card never
+  reads as an empty box. Everything fits in 900px without scrolling.
 - The cards are equal width and equal height, whatever their content. Neither side looks heavier.
 - The progress line counts judgments per item as `PRODUCT.md` *Rankings* defines it, never points.
 - After a judgment, the legend line briefly reads *Stripe over Linear · u to undo* in `muted`, then returns to the
