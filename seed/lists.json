@@ -31,7 +31,105 @@
           "kind": "url",
           "url": "https://support.portal.flexport.com/hc/en-us/articles/115003016994-Understanding-Shipment-Statuses",
           "body": "Freight forwarding made legible in software. Shipments, routes, and handoffs give teams a shared view of where cargo is and what has to happen next.",
-          "meta": {}
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/flexport/kit.json",
+              "captured_at": "2026-12-03T17:48:44.275Z",
+              "source_url": "https://www.flexport.com/",
+              "used_fallback": false,
+              "capture_note": null,
+              "theme": "light",
+              "hero_desktop": "/brand-kits/flexport/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/flexport/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/flexport/hero-mobile.webp",
+              "motion": "/brand-kits/flexport/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#ffffff",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#000304",
+                  "usage": "panel / section fill (div)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#595959",
+                  "usage": "primary text (p), 7.0:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#39414d",
+                  "usage": "secondary / muted text (span), 10.3:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#3048df",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "accent-2",
+                  "hex": "#566ae5",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "accent-3",
+                  "hex": "#67768d",
+                  "usage": "fill"
+                },
+                {
+                  "role": "border",
+                  "hex": "#dae3f3",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Zalando Sans-c8107d83ff0d568d",
+                  "stack": "\"Zalando Sans-c8107d83ff0d568d\", \"Zalando Sans-c8107d83ff0d568d fallback: Arial\", \"Helvetica Neue\", helvetica, arial, sans-serif",
+                  "weight": 200,
+                  "size_px": 58,
+                  "line_height_px": 63.8,
+                  "letter_spacing": "-2.32px",
+                  "text_transform": "none",
+                  "sample": "AI-powered logistics for the real world"
+                },
+                "h2": {
+                  "family": "Zalando Sans-c8107d83ff0d568d",
+                  "stack": "\"Zalando Sans-c8107d83ff0d568d\", \"Zalando Sans-c8107d83ff0d568d fallback: Arial\", \"Helvetica Neue\", helvetica, arial, sans-serif",
+                  "weight": 200,
+                  "size_px": 52,
+                  "line_height_px": 57.2,
+                  "letter_spacing": "-2.08px",
+                  "text_transform": "none",
+                  "sample": "AI-powered logistics services grounded in the real world."
+                },
+                "body": {
+                  "family": "Zalando Sans-c8107d83ff0d568d",
+                  "stack": "\"Zalando Sans-c8107d83ff0d568d\", \"Zalando Sans-c8107d83ff0d568d fallback: Arial\", \"Helvetica Neue\", helvetica, arial, sans-serif",
+                  "weight": 300,
+                  "size_px": 20,
+                  "line_height_px": 24,
+                  "letter_spacing": "-0.4px",
+                  "text_transform": "none",
+                  "sample": "Save up to 10% on global logistics with our AI-enabled freight forwarding, custo"
+                },
+                "code": {
+                  "family": "Roboto Mono-888962e1f433b191",
+                  "stack": "\"Roboto Mono-888962e1f433b191\", \"Courier New\", courier",
+                  "weight": 400,
+                  "size_px": 14,
+                  "line_height_px": 18.2,
+                  "letter_spacing": "0.7px",
+                  "text_transform": "uppercase",
+                  "sample": "TIME NAMES THE FLEXPORT CUSTOMS TECHNOLOGY SUITE BEST INVENTIONS OF 2026"
+                }
+              }
+            }
+          }
         },
         {
           "id": "peregrine",
@@ -39,7 +137,100 @@
           "kind": "url",
           "url": "https://peregrine.io/law-enforcement",
           "body": "Brings fragmented public-safety records into a common operational view. Study how it gives people working across separate systems a shared picture without replacing every source system.",
-          "meta": {}
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/peregrine/kit.json",
+              "captured_at": "2026-12-03T17:46:33.082Z",
+              "source_url": "https://peregrine.io/",
+              "used_fallback": false,
+              "capture_note": null,
+              "theme": "dark",
+              "hero_desktop": "/brand-kits/peregrine/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/peregrine/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/peregrine/hero-mobile.webp",
+              "motion": "/brand-kits/peregrine/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#172935",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#fffef9",
+                  "usage": "panel / section fill (section)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#ffffff",
+                  "usage": "primary text (div), 14.9:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#111111",
+                  "usage": "secondary / muted text (span), 1.3:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#ff601c",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "accent-2",
+                  "hex": "#ffdfbf",
+                  "usage": "fill"
+                },
+                {
+                  "role": "border",
+                  "hex": "#747f86",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "protocol",
+                  "stack": "protocol, \"protocol Fallback\"",
+                  "weight": 400,
+                  "size_px": 80,
+                  "line_height_px": 80,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Context changes everything"
+                },
+                "h2": {
+                  "family": "protocol",
+                  "stack": "protocol, \"protocol Fallback\", Arial, Helvetica, sans-serif",
+                  "weight": 500,
+                  "size_px": 48,
+                  "line_height_px": 48,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Better context drives betterdecisions"
+                },
+                "body": {
+                  "family": "kale",
+                  "stack": "kale, \"kale Fallback\"",
+                  "weight": 400,
+                  "size_px": 14,
+                  "line_height_px": 20,
+                  "letter_spacing": "normal",
+                  "text_transform": "uppercase",
+                  "sample": "HIGH RISK ZONE LOCAL POP DENSITY: 850 / SQ MI"
+                },
+                "code": {
+                  "family": "kale",
+                  "stack": "kale, \"kale Fallback\", monospace",
+                  "weight": 400,
+                  "size_px": 11,
+                  "line_height_px": 16.5,
+                  "letter_spacing": "1.32px",
+                  "text_transform": "uppercase",
+                  "sample": "FUNDING ANNOUNCEMENT"
+                }
+              }
+            }
+          }
         },
         {
           "id": "palantir",
@@ -47,7 +238,76 @@
           "kind": "url",
           "url": "https://www.palantir.com/docs/foundry/architecture-center/ontology-system",
           "body": "Models an organization's objects, relationships, and actions so workflows can act on the same entities that people analyze. A reference for making an ontology useful beyond reporting.",
-          "meta": {}
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/palantir/kit.json",
+              "captured_at": "2026-12-03T17:46:48.098Z",
+              "source_url": "https://www.palantir.com/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty. No visible h1; the display specimen is the largest visible text.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/palantir/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/palantir/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/palantir/hero-mobile.webp",
+              "motion": "/brand-kits/palantir/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#ffffff",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#efefef",
+                  "usage": "panel / section fill (div)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#1e1f2b",
+                  "usage": "primary text (p), 16.3:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#666666",
+                  "usage": "secondary / muted text (div), 5.7:1 on background"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Alliance No.1",
+                  "stack": "\"Alliance No.1\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Oxygen, Ubuntu, Cantarell, \"Fira Sans\", \"Droid Sans\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+                  "weight": 400,
+                  "size_px": 68,
+                  "line_height_px": 81.6,
+                  "letter_spacing": "-2.72px",
+                  "text_transform": "none",
+                  "sample": "Our software powers real-time, AI-driven decisions in critical government and co"
+                },
+                "h2": {
+                  "family": "Alliance No.1",
+                  "stack": "\"Alliance No.1\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Oxygen, Ubuntu, Cantarell, \"Fira Sans\", \"Droid Sans\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+                  "weight": 400,
+                  "size_px": 34,
+                  "line_height_px": 40,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Sovereign AI"
+                },
+                "body": {
+                  "family": "Alliance No.1",
+                  "stack": "\"Alliance No.1\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Oxygen, Ubuntu, Cantarell, \"Fira Sans\", \"Droid Sans\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+                  "weight": 400,
+                  "size_px": 18,
+                  "line_height_px": 25,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "THE TIMES, JUNE 9, 2026 Palantir software halves sepsis deaths at US hospital Th"
+                },
+                "code": null
+              }
+            }
+          }
         },
         {
           "id": "anthropic",
@@ -56,7 +316,85 @@
           "url": "https://www.anthropic.com/research",
           "body": "A place to watch the handoff from model research to tools people can use. Study what its evaluations reveal about where a capability can be trusted.",
           "meta": {
-            "group": "Frontier Labs"
+            "group": "Frontier Labs",
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/anthropic/kit.json",
+              "captured_at": "2026-12-03T17:46:00.336Z",
+              "source_url": "https://www.anthropic.com/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/anthropic/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/anthropic/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/anthropic/hero-mobile.webp",
+              "motion": "/brand-kits/anthropic/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#faf9f5",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#141413",
+                  "usage": "panel / section fill (div)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#141413",
+                  "usage": "primary text (span), 17.5:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#5e5d59",
+                  "usage": "secondary / muted text (span), 6.3:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#30302e",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "border",
+                  "hex": "#dedcd1",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "anthropicSerif",
+                  "stack": "anthropicSerif, \"anthropicSerif Fallback\", serif",
+                  "weight": 400,
+                  "size_px": 40.78,
+                  "line_height_px": 50.98,
+                  "letter_spacing": "-0.407843px",
+                  "text_transform": "none",
+                  "sample": "AI research and products that put safety at the frontier. AI will have a vast im"
+                },
+                "h2": {
+                  "family": "anthropicSerif",
+                  "stack": "anthropicSerif, \"anthropicSerif Fallback\", serif",
+                  "weight": 500,
+                  "size_px": 69.96,
+                  "line_height_px": 69.96,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": " Claude Fable 5.2 and Mythos 5.2"
+                },
+                "body": {
+                  "family": "anthropicSans",
+                  "stack": "anthropicSans, \"anthropicSans Fallback\", sans-serif",
+                  "weight": 400,
+                  "size_px": 16.69,
+                  "line_height_px": 25.53,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Institute The Anthropic Institute Our effort to confront the most significant ch"
+                },
+                "code": null
+              }
+            }
           }
         },
         {
@@ -66,7 +404,75 @@
           "url": "https://openai.com/research/",
           "body": "A place to watch the handoff from model research to tools people can use. Study what its evaluations reveal about where a capability can be trusted.",
           "meta": {
-            "group": "Frontier Labs"
+            "group": "Frontier Labs",
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/openai/kit.json",
+              "captured_at": "2026-12-03T17:46:50.547Z",
+              "source_url": "https://openai.com/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty. No visible h1; the display specimen is the largest visible text.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/openai/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/openai/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/openai/hero-mobile.webp",
+              "motion": "/brand-kits/openai/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#ffffff",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#000000",
+                  "usage": "panel / section fill (a)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#000000",
+                  "usage": "primary text (div), 21.0:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#666666",
+                  "usage": "secondary / muted text (time), 5.7:1 on background"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "OpenAI Sans",
+                  "stack": "\"OpenAI Sans\", \"OpenAI Sans Variable Scripts\", sans-serif",
+                  "weight": 500,
+                  "size_px": 48,
+                  "line_height_px": 55.68,
+                  "letter_spacing": "-1.44px",
+                  "text_transform": "none",
+                  "sample": "Introducing GPT-6.2 Astra and Sol"
+                },
+                "h2": {
+                  "family": "OpenAI Sans",
+                  "stack": "\"OpenAI Sans\", \"OpenAI Sans Variable Scripts\", sans-serif",
+                  "weight": 500,
+                  "size_px": 18,
+                  "line_height_px": 23.76,
+                  "letter_spacing": "-0.18px",
+                  "text_transform": "none",
+                  "sample": "Our latest Daybreak announcements"
+                },
+                "body": {
+                  "family": "OpenAI Sans",
+                  "stack": "\"OpenAI Sans\", \"OpenAI Sans Variable Scripts\", sans-serif",
+                  "weight": 500,
+                  "size_px": 18,
+                  "line_height_px": 23.76,
+                  "letter_spacing": "-0.18px",
+                  "text_transform": "none",
+                  "sample": "Measuring AI progress on the tasks that matter in everyday life"
+                },
+                "code": null
+              }
+            }
           }
         },
         {
@@ -76,7 +482,75 @@
           "url": "https://deepmind.google/research/",
           "body": "A place to watch the handoff from model research to tools people can use. Study what its evaluations reveal about where a capability can be trusted.",
           "meta": {
-            "group": "Frontier Labs"
+            "group": "Frontier Labs",
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/google-deepmind/kit.json",
+              "captured_at": "2026-12-03T17:48:54.537Z",
+              "source_url": "https://deepmind.google/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/google-deepmind/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/google-deepmind/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/google-deepmind/hero-mobile.webp",
+              "motion": "/brand-kits/google-deepmind/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#ffffff",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#18191d",
+                  "usage": "panel / section fill (article)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#121317",
+                  "usage": "primary text (h3), 18.6:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#45474d",
+                  "usage": "secondary / muted text (time), 9.3:1 on background"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Google Sans Flex",
+                  "stack": "\"Google Sans Flex\", Arial, Helvetica, sans-serif",
+                  "weight": 500,
+                  "size_px": 98,
+                  "line_height_px": 96.04,
+                  "letter_spacing": "-2.66756px",
+                  "text_transform": "none",
+                  "sample": "Our next era of frontier intelligence"
+                },
+                "h2": {
+                  "family": "Google Sans Flex",
+                  "stack": "\"Google Sans Flex\", Arial, Helvetica, sans-serif",
+                  "weight": 500,
+                  "size_px": 32,
+                  "line_height_px": 33.92,
+                  "letter_spacing": "-0.544px",
+                  "text_transform": "none",
+                  "sample": "Latest news"
+                },
+                "body": {
+                  "family": "Google Sans Flex",
+                  "stack": "\"Google Sans Flex\", Arial, Helvetica, sans-serif",
+                  "weight": 400,
+                  "size_px": 17.5,
+                  "line_height_px": 25.38,
+                  "letter_spacing": "0.2079px",
+                  "text_transform": "none",
+                  "sample": "Advanced real-time audio models, built on Gemini"
+                },
+                "code": null
+              }
+            }
           }
         },
         {
@@ -85,7 +559,105 @@
           "kind": "url",
           "url": "https://docs.warp.dev/",
           "body": "Puts coding agents next to the command line rather than in a separate chat product. Its restrained technical interface shows how a dense workbench can still feel warm.",
-          "meta": {}
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/warp/kit.json",
+              "captured_at": "2026-12-03T17:48:02.506Z",
+              "source_url": "https://www.warp.dev/",
+              "used_fallback": false,
+              "capture_note": null,
+              "theme": "light",
+              "hero_desktop": "/brand-kits/warp/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/warp/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/warp/hero-mobile.webp",
+              "motion": "/brand-kits/warp/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#fbfdfd",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#e5e5e5",
+                  "usage": "panel / section fill (div)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#1a1522",
+                  "usage": "primary text (span), 17.5:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#5d5a63",
+                  "usage": "secondary / muted text (span), 6.6:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#2a1eff",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "accent-2",
+                  "hex": "#edf872",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "accent-3",
+                  "hex": "#f6339a",
+                  "usage": "fill"
+                },
+                {
+                  "role": "border",
+                  "hex": "#a1a1a1",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "azeretSemiMono",
+                  "stack": "azeretSemiMono, \"azeretSemiMono Fallback\", \"Azeret SemiMono\", ui-monospace, monospace",
+                  "weight": 400,
+                  "size_px": 54,
+                  "line_height_px": 63.72,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "The software factory infrastructure platform"
+                },
+                "h2": {
+                  "family": "azeretSemiMono",
+                  "stack": "azeretSemiMono, \"azeretSemiMono Fallback\", \"Azeret SemiMono\", ui-monospace, monospace",
+                  "weight": 400,
+                  "size_px": 34,
+                  "line_height_px": 40.12,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Define how your organization builds software."
+                },
+                "body": {
+                  "family": "matter",
+                  "stack": "matter, \"matter Fallback\", Matter, system-ui, sans-serif",
+                  "weight": 400,
+                  "size_px": 16,
+                  "line_height_px": 24.8,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "build on Warp: factories as code, any model or harness, with evals, benchmarks, "
+                },
+                "code": {
+                  "family": "azeretSemiMono",
+                  "stack": "azeretSemiMono, \"azeretSemiMono Fallback\", \"Azeret SemiMono\", ui-monospace, monospace",
+                  "weight": 500,
+                  "size_px": 12,
+                  "line_height_px": 16.8,
+                  "letter_spacing": "0.6px",
+                  "text_transform": "uppercase",
+                  "sample": "PRODUCTS"
+                }
+              }
+            }
+          }
         },
         {
           "id": "factory",
@@ -93,7 +665,90 @@
           "kind": "url",
           "url": "https://factory.ai/product/droids",
           "body": "Builds coding agents for work that spans planning, implementation, and review. Study how agent work fits into existing engineering tools and review habits.",
-          "meta": {}
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/factory/kit.json",
+              "captured_at": "2026-12-03T17:47:25.534Z",
+              "source_url": "https://factory.com/",
+              "used_fallback": false,
+              "capture_note": null,
+              "theme": "light",
+              "hero_desktop": "/brand-kits/factory/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/factory/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/factory/hero-mobile.webp",
+              "motion": "/brand-kits/factory/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#f9f9f9",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#ebebeb",
+                  "usage": "panel / section fill (div)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#020202",
+                  "usage": "primary text (span), 19.7:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#8a8380",
+                  "usage": "secondary / muted text (span), 3.5:1 on background"
+                },
+                {
+                  "role": "border",
+                  "hex": "#b8b3b0",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Geist",
+                  "stack": "Geist, \"Geist Fallback\", sans-serif",
+                  "weight": 500,
+                  "size_px": 60.48,
+                  "line_height_px": 60.48,
+                  "letter_spacing": "-2.4192px",
+                  "text_transform": "uppercase",
+                  "sample": "AI CODING AGENTS FOR THE ENTERPRISE"
+                },
+                "h2": {
+                  "family": "Geist",
+                  "stack": "Geist, \"Geist Fallback\", sans-serif",
+                  "weight": 400,
+                  "size_px": 12,
+                  "line_height_px": 12,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Product"
+                },
+                "body": {
+                  "family": "Geist Mono",
+                  "stack": "\"Geist Mono\", \"Geist Mono Fallback\", monospace",
+                  "weight": 400,
+                  "size_px": 18.69,
+                  "line_height_px": 20.56,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Model agnostic. Deployed anywhere."
+                },
+                "code": {
+                  "family": "Geist Mono",
+                  "stack": "\"Geist Mono\", \"Geist Mono Fallback\", monospace",
+                  "weight": 400,
+                  "size_px": 12,
+                  "line_height_px": 16.5,
+                  "letter_spacing": "-0.24px",
+                  "text_transform": "none",
+                  "sample": "> curl -fsSL https://app.factory.ai/cli | sh"
+                }
+              }
+            }
+          }
         },
         {
           "id": "chai-discovery",
@@ -101,7 +756,81 @@
           "kind": "url",
           "url": "https://www.chaidiscovery.com/",
           "body": "Builds software for molecular design in drug discovery. A reference for shaping an AI product around the work of a specialist rather than starting with a generic chat surface.",
-          "meta": {}
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/chai-discovery/kit.json",
+              "captured_at": "2026-12-03T17:47:36.631Z",
+              "source_url": "https://www.chaidiscovery.com/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/chai-discovery/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/chai-discovery/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/chai-discovery/hero-mobile.webp",
+              "motion": "/brand-kits/chai-discovery/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#ffffff",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#5771fe",
+                  "usage": "panel / section fill (div)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#000000",
+                  "usage": "primary text (h3), 21.0:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#7f7f7f",
+                  "usage": "secondary / muted text (a), 4.0:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#bcc6ff",
+                  "usage": "fill"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Labil Grotesk Regular",
+                  "stack": "\"Labil Grotesk Regular\", \"Labil Grotesk Regular Placeholder\", sans-serif",
+                  "weight": 500,
+                  "size_px": 48,
+                  "line_height_px": 48,
+                  "letter_spacing": "0.24px",
+                  "text_transform": "none",
+                  "sample": "Engineering molecules with artificial intelligence"
+                },
+                "h2": {
+                  "family": "Labil Grotesk Regular",
+                  "stack": "\"Labil Grotesk Regular\", \"Labil Grotesk Regular Placeholder\", sans-serif",
+                  "weight": 500,
+                  "size_px": 21,
+                  "line_height_px": 29.4,
+                  "letter_spacing": "0.21px",
+                  "text_transform": "none",
+                  "sample": "Chai powers drug discovery programs at the world's leading pharmaceutical compan"
+                },
+                "body": {
+                  "family": "Labil Grotesk Regular",
+                  "stack": "\"Labil Grotesk Regular\", \"Labil Grotesk Regular Placeholder\", sans-serif",
+                  "weight": 400,
+                  "size_px": 14,
+                  "line_height_px": 18.2,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Research & News"
+                },
+                "code": null
+              }
+            }
+          }
         }
       ]
     },
@@ -838,7 +1567,8 @@
               "minimal"
             ],
             "status": "favorite",
-            "provenance": "owner_anchor"
+            "provenance": "owner_anchor",
+            "preview": "/media/references/xai-grok.webp"
           }
         }
       ]

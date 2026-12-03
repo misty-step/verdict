@@ -1,0 +1,120 @@
+{
+  "slug": "anthropic",
+  "title": "Anthropic",
+  "captured_at": "2026-12-03T17:46:00.336Z",
+  "source": {
+    "url": "https://www.anthropic.com/",
+    "final_url": "https://www.anthropic.com/",
+    "status": 200,
+    "brand_url": "https://www.anthropic.com/",
+    "seed_url": "https://www.anthropic.com/research",
+    "used_fallback": false,
+    "page_title": "Home \\ Anthropic"
+  },
+  "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/anthropic/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/anthropic/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/anthropic/hero-mobile.webp",
+    "motion": "/brand-kits/anthropic/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 990,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#faf9f5",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#141413",
+      "usage": "panel / section fill (div)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#141413",
+      "usage": "primary text (span), 17.5:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#5e5d59",
+      "usage": "secondary / muted text (span), 6.3:1 on background"
+    },
+    {
+      "role": "accent",
+      "hex": "#30302e",
+      "usage": "button / CTA fill"
+    },
+    {
+      "role": "border",
+      "hex": "#dedcd1",
+      "usage": "hairline / divider"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "anthropicSerif",
+      "stack": "anthropicSerif, \"anthropicSerif Fallback\", serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 40.78,
+      "line_height_px": 50.98,
+      "line_height": 1.25,
+      "letter_spacing": "-0.407843px",
+      "text_transform": "none",
+      "color": "#141413",
+      "sample": "AI research and products that put safety at the frontier. AI will have a vast im"
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "anthropicSerif",
+      "stack": "anthropicSerif, \"anthropicSerif Fallback\", serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 69.96,
+      "line_height_px": 69.96,
+      "line_height": 1,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#faf9f5",
+      "sample": " Claude Fable 5.2 and Mythos 5.2"
+    },
+    "body": {
+      "selector": "li (most running text)",
+      "family": "anthropicSans",
+      "stack": "anthropicSans, \"anthropicSans Fallback\", sans-serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 16.69,
+      "line_height_px": 25.53,
+      "line_height": 1.53,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#141413",
+      "sample": "Institute The Anthropic Institute Our effort to confront the most significant ch"
+    },
+    "code": null
+  },
+  "fonts_loaded": [
+    "anthropicSans normal",
+    "anthropicSerif normal"
+  ]
+}

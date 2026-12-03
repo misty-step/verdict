@@ -22,23 +22,40 @@ const TYPES = {
   ".webp": "image/webp",
   ".png": "image/png",
   ".woff2": "font/woff2",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
   ".txt": "text/plain; charset=utf-8",
   ".webmanifest": "application/manifest+json",
 };
 
-/** The ASSETS binding: serve a file from public/, or 404. */
+/**
+ * The ASSETS binding: serve a file from public/, or 404. Like Workers static assets, a single `Range: bytes=a-b`
+ * gets a 206 partial response, so <video> can seek and loop the brand-kit motion clips.
+ */
 export const assetsFromDir = (dir) => ({
   async fetch(input) {
     const url = new URL(typeof input === "string" ? input : input.url);
     const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
     const file = join(dir, rel);
     if (!file.startsWith(dir)) return new Response("Not found", { status: 404 });
+    let body;
     try {
       if (!statSync(file).isFile()) throw new Error("not a file");
-      return new Response(readFileSync(file), { headers: { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" } });
+      body = readFileSync(file);
     } catch {
       return new Response("Not found", { status: 404 });
     }
+    const headers = { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Accept-Ranges": "bytes" };
+    const range = typeof input === "string" ? null : input.headers.get("Range");
+    const m = range && /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (m && (m[1] || m[2])) {
+      const size = body.length;
+      const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+      const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (start >= size || start > end) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+      return new Response(body.subarray(start, end + 1), { status: 206, headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}` } });
+    }
+    return new Response(body, { headers });
   },
 });
 

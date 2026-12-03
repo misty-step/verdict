@@ -1,0 +1,111 @@
+{
+  "slug": "google-deepmind",
+  "title": "Google DeepMind",
+  "captured_at": "2026-12-03T17:48:54.537Z",
+  "source": {
+    "url": "https://deepmind.google/",
+    "final_url": "https://deepmind.google/",
+    "status": 200,
+    "brand_url": "https://deepmind.google/",
+    "seed_url": "https://deepmind.google/research/",
+    "used_fallback": false,
+    "page_title": "Google DeepMind"
+  },
+  "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty.",
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/google-deepmind/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/google-deepmind/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/google-deepmind/hero-mobile.webp",
+    "motion": "/brand-kits/google-deepmind/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 2403,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#ffffff",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#18191d",
+      "usage": "panel / section fill (article)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#121317",
+      "usage": "primary text (h3), 18.6:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#45474d",
+      "usage": "secondary / muted text (time), 9.3:1 on background"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "Google Sans Flex",
+      "stack": "\"Google Sans Flex\", Arial, Helvetica, sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 98,
+      "line_height_px": 96.04,
+      "line_height": 0.98,
+      "letter_spacing": "-2.66756px",
+      "text_transform": "none",
+      "color": "#121317",
+      "sample": "Our next era of frontier intelligence"
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "Google Sans Flex",
+      "stack": "\"Google Sans Flex\", Arial, Helvetica, sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 32,
+      "line_height_px": 33.92,
+      "line_height": 1.06,
+      "letter_spacing": "-0.544px",
+      "text_transform": "none",
+      "color": "#121317",
+      "sample": "Latest news"
+    },
+    "body": {
+      "selector": "p (most running text)",
+      "family": "Google Sans Flex",
+      "stack": "\"Google Sans Flex\", Arial, Helvetica, sans-serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 17.5,
+      "line_height_px": 25.38,
+      "line_height": 1.45,
+      "letter_spacing": "0.2079px",
+      "text_transform": "none",
+      "color": "#45474d",
+      "sample": "Advanced real-time audio models, built on Gemini"
+    },
+    "code": null
+  },
+  "fonts_loaded": [
+    "Google Sans Flex 1 1000",
+    "Google Symbols 100 300",
+    "Google Sans Code 400"
+  ]
+}

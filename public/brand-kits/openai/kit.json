@@ -1,0 +1,111 @@
+{
+  "slug": "openai",
+  "title": "OpenAI",
+  "captured_at": "2026-12-03T17:46:50.547Z",
+  "source": {
+    "url": "https://openai.com/",
+    "final_url": "https://openai.com/",
+    "status": 200,
+    "brand_url": "https://openai.com/",
+    "seed_url": "https://openai.com/research/",
+    "used_fallback": false,
+    "page_title": "OpenAI | Research & Deployment"
+  },
+  "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty. No visible h1; the display specimen is the largest visible text.",
+  "theme": "light",
+  "assets": {
+    "hero_desktop": "/brand-kits/openai/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/openai/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/openai/hero-mobile.webp",
+    "motion": "/brand-kits/openai/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 2295,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#ffffff",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#000000",
+      "usage": "panel / section fill (a)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#000000",
+      "usage": "primary text (div), 21.0:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#666666",
+      "usage": "secondary / muted text (time), 5.7:1 on background"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "largest display text (no visible h1)",
+      "family": "OpenAI Sans",
+      "stack": "\"OpenAI Sans\", \"OpenAI Sans Variable Scripts\", sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 48,
+      "line_height_px": 55.68,
+      "line_height": 1.16,
+      "letter_spacing": "-1.44px",
+      "text_transform": "none",
+      "color": "#000000",
+      "sample": "Introducing GPT-6.2 Astra and Sol"
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "OpenAI Sans",
+      "stack": "\"OpenAI Sans\", \"OpenAI Sans Variable Scripts\", sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 18,
+      "line_height_px": 23.76,
+      "line_height": 1.32,
+      "letter_spacing": "-0.18px",
+      "text_transform": "none",
+      "color": "#000000",
+      "sample": "Our latest Daybreak announcements"
+    },
+    "body": {
+      "selector": "p (most running text)",
+      "family": "OpenAI Sans",
+      "stack": "\"OpenAI Sans\", \"OpenAI Sans Variable Scripts\", sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 18,
+      "line_height_px": 23.76,
+      "line_height": 1.32,
+      "letter_spacing": "-0.18px",
+      "text_transform": "none",
+      "color": "#000000",
+      "sample": "Measuring AI progress on the tasks that matter in everyday life"
+    },
+    "code": null
+  },
+  "fonts_loaded": [
+    "OpenAI Sans 400",
+    "OpenAI Sans 500",
+    "OpenAI Sans 600"
+  ]
+}

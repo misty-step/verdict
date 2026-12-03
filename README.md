@@ -35,7 +35,8 @@ node src/dev-server.mjs --db :memory:   # throwaway database
 
 The dev server runs the Worker's own request handler (`src/app.mjs`) on Node's HTTP server, with D1 emulated on
 `node:sqlite` (`src/d1-sqlite.mjs`) and `migrations/*.sql` applied in order, exactly as `wrangler d1 migrations apply`
-does. The three seed lists arrive with migration `0002_seed.sql`.
+does. The three seed lists arrive with migration `0002_seed.sql`; the companies' brand kits with `0003_company_brand_kits.sql`;
+previews captured after 0002 shipped with `0004_reference_previews.sql`.
 
 To run on the real Workers runtime (workerd + local D1) instead: `npm install`, `cp .dev.vars.example .dev.vars`,
 `npm run cf:migrate:local`, `npm run cf:dev`.
@@ -46,9 +47,12 @@ To run on the real Workers runtime (workerd + local D1) instead: `npm install`, 
 node scripts/folio.mjs check && node --test scripts/folio.test.mjs src/*.test.mjs   # or: npm test
 node scripts/seed.mjs check                                                          # seed SQL matches seed/lists.json
 npm install && DISPLAY=:0 node scripts/verify-browser.mjs                            # headed Chrome walkthrough
+DISPLAY=:0 node scripts/verify-brand-kits.mjs [--out dir]                            # brand-kit dossier proof, all 9 companies
+DISPLAY=:0 node scripts/record-walkthrough.mjs [--out dir]                           # record a .webm + .mp4 walkthrough
 ```
 
-`src/*.test.mjs` covers Elo determinism and the K schedule, undo-as-retraction replay, adaptive pairing rules and its
+`src/brand-kit-gate.test.mjs` is the anti-bare-text gate (see *Visual proof* below). `src/*.test.mjs` also covers Elo
+determinism and the K schedule, undo-as-retraction replay, adaptive pairing rules and its
 50 ms budget, Markdown/JSON import, the three export formats, and every API route through the real handler, including
 the database triggers that keep the vote log append-only. When a `supercortex` checkout sits at
 `/home/user/supercortex-ref`, the tests also load exports with its real `tools/elo` and `tools/eval-pipe`.
@@ -63,15 +67,16 @@ violation, 4xx/5xx or off-origin request. Screenshots and `report.json` go to `a
 
 | Intent | Keyboard | Phone |
 | :--- | :--- | :--- |
-| Choose left (top on a phone) | `←` `1` `a` | Tap the card |
-| Choose right (bottom on a phone) | `→` `2` `l` | Tap the card |
+| Choose left (top on a phone) | `←` `a` `1` | Tap the card, or **Choose** on a dossier |
+| Choose right (bottom on a phone) | `→` `b` `2` `l` | Tap the card, or **Choose** on a dossier |
 | Tie | `t` `=` `↓` | **Tie** |
 | Undo the last judgment | `u` `z` | **Undo** |
 | Stage or edit a note for this pair | `n`, type, `Enter` (`Esc` discards) | **Note** |
-| Skip this pair (nothing is recorded) | `Space` | **Skip** |
+| Skip this pair (nothing is recorded) | `s` `Space` | **Skip** |
 | Show the keys | `?` | — |
 
-Shortcuts never fire while a text field has focus. Undo appends a `retract` record and brings back the exact pair,
+Shortcuts never fire while a text field has focus or the lightbox is open, and nothing else can swallow them: the
+handler runs in the capture phase, so a focused video, media tab or swatch never seeks, plays or clicks instead. Undo appends a `retract` record and brings back the exact pair,
 sides and note. Lenses switch from the bar. **Leaderboard** shows Elo, W–L–T, a 95% band and notes per lens, with the
 exports. **Lists & Import** switches list and lens, and imports pasted or uploaded Markdown or JSON after a preview.
 
@@ -102,7 +107,7 @@ Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep
 npm install
 npx wrangler login
 npx wrangler d1 create verdict           # paste the printed database_id into wrangler.toml
-npm run cf:migrate                       # applies 0001_init.sql and 0002_seed.sql to the remote D1
+npm run cf:migrate                       # applies 0001_init.sql, 0002_seed.sql and 0003_company_brand_kits.sql to the remote D1
 npx wrangler deploy --var RELEASE:$(git rev-parse --short HEAD)
 curl -s https://verdict.mistystep.io/healthz
 ```
@@ -123,8 +128,66 @@ captured previews in `public/media/references/`). Each list has three lenses.
 
 ```sh
 node scripts/seed.mjs extract [path/to/supercortex/taste]   # regenerate seed/lists.json and the previews
-node scripts/seed.mjs build                                 # → seed/seed.sql and migrations/0002_seed.sql
+node scripts/seed.mjs kits                                  # public/brand-kits/*/kit.json → meta.brand_kit (rerun after extract)
+node scripts/seed.mjs build                                 # → seed/seed.sql, migrations/0002_seed.sql and 0003_company_brand_kits.sql
 ```
+
+### Company brand kits
+
+Each company carries `meta.brand_kit`, captured from its real public site into `public/brand-kits/<slug>/`:
+`hero-desktop.webp` and `mid-desktop.webp` (1440×900), `hero-mobile.webp` (390×844), `motion.mp4` (6 s scroll and
+hover clip, H.264 yuv420p +faststart, 960 px wide, ≤ 1 MB) and `kit.json` (computed colour swatches with usage roles,
+and an h1/h2/body/code typography specimen). `0002_seed.sql` never changes after deploy; the kits land through
+`0003_company_brand_kits.sql`, which `json_set`s only `meta.brand_kit` on the nine company items and never touches votes.
+
+```sh
+DISPLAY=:0 node scripts/capture-brand-kits.mjs              # capture companies without a complete kit (resumable)
+DISPLAY=:0 node scripts/capture-brand-kits.mjs --only warp  # recapture one slug (comma-separate for several)
+node scripts/seed.mjs kits && node scripts/seed.mjs build    # fold the kits into the seed and regenerate 0003
+```
+
+Each site is visited once, with a 45 s budget. An anti-bot challenge (CAPTCHA, Turnstile, 403/429/503) is never solved
+or bypassed. The capture falls back once to the company's seed URL, or records an honest `capture_note`. A slug's
+files are replaced only after its new capture fully succeeds, so a failed run never wipes an earlier kit.
+
+### Brand-kit dossiers
+
+An item with a complete `meta.brand_kit` (all nine companies today, and any imported item that carries one) is judged
+on a side-by-side visual dossier instead of a text card:
+
+- **Media switcher:** `Hero` (desktop screenshot), `Motion` (the clip: `<video muted loop playsinline controls
+  preload="metadata">`, autoplaying unless reduced motion is on), `Mid-page` and `Mobile`. The expand button, or a
+  click on a screenshot, opens a lightbox at full size (`Esc` or a click outside closes it).
+- **Colour scheme:** each captured swatch with its role (Background, Surface, Ink, Muted ink, Accent, Border) and hex.
+  Hover grows it; click copies the hex.
+- **Typography specimen:** Display, Body and Mono rows with the captured family, weight and size, each sample rendered
+  in the captured stack. The brand webfonts are not shipped, so a sample falls back to a local face of the same kind.
+- **Live site:** the captured site's domain links out in a new tab (`target="_blank" rel="noopener noreferrer"`).
+
+Everything is served from Verdict's own origin. The CSP (`src/app.mjs`, applied to every Worker response) allows
+`img-src 'self' data:` and `media-src 'self'`, and nothing else. Clips are served with byte ranges (206), both by the
+Workers ASSETS binding and by `src/dev-server.mjs`. The leaderboard shows each item's hero screenshot or preview.
+
+### Visual proof: the anti-bare-text gate
+
+An aesthetic judgment is only honest when the judge can see the thing. A list is **aesthetic** when it or any of its
+lenses is named for aesthetics (Companies' `aesthetic` lens, the *Aesthetic references* list), or it sets
+`visual: true`. Every active item in an aesthetic list must carry visual proof: a complete `brand_kit` (desktop and
+mobile screenshots, a motion clip, at least two `#rrggbb` swatches with roles, display and body faces, and the live
+`source_url`), or a same-origin `meta.preview` / `meta.image` under `/media/` or `/brand-kits/`. The gate is enforced:
+
+- **Seed:** `seedVisualProofProblems()` (`src/seed.mjs`) must be empty, and `node scripts/seed.mjs build` refuses to
+  write SQL otherwise.
+- **Import:** `POST /api/lists/import` into an aesthetic list, or into a new list given an aesthetic lens, is refused
+  with 400 when any item is bare text. The error names the offenders, and nothing is written. A JSON import may carry
+  a complete `brand_kit` object.
+- **Tests:** `src/brand-kit-gate.test.mjs` proves that bare text fails, that every kit field is required, that every
+  referenced file exists in the format its name claims, that migrations 0002–0004 match the seed, that the live
+  database passes after migrating, and that the CSP admits the media.
+
+*xAI Grok* in *Aesthetic references* had no preview upstream. It was captured from `https://x.ai/` on 2026-12-03,
+which now redirects to `spacexsi.com` (one visit, no challenge). It is attached by `0004_reference_previews.sql`, so
+the shipped `0002_seed.sql` never changes (`LATE_PREVIEWS` in `src/seed.mjs`).
 
 ## v0.1 and the Folio
 
@@ -137,6 +200,10 @@ yet. Each one is a Folio change to write, or work still to do:
   *Boundaries*). The leaderboard model is Elo with K 32, then 16 after 10 judgments (the Folio defaults to
   Bradley-Terry). `elo/v1` exports use the lens's constant K, so `tools/elo` replays them exactly. Hosting is
   Cloudflare behind Access (*Boundaries* says local-first).
+- **Brand-kit dossiers (this branch).** Items with a brand kit are chosen with a **Choose** button or the keys, not
+  by tapping anywhere on the card, so the media, swatches and link inside stay real controls. `b` (right) and `s`
+  (skip) join the keys. At 1440 × 900 both dossiers, the legend and the progress line still fit (DSN-1). At 390 × 844
+  the two dossiers stack and the page scrolls under the pinned thumb bar, which DSN-1 does not yet allow for.
 - **Not built yet:** the `verdict` CLI and `/v1/<verb>` twins, inspect, lens comparison, item detail,
   retire/restore, lens archive and filter editing (filters are honoured if present), image and HTML items, folder,
   Design Arena and `supercortex.elo/v1` deck import, URL-preview fetching, the pairing benchmark command, and

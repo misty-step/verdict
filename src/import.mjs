@@ -229,6 +229,8 @@ export function parseSource(text, { format = "auto", section = null } = {}) {
     .map((it) => {
       const url = cleanUrl(it.url);
       const meta = Object.fromEntries(Object.entries(it.meta ?? {}).filter(([k, v]) => k && META_VALUE(v)));
+      // A complete brand kit is the one structured meta value an import may carry (visual proof for aesthetic lists).
+      if (it.meta?.brand_kit && !brandKitProblems(it.meta.brand_kit).length) meta.brand_kit = it.meta.brand_kit;
       if (it.section?.length && !meta.section) meta.section = it.section.at(-1);
       return { id: it.id, title: clip(it.title, TITLE_MAX), kind: url ? "url" : "text", url, body: clip(it.body, BODY_MAX), meta };
     })
@@ -265,4 +267,129 @@ export function matchesFilter(meta, filter) {
     if (Array.isArray(v)) return v.map(String).includes(String(want));
     return v !== undefined && v !== null && String(v) === String(want);
   });
+}
+
+// ---- Visual-proof gate (anti-bare-text) ----
+// An aesthetic judgment is only honest when the judge can see the thing. So every item in an aesthetic list must carry
+// visual proof: a complete `meta.brand_kit` (desktop + mobile screenshots, a motion clip, colours and typography), or
+// a same-origin image (`meta.preview` / `meta.image`). A bare-text item in an aesthetic list fails validation.
+
+export class VisualProofError extends ImportError {
+  constructor(message, offenders = []) { super(message); this.offenders = offenders; }
+}
+
+/** Same-origin media only: the CSP allows `img-src 'self' data:` and `media-src 'self'`, nothing else. */
+const LOCAL_MEDIA = /^\/(?:media|brand-kits)\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+const IMAGE_EXT = /\.(?:webp|png|jpe?g|gif|avif|svg)$/i;
+const VIDEO_EXT = /\.(?:mp4|webm)$/i;
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export const isLocalImage = (v) => typeof v === "string" && LOCAL_MEDIA.test(v) && !v.includes("..") && IMAGE_EXT.test(v);
+export const isLocalVideo = (v) => typeof v === "string" && LOCAL_MEDIA.test(v) && !v.includes("..") && VIDEO_EXT.test(v);
+const isHttpUrl = (v) => {
+  try { const u = new URL(v); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
+};
+
+/** Brand-kit fields that must be present; `mid_desktop` is optional (its tab is simply not offered). */
+export const BRAND_KIT_MEDIA = { hero_desktop: "image", hero_mobile: "image", motion: "video" };
+
+/** Everything wrong with a brand kit, as readable strings. An empty array means the kit is complete. */
+export function brandKitProblems(kit) {
+  if (!kit || typeof kit !== "object" || Array.isArray(kit)) return ["brand_kit must be an object"];
+  const out = [];
+  for (const [key, kind] of Object.entries(BRAND_KIT_MEDIA)) {
+    const ok = kind === "video" ? isLocalVideo(kit[key]) : isLocalImage(kit[key]);
+    if (!ok) out.push(`brand_kit.${key} must be a same-origin ${kind === "video" ? "video (.mp4/.webm)" : "image"} path under /brand-kits/ or /media/`);
+  }
+  if (kit.mid_desktop !== undefined && kit.mid_desktop !== null && !isLocalImage(kit.mid_desktop)) out.push("brand_kit.mid_desktop must be a same-origin image path");
+  if (!isHttpUrl(kit.source_url)) out.push("brand_kit.source_url must be the live site's http(s) URL");
+  const colors = Array.isArray(kit.colors) ? kit.colors : null;
+  if (!colors || colors.length < 2) out.push("brand_kit.colors needs at least two swatches");
+  else colors.forEach((c, i) => {
+    if (!c || typeof c.role !== "string" || !c.role.trim()) out.push(`brand_kit.colors[${i}].role is missing`);
+    if (!c || !HEX.test(String(c.hex))) out.push(`brand_kit.colors[${i}].hex must be #rrggbb`);
+  });
+  const type = kit.typography;
+  if (!type || typeof type !== "object") out.push("brand_kit.typography is missing");
+  else {
+    const spec = (t) => t && typeof t.family === "string" && t.family.trim() && Number.isFinite(t.weight) && Number.isFinite(t.size_px) && t.size_px > 0;
+    if (!spec(type.h1) && !spec(type.h2)) out.push("brand_kit.typography needs a display face (h1 or h2: family, weight, size_px)");
+    if (!spec(type.body)) out.push("brand_kit.typography needs a body face (family, weight, size_px)");
+    if (type.code !== undefined && type.code !== null && !spec(type.code)) out.push("brand_kit.typography.code must be null or a complete face");
+  }
+  return out;
+}
+
+/** The visual proof an item's meta carries: { kind: "brand_kit" | "image" | null, problems }. */
+export function visualProof(meta) {
+  const m = meta && typeof meta === "object" ? meta : {};
+  if (m.brand_kit !== undefined && m.brand_kit !== null) {
+    const problems = brandKitProblems(m.brand_kit);
+    return { kind: problems.length ? null : "brand_kit", problems };
+  }
+  for (const key of ["preview", "image"]) if (isLocalImage(m[key])) return { kind: "image", problems: [] };
+  if (typeof m.preview === "string" || typeof m.image === "string") return { kind: null, problems: ["meta.preview / meta.image must be a same-origin image path under /media/ or /brand-kits/"] };
+  return { kind: null, problems: ["bare text: no brand_kit and no image"] };
+}
+
+/**
+ * Is this an aesthetic list? True when the list says so (`visual: true`) or when the list or any of its lenses is
+ * named for aesthetics (`aesthetic` lens on Companies, the "Aesthetic references" list, an imported "Aesthetic" lens).
+ */
+export function isAestheticList(list, lenses = list?.lenses ?? []) {
+  if (!list) return false;
+  if (list.visual === true) return true;
+  const names = [list.id, list.title, ...lenses.flatMap((l) => [l?.id, l?.title])];
+  return names.some((s) => typeof s === "string" && /aesthetic/i.test(s));
+}
+
+/** Items in an aesthetic list that lack visual proof: [{ id, title, problems }]. */
+export function visualProofOffenders(items) {
+  return items
+    .filter((it) => !it.retired)
+    .map((it) => ({ id: it.id ?? null, title: it.title, problems: visualProof(it.meta).problems }))
+    .filter((x) => x.problems.length);
+}
+
+/** Throw a VisualProofError naming every offender when `list` is aesthetic and any active item is bare text. */
+export function assertVisualProof(list, items, lenses) {
+  if (!isAestheticList(list, lenses)) return;
+  const offenders = visualProofOffenders(items);
+  if (!offenders.length) return;
+  const names = offenders.slice(0, 5).map((o) => o.title || o.id).join(", ");
+  const more = offenders.length > 5 ? ` and ${offenders.length - 5} more` : "";
+  throw new VisualProofError(
+    `${list.title ?? list.id} is an aesthetic list, so every item needs visual proof (a brand_kit with screenshots, motion, colours and type, or a same-origin image). Bare text: ${names}${more}.`,
+    offenders,
+  );
+}
+
+/** A brand kit trimmed to the fields the judging screen renders, or null when it is incomplete. */
+export function publicBrandKit(kit) {
+  if (brandKitProblems(kit).length) return null;
+  const face = (t) => t && {
+    family: String(t.family).slice(0, 120),
+    stack: typeof t.stack === "string" ? t.stack.slice(0, 300) : null,
+    weight: t.weight,
+    size_px: t.size_px,
+    line_height_px: Number.isFinite(t.line_height_px) ? t.line_height_px : null,
+    letter_spacing: typeof t.letter_spacing === "string" ? t.letter_spacing.slice(0, 24) : null,
+    text_transform: typeof t.text_transform === "string" ? t.text_transform.slice(0, 24) : null,
+    sample: typeof t.sample === "string" ? t.sample.slice(0, 160) : "",
+  };
+  const display = kit.typography.h1 && Number.isFinite(kit.typography.h1.size_px) ? kit.typography.h1 : kit.typography.h2;
+  return {
+    site: kit.source_url,
+    theme: kit.theme === "dark" ? "dark" : "light",
+    capturedAt: typeof kit.captured_at === "string" ? kit.captured_at : null,
+    note: typeof kit.capture_note === "string" ? kit.capture_note.slice(0, 300) : null,
+    media: {
+      hero: kit.hero_desktop,
+      motion: kit.motion,
+      mid: isLocalImage(kit.mid_desktop) ? kit.mid_desktop : null,
+      mobile: kit.hero_mobile,
+    },
+    colors: kit.colors.slice(0, 10).map((c) => ({ role: String(c.role).slice(0, 40), hex: String(c.hex).toLowerCase(), usage: typeof c.usage === "string" ? c.usage.slice(0, 120) : "" })),
+    type: { display: face(display), body: face(kit.typography.body), mono: face(kit.typography.code) },
+  };
 }

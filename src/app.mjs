@@ -5,7 +5,7 @@
 import { verifyAccessJwt } from "./access.mjs";
 import { leaderboard, liveVotes, progress, selectPair } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
-import { ImportError, parseSource } from "./import.mjs";
+import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
 import {
   StoreError, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed,
 } from "./store.mjs";
@@ -15,6 +15,7 @@ export const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "script-src 'self'",
   "img-src 'self' data:",
+  "media-src 'self'",
   "font-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
@@ -102,7 +103,9 @@ function cardOf(item) {
     url: item.url,
     domain,
     origin: typeof item.meta?.origin === "string" ? item.meta.origin : null,
-    preview: typeof item.meta?.preview === "string" && item.meta.preview.startsWith("/media/") ? item.meta.preview : null,
+    preview: [item.meta?.preview, item.meta?.image].find(isLocalImage) ?? null,
+    // Visual dossier for brand-kit items: same-origin screenshots, motion, colours and type. Never a rating.
+    brandKit: item.meta?.brand_kit ? publicBrandKit(item.meta.brand_kit) : null,
   };
 }
 
@@ -283,7 +286,8 @@ async function asset(request, env, url) {
   const target = isFile ? request : new Request(new URL("/index.html", url), request);
   const res = await env.ASSETS.fetch(target);
   if (res.status === 404) return json({ error: "Not found." }, 404);
-  const cache = url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/media/") ? "public, max-age=31536000, immutable" : "no-cache";
+  const cache = url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/media/") ? "public, max-age=31536000, immutable"
+    : url.pathname.startsWith("/brand-kits/") ? "public, max-age=86400" : "no-cache";
   return withHeaders(res, { "Cache-Control": cache });
 }
 
@@ -303,6 +307,7 @@ export async function handle(request, env) {
     const status = err instanceof HttpError || err instanceof StoreError ? err.status : err instanceof ImportError ? 400 : 500;
     if (status === 500) console.error("verdict: unhandled error", err);
     const message = status === 500 ? "Something went wrong on the server. Nothing was lost; try again." : err.message;
-    return withHeaders(json({ error: message }, status), {}, { https });
+    const body = err instanceof VisualProofError ? { error: message, offenders: err.offenders } : { error: message };
+    return withHeaders(json(body, status), {}, { https });
   }
 }
