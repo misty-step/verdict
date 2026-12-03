@@ -1,0 +1,20 @@
+version: 1
+extends: misty-step-standard-v2
+repo: misty-step/verdict
+domain: business
+isolation:
+  tenant: misty-step
+  memory_collection: business
+surfaces:
+  public_site:
+    visibility: private
+  verification:
+    test:
+      - node
+      - --test
+      - scripts/folio.test.mjs
+overrides:
+  loops:
+    # Verdict runs locally (`verdict serve`); there is no production deployment or Sentry project to observe yet.
+    prod_observer_triage:
+      enabled: false
