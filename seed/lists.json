@@ -1,0 +1,847 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "lists": [
+    {
+      "id": "companies",
+      "title": "Admired companies",
+      "description": "Teams whose craft, product model or way of working is worth studying. An editorial reference list, not a ranking.",
+      "source": "supercortex taste/companies.md",
+      "lenses": [
+        {
+          "id": "aesthetic",
+          "title": "Aesthetic craft",
+          "question": "Whose visual & interaction craft would you rather study?"
+        },
+        {
+          "id": "product",
+          "title": "Product model",
+          "question": "Whose product model & workflow design inspires you more?"
+        },
+        {
+          "id": "work",
+          "title": "Way of working",
+          "question": "Which team's problems & way of working would you rather collaborate with?"
+        }
+      ],
+      "items": [
+        {
+          "id": "flexport",
+          "title": "Flexport",
+          "kind": "url",
+          "url": "https://support.portal.flexport.com/hc/en-us/articles/115003016994-Understanding-Shipment-Statuses",
+          "body": "Freight forwarding made legible in software. Shipments, routes, and handoffs give teams a shared view of where cargo is and what has to happen next.",
+          "meta": {}
+        },
+        {
+          "id": "peregrine",
+          "title": "Peregrine",
+          "kind": "url",
+          "url": "https://peregrine.io/law-enforcement",
+          "body": "Brings fragmented public-safety records into a common operational view. Study how it gives people working across separate systems a shared picture without replacing every source system.",
+          "meta": {}
+        },
+        {
+          "id": "palantir",
+          "title": "Palantir",
+          "kind": "url",
+          "url": "https://www.palantir.com/docs/foundry/architecture-center/ontology-system",
+          "body": "Models an organization's objects, relationships, and actions so workflows can act on the same entities that people analyze. A reference for making an ontology useful beyond reporting.",
+          "meta": {}
+        },
+        {
+          "id": "anthropic",
+          "title": "Anthropic",
+          "kind": "url",
+          "url": "https://www.anthropic.com/research",
+          "body": "A place to watch the handoff from model research to tools people can use. Study what its evaluations reveal about where a capability can be trusted.",
+          "meta": {
+            "group": "Frontier Labs"
+          }
+        },
+        {
+          "id": "openai",
+          "title": "OpenAI",
+          "kind": "url",
+          "url": "https://openai.com/research/",
+          "body": "A place to watch the handoff from model research to tools people can use. Study what its evaluations reveal about where a capability can be trusted.",
+          "meta": {
+            "group": "Frontier Labs"
+          }
+        },
+        {
+          "id": "google-deepmind",
+          "title": "Google DeepMind",
+          "kind": "url",
+          "url": "https://deepmind.google/research/",
+          "body": "A place to watch the handoff from model research to tools people can use. Study what its evaluations reveal about where a capability can be trusted.",
+          "meta": {
+            "group": "Frontier Labs"
+          }
+        },
+        {
+          "id": "warp",
+          "title": "Warp",
+          "kind": "url",
+          "url": "https://docs.warp.dev/",
+          "body": "Puts coding agents next to the command line rather than in a separate chat product. Its restrained technical interface shows how a dense workbench can still feel warm.",
+          "meta": {}
+        },
+        {
+          "id": "factory",
+          "title": "Factory",
+          "kind": "url",
+          "url": "https://factory.ai/product/droids",
+          "body": "Builds coding agents for work that spans planning, implementation, and review. Study how agent work fits into existing engineering tools and review habits.",
+          "meta": {}
+        },
+        {
+          "id": "chai-discovery",
+          "title": "Chai Discovery",
+          "kind": "url",
+          "url": "https://www.chaidiscovery.com/",
+          "body": "Builds software for molecular design in drug discovery. A reference for shaping an AI product around the work of a specialist rather than starting with a generic chat surface.",
+          "meta": {}
+        }
+      ]
+    },
+    {
+      "id": "names",
+      "title": "Misty Step naming atlas",
+      "description": "Unclaimed standout names from the Naming Atlas, each with its origin vein.",
+      "source": "supercortex taste/names.md",
+      "lenses": [
+        {
+          "id": "product-name",
+          "title": "Flagship product",
+          "question": "Which name feels stronger for a flagship software product?"
+        },
+        {
+          "id": "systems-tool",
+          "title": "Systems tool",
+          "question": "Which name fits a sharp developer/agent infrastructure tool?"
+        },
+        {
+          "id": "memorable",
+          "title": "Memorable",
+          "question": "Which name sticks in your head longer when spoken aloud?"
+        }
+      ],
+      "items": [
+        {
+          "id": "castra",
+          "title": "castra",
+          "kind": "text",
+          "url": null,
+          "body": "The legion built an identical fortified camp every evening and razed it at dawn.",
+          "meta": {
+            "origin": "V9 · Roman Legion & Imperial Engineering",
+            "fit": "Engine: 100% ephemeral Boat workers made doctrine"
+          }
+        },
+        {
+          "id": "athanor",
+          "title": "athanor",
+          "kind": "text",
+          "url": null,
+          "body": "The alchemist's self-feeding tower furnace that held steady heat for days without tending.",
+          "meta": {
+            "origin": "V3 · Fossil, Resin, Geology & Alchemy",
+            "fit": "Engine + daemon (athanord): an always-warm, unattended loop"
+          }
+        },
+        {
+          "id": "homeostat",
+          "title": "homeostat",
+          "kind": "text",
+          "url": null,
+          "body": "Ashby's 1948 machine of four units that drifts back to stability whatever you do to it.",
+          "meta": {
+            "origin": "V6 · Brutalist Heavy Industry & Cybernetics",
+            "fit": "Engine: level-triggered reconciliation (echoes Phaedrus's spec-homeostasis ruling)"
+          }
+        },
+        {
+          "id": "ur",
+          "title": "ur",
+          "kind": "text",
+          "url": null,
+          "body": "The first city, and the German prefix for \"primordial\" (Ursprung). The thing all others come from.",
+          "meta": {
+            "origin": "Seed · Raw sparks",
+            "fit": "Engine (2-letter CLI: ur tick, ur replay)"
+          }
+        },
+        {
+          "id": "quipu",
+          "title": "quipu",
+          "kind": "text",
+          "url": null,
+          "body": "Incan knotted cords: a whole empire's ledger in string, no writing needed.",
+          "meta": {
+            "origin": "V10 · Memory, Mnemonics & the Learning White Whale",
+            "fit": "Engine: the work-order ledger as knots"
+          }
+        },
+        {
+          "id": "hypogeum",
+          "title": "hypogeum",
+          "kind": "text",
+          "url": null,
+          "body": "The Colosseum's underground: lifts, trapdoors, and beasts raised into the arena on cue.",
+          "meta": {
+            "origin": "V8 · Mythic Architecture & Megastructures",
+            "fit": "Engine: the machinery beneath Overmind's stage"
+          }
+        },
+        {
+          "id": "siphonophore",
+          "title": "siphonophore",
+          "kind": "text",
+          "url": null,
+          "body": "A colony of specialized zooids that hunts as one animal, like the Portuguese man o' war.",
+          "meta": {
+            "origin": "V2 · Predatory, Symbiotic & Adaptive Biology",
+            "fit": "Engine; the fleet of Boat workers acting as one (siph alias)"
+          }
+        },
+        {
+          "id": "thran",
+          "title": "thran",
+          "kind": "text",
+          "url": null,
+          "body": "The vanished precursor civilization whose machines outlived it by millennia.",
+          "meta": {
+            "origin": "V4 · MTG Planes, Mechanics & Dark Fantasy",
+            "fit": "Engine: tech that outlives its makers"
+          }
+        },
+        {
+          "id": "ziggurat",
+          "title": "ziggurat",
+          "kind": "text",
+          "url": null,
+          "body": "A stepped temple: broad base, narrowing tiers, a sanctum at the top only priests may enter.",
+          "meta": {
+            "origin": "Seed · Raw sparks",
+            "fit": "Engine; the layered Craft → Engine → Context stack with Ring-0 as the top shrine"
+          }
+        },
+        {
+          "id": "auriga",
+          "title": "auriga",
+          "kind": "text",
+          "url": null,
+          "body": "Latin for charioteer: Plato's Phaedrus has reason driving two unruly horses.",
+          "meta": {
+            "origin": "V5 · Classical, Scholastic & Liturgical",
+            "fit": "Engine: one driver steering the two loops"
+          }
+        },
+        {
+          "id": "rubedo",
+          "title": "rubedo",
+          "kind": "text",
+          "url": null,
+          "body": "The final reddening stage of the alchemical Great Work. The stone is finished.",
+          "meta": {
+            "origin": "V3 · Fossil, Resin, Geology & Alchemy",
+            "fit": "MissionComplete minting step; Engine"
+          }
+        },
+        {
+          "id": "undying",
+          "title": "undying",
+          "kind": "text",
+          "url": null,
+          "body": "When it dies it returns with a +1/+1 counter.",
+          "meta": {
+            "origin": "V4 · MTG Planes, Mechanics & Dark Fantasy",
+            "fit": "Fenced crash resumption: the order resumes at epoch + 1"
+          }
+        },
+        {
+          "id": "groma",
+          "title": "groma",
+          "kind": "text",
+          "url": null,
+          "body": "The surveyor's cross that laid out every camp on the same grid.",
+          "meta": {
+            "origin": "V9 · Roman Legion & Imperial Engineering",
+            "fit": "Planner: plan(intent, ledger) → orders"
+          }
+        },
+        {
+          "id": "remora",
+          "title": "remora",
+          "kind": "text",
+          "url": null,
+          "body": "It rides the shark, eats the parasites, and asks for nothing.",
+          "meta": {
+            "origin": "V2 · Predatory, Symbiotic & Adaptive Biology",
+            "fit": "engined sidecar daemon; AuthBroker"
+          }
+        },
+        {
+          "id": "eridu",
+          "title": "eridu",
+          "kind": "text",
+          "url": null,
+          "body": "In Sumerian myth, the first city, where kingship descended from heaven.",
+          "meta": {
+            "origin": "V1 · Sumer, Ur & Deep Archaeology",
+            "fit": "Engine; primary control host"
+          }
+        },
+        {
+          "id": "bulla",
+          "title": "bulla",
+          "kind": "text",
+          "url": null,
+          "body": "A hollow clay ball sealing counting tokens inside. Break it to prove the contents were never touched.",
+          "meta": {
+            "origin": "V1 · Sumer, Ur & Deep Archaeology",
+            "fit": "MissionComplete receipt; tamper-evident capsule"
+          }
+        },
+        {
+          "id": "ostracon",
+          "title": "ostracon",
+          "kind": "text",
+          "url": null,
+          "body": "A pottery shard used as a ballot. Cheap, durable, anonymous.",
+          "meta": {
+            "origin": "V1 · Sumer, Ur & Deep Archaeology",
+            "fit": "Blind-judge votes in the Design Arena"
+          }
+        },
+        {
+          "id": "ecdysis",
+          "title": "ecdysis",
+          "kind": "text",
+          "url": null,
+          "body": "Molting: a creature splits its old exoskeleton and walks out larger.",
+          "meta": {
+            "origin": "V2 · Predatory, Symbiotic & Adaptive Biology",
+            "fit": "Self-improvement meta-loop release cycle"
+          }
+        },
+        {
+          "id": "nudibranch",
+          "title": "nudibranch",
+          "kind": "text",
+          "url": null,
+          "body": "A sea slug that eats stinging cells and redeploys them as its own weapons.",
+          "meta": {
+            "origin": "V2 · Predatory, Symbiotic & Adaptive Biology",
+            "fit": "Skill-import agent; adopts tools from what it reads"
+          }
+        },
+        {
+          "id": "stomatopod",
+          "title": "stomatopod",
+          "kind": "text",
+          "url": null,
+          "body": "The mantis shrimp: sixteen color receptors and a punch that boils water.",
+          "meta": {
+            "origin": "V2 · Predatory, Symbiotic & Adaptive Biology",
+            "fit": "Visual QA judge (1440×900 + 390×844 vision checks)"
+          }
+        },
+        {
+          "id": "copal",
+          "title": "copal",
+          "kind": "text",
+          "url": null,
+          "body": "Young resin, still soft and not yet amber.",
+          "meta": {
+            "origin": "V3 · Fossil, Resin, Geology & Alchemy",
+            "fit": "Draft/WIP capsule state before a run is sealed"
+          }
+        },
+        {
+          "id": "lagerstatte",
+          "title": "lagerstatte",
+          "kind": "text",
+          "url": null,
+          "body": "German for \"storage place\": a fossil bed preserved so well that soft tissue survived.",
+          "meta": {
+            "origin": "V3 · Fossil, Resin, Geology & Alchemy",
+            "fit": "R2 trace archive; replay corpus"
+          }
+        },
+        {
+          "id": "weatherlight",
+          "title": "weatherlight",
+          "kind": "text",
+          "url": null,
+          "body": "A skyship assembled over centuries from scattered Legacy artifacts.",
+          "meta": {
+            "origin": "V4 · MTG Planes, Mechanics & Dark Fantasy",
+            "fit": "Boat fleet / machine name"
+          }
+        },
+        {
+          "id": "thamus",
+          "title": "thamus",
+          "kind": "text",
+          "url": null,
+          "body": "In the Phaedrus, the king who judges whether Theuth's new invention of writing is any good.",
+          "meta": {
+            "origin": "V5 · Classical, Scholastic & Liturgical",
+            "fit": "Harness / Cold Critic judge"
+          }
+        },
+        {
+          "id": "compline",
+          "title": "compline",
+          "kind": "text",
+          "url": null,
+          "body": "The last prayer of the day, sung before the great silence.",
+          "meta": {
+            "origin": "V5 · Classical, Scholastic & Liturgical",
+            "fit": "Night Shift / Nightly Dreaming run"
+          }
+        },
+        {
+          "id": "anamnesis",
+          "title": "anamnesis",
+          "kind": "text",
+          "url": null,
+          "body": "Platonic recollection, and the liturgical act of remembrance.",
+          "meta": {
+            "origin": "V5 · Classical, Scholastic & Liturgical",
+            "fit": "Memory Engine kernel (Scry lineage)"
+          }
+        },
+        {
+          "id": "flyball",
+          "title": "flyball",
+          "kind": "text",
+          "url": null,
+          "body": "Watt's spinning governor: the first feedback controller, and the root of \"cybernetics\".",
+          "meta": {
+            "origin": "V6 · Brutalist Heavy Industry & Cybernetics",
+            "fit": "Rate/cost governor; Curb successor"
+          }
+        },
+        {
+          "id": "fata-morgana",
+          "title": "fata-morgana",
+          "kind": "text",
+          "url": null,
+          "body": "A mirage that stacks false cities on the horizon.",
+          "meta": {
+            "origin": "V7 · Weird Natural Phenomena & Weather",
+            "fit": "Hallucination / fake-proof detector"
+          }
+        },
+        {
+          "id": "parhelion",
+          "title": "parhelion",
+          "kind": "text",
+          "url": null,
+          "body": "A sundog: a second sun beside the real one.",
+          "meta": {
+            "origin": "V7 · Weird Natural Phenomena & Weather",
+            "fit": "Paired A/B replay (baseline vs candidate)"
+          }
+        },
+        {
+          "id": "derinkuyu",
+          "title": "derinkuyu",
+          "kind": "text",
+          "url": null,
+          "body": "An underground city many levels deep, sealed with rolling stone doors.",
+          "meta": {
+            "origin": "V8 · Mythic Architecture & Megastructures",
+            "fit": "Sandbox isolation layer"
+          }
+        },
+        {
+          "id": "testudo",
+          "title": "testudo",
+          "kind": "text",
+          "url": null,
+          "body": "The tortoise formation, with shields locked on every side.",
+          "meta": {
+            "origin": "V9 · Roman Legion & Imperial Engineering",
+            "fit": "Credential isolation envelope"
+          }
+        },
+        {
+          "id": "lethe",
+          "title": "lethe",
+          "kind": "text",
+          "url": null,
+          "body": "The underworld river of forgetting. (Also a quiet joke about lathe.)",
+          "meta": {
+            "origin": "V10 · Memory, Mnemonics & the Learning White Whale",
+            "fit": "TTL, teardown, and garbage collection"
+          }
+        }
+      ]
+    },
+    {
+      "id": "references",
+      "title": "Aesthetic references",
+      "description": "The owner's aesthetic reference set: favourites, live surfaces and scout suggestions, with captured previews.",
+      "source": "supercortex taste/references/index.json",
+      "lenses": [
+        {
+          "id": "editorial",
+          "title": "Editorial restraint",
+          "question": "Which reference nails editorial restraint & visual clarity better?"
+        },
+        {
+          "id": "density",
+          "title": "Information density",
+          "question": "Which reference handles rich information density more gracefully?"
+        },
+        {
+          "id": "warmth",
+          "title": "Warmth",
+          "question": "Which reference feels warmer, calmer, and more timeless?"
+        }
+      ],
+      "items": [
+        {
+          "id": "anduril",
+          "title": "Anduril",
+          "kind": "url",
+          "url": "https://www.anduril.com",
+          "body": "Stated Marmalade favorite: industrial precision, disciplined high-contrast typography, serious systems craft.",
+          "meta": {
+            "tags": [
+              "defense-craft",
+              "favorite",
+              "high-contrast",
+              "industrial"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/anduril.webp"
+          }
+        },
+        {
+          "id": "cloudflare",
+          "title": "Cloudflare",
+          "kind": "url",
+          "url": "https://www.cloudflare.com",
+          "body": "Stated Marmalade favorite: crisp infrastructure clarity, bold accent discipline, high-density docs & dashboards.",
+          "meta": {
+            "tags": [
+              "developer-tools",
+              "favorite",
+              "infrastructure"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/cloudflare.webp"
+          }
+        },
+        {
+          "id": "daylight-computer",
+          "title": "Daylight Computer",
+          "kind": "url",
+          "url": "https://www.daylightcomputer.com",
+          "body": "Scout suggestion (2026-11-29). Calm editorial hardware: a paper-like display shown outdoors in daylight, warm ivory panels with hairline amber outlines, and a large light flared headline. Stretches Misty Step's mostly cool, screen-native vocabulary toward warm paper, natural light, and 'wellbeing' calm, which is the Architectural Monograph direction made into a physical product. Take the flared-sans + extended-grotesk pairing, ivory-on-dark panels, and the amber accent discipline. Leave the floating promo badges.",
+          "meta": {
+            "tags": [
+              "calm",
+              "editorial",
+              "hardware",
+              "scout-suggested",
+              "warm-paper"
+            ],
+            "status": "exploratory",
+            "provenance": "scout_suggested",
+            "preview": "/media/references/daylight-computer.webp"
+          }
+        },
+        {
+          "id": "linear",
+          "title": "Linear",
+          "kind": "url",
+          "url": "https://linear.app",
+          "body": "Stated Marmalade favorite: disciplined dark surfaces, razor-thin hairline borders, keyboard-first craft and restraint.",
+          "meta": {
+            "tags": [
+              "dark-ui",
+              "favorite",
+              "hairline",
+              "product"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/linear.webp"
+          }
+        },
+        {
+          "id": "mistystack",
+          "title": "Mistystack (stack.mistystep.io)",
+          "kind": "url",
+          "url": "https://stack.mistystep.io",
+          "body": "Live Misty Step documentation and agent-skills surface: focused reading measure, clean technical navigation, and crisp code specimens.",
+          "meta": {
+            "tags": [
+              "docs",
+              "light-ui",
+              "live-surface",
+              "misty-step"
+            ],
+            "status": "live-surface",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/mistystack.webp"
+          }
+        },
+        {
+          "id": "mts-now",
+          "title": "MTS (mts.now)",
+          "kind": "url",
+          "url": "https://mts.now",
+          "body": "Owner anchor: media corp with exquisite editorial/visual aesthetics. An oversized, two-line serif headline sits over an animated, dithered cyan starburst on warm paper; widely tracked navigation and a three-dot mark keep the framing spare.",
+          "meta": {
+            "tags": [
+              "editorial",
+              "favorite",
+              "media",
+              "motion",
+              "serif-headlines"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/mts-now.webp"
+          }
+        },
+        {
+          "id": "nothing",
+          "title": "Nothing",
+          "kind": "url",
+          "url": "https://nothing.tech",
+          "body": "Owner anchor (2026-11-29): dot-matrix identity carried through UI. Ndot logo/labels, a transparent-hardware product language, a near-black + warm-grey field punctuated by one signal yellow, and a grey frosted nav floating over full-bleed product renders.",
+          "meta": {
+            "tags": [
+              "dot-matrix",
+              "favorite",
+              "hardware",
+              "industrial",
+              "mono-labels",
+              "serif-headlines"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/nothing.webp"
+          }
+        },
+        {
+          "id": "playdate",
+          "title": "Playdate (Panic)",
+          "kind": "url",
+          "url": "https://play.date",
+          "body": "Scout suggestion (2026-11-29). Industrial instrument with a sense of humour: one object rendered with physical honesty (crank, screws, speaker grille) on a flat neutral grey, a 1-bit reflective screen as the only imagery, and confident heavy grotesk copy. Stretches Misty Step toward warmth and play without losing the tool feel. Take the object-as-hero discipline, the single saturated hardware colour, and 1-bit specimen imagery. Leave the purple shop CTA and sticker badges.",
+          "meta": {
+            "tags": [
+              "1-bit",
+              "hardware",
+              "industrial",
+              "instrument",
+              "playful",
+              "scout-suggested"
+            ],
+            "status": "exploratory",
+            "provenance": "scout_suggested",
+            "preview": "/media/references/playdate.webp"
+          }
+        },
+        {
+          "id": "scry",
+          "title": "Scry (scry.mistystep.io)",
+          "kind": "url",
+          "url": "https://scry.mistystep.io",
+          "body": "Misty Step spaced-repetition learning app: quiet study canvas focused on single-card recall clarity and calm rhythm.",
+          "meta": {
+            "tags": [
+              "learning",
+              "light-ui",
+              "live-surface",
+              "misty-step"
+            ],
+            "status": "live-surface",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/scry.webp"
+          }
+        },
+        {
+          "id": "slash-light-indigo",
+          "title": "slash-light-indigo (f04 Brand Kit · Retired)",
+          "kind": "url",
+          "url": "https://mistystep.io",
+          "body": "Historical Misty Step brand kit (2026-11-06; retired Session #1 #7 on 2026-11-24): offset parallel-slash step mark, light-first canvas #F7F6F3, ink #0E0F13, Indigo #5B5BF0. Rejected in Session #1 #7 as worst of three registers in favor of Architectural Monograph and Swiss Technical.",
+          "meta": {
+            "tags": [
+              "brand-kit",
+              "light-ui",
+              "misty-step",
+              "ofl-fonts",
+              "retired"
+            ],
+            "status": "retired",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/slash-light-indigo.webp"
+          }
+        },
+        {
+          "id": "stripe",
+          "title": "Stripe",
+          "kind": "url",
+          "url": "https://stripe.com",
+          "body": "Stated Marmalade favorite: unmistakable visual craft, crisp interactive product demonstrations, authoritative editorial layout.",
+          "meta": {
+            "tags": [
+              "craft",
+              "editorial",
+              "favorite",
+              "interactive"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/stripe.webp"
+          }
+        },
+        {
+          "id": "supermemory",
+          "title": "Supermemory",
+          "kind": "url",
+          "url": "https://supermemory.ai",
+          "body": "Standing house baseline (Mercury r3): calm technical authority via Geist + Geist Mono, #0b1015 near-black ink on white/#fafafa/#f4f4f6, single electric-blue accent (#0562ef), hairline rules, frosted nav (blur(3px)), line-draw motion. Owner note (taste-session-01): loves Supermemory general UI/UX/aesthetic (notes this screenshot is not their best representation)",
+          "meta": {
+            "tags": [
+              "baseline",
+              "hairline",
+              "light-ui",
+              "liked",
+              "taste-session-01",
+              "technical"
+            ],
+            "status": "baseline",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/supermemory.webp"
+          }
+        },
+        {
+          "id": "tach-tactical-cobalt",
+          "title": "Tach · Tactical Cobalt (v3-direction-a)",
+          "kind": "url",
+          "url": "https://tach-site.pages.dev",
+          "body": "Isolated R90 operational UI system: self-hosted condensed display + IBM Plex body/mono, strict zero-third-party requests, crisp 2-8px radii (never 999px pills).",
+          "meta": {
+            "tags": [
+              "dark-ui",
+              "high-contrast",
+              "r90-only",
+              "strict-radii",
+              "tabular"
+            ],
+            "status": "r90-system",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/tach-tactical-cobalt.webp"
+          }
+        },
+        {
+          "id": "teenage-engineering",
+          "title": "Teenage Engineering",
+          "kind": "url",
+          "url": "https://teenage.engineering",
+          "body": "Owner anchor (2026-11-29): industrial-instrument design as a whole brand. Products are spec sheets, line-art pictograms stand in for nav icons, hairline-ruled stacked type reads like a front-panel legend, and a single signal orange is held back for state.",
+          "meta": {
+            "tags": [
+              "dark-ui",
+              "favorite",
+              "hardware",
+              "industrial",
+              "instrument",
+              "line-art"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/teenage-engineering.webp"
+          }
+        },
+        {
+          "id": "ui-sdk-kitchen-sink",
+          "title": "UI SDK · Kitchen Sink",
+          "kind": "url",
+          "url": "https://ui-sdk.dev/sink",
+          "body": "From your X bookmarks: proves rich component galleries can feel like calm stationery rather than dark cockpit clutter. Owner note (taste-session-01): looks great, love it; desktop stronger than mobile (mobile slightly too narrow)",
+          "meta": {
+            "tags": [
+              "components",
+              "editorial",
+              "light-ui",
+              "liked",
+              "taste-session-01",
+              "x-bookmark"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/ui-sdk-kitchen-sink.webp"
+          }
+        },
+        {
+          "id": "vercel",
+          "title": "Vercel",
+          "kind": "url",
+          "url": "https://vercel.com",
+          "body": "Stated Marmalade favorite: architectural grid precision, stark monochrome discipline, crisp Geist typography.",
+          "meta": {
+            "tags": [
+              "developer-tools",
+              "favorite",
+              "grid",
+              "monochrome"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/vercel.webp"
+          }
+        },
+        {
+          "id": "warp",
+          "title": "Warp",
+          "kind": "url",
+          "url": "https://www.warp.dev",
+          "body": "Stated favorite (2026-11-06): warmth inside a technical identity; hairline borders, tight corners, dense terminal imagery.",
+          "meta": {
+            "tags": [
+              "developer-tools",
+              "favorite",
+              "hairline",
+              "terminal",
+              "warm-technical"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/warp.webp"
+          }
+        },
+        {
+          "id": "xai-grok",
+          "title": "xAI Grok",
+          "kind": "url",
+          "url": "https://x.ai",
+          "body": "Stated Marmalade favorite: austere dark technical presence, uncluttered prompt-centric focus, high-signal minimalism.",
+          "meta": {
+            "tags": [
+              "dark-ui",
+              "favorite",
+              "minimal"
+            ],
+            "status": "favorite",
+            "provenance": "owner_anchor"
+          }
+        }
+      ]
+    }
+  ]
+}

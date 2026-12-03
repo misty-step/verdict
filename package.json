@@ -1,0 +1,25 @@
+{
+  "name": "verdict",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Verdict turns any list into a fast, quiet run of this-or-that choices and ranks it from an immutable vote log.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node src/dev-server.mjs",
+    "test": "node --test scripts/folio.test.mjs src/*.test.mjs",
+    "check": "node scripts/folio.mjs check",
+    "seed:build": "node scripts/seed.mjs build",
+    "verify:browser": "node scripts/verify-browser.mjs",
+    "cf:dev": "wrangler dev --local",
+    "cf:migrate:local": "wrangler d1 migrations apply verdict --local",
+    "cf:migrate": "wrangler d1 migrations apply verdict --remote",
+    "cf:deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "wrangler": "4.170.0"
+  }
+}

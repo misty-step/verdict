@@ -1,0 +1,25 @@
+version: 1
+extends: misty-step-standard-v2
+repo: misty-step/verdict
+domain: business
+isolation:
+  tenant: misty-step
+  memory_collection: business
+surfaces:
+  public_site:
+    visibility: private
+  verification:
+    test:
+      - node
+      - --test
+      - scripts/folio.test.mjs
+      - src/app.test.mjs
+      - src/elo.test.mjs
+      - src/export.test.mjs
+      - src/import.test.mjs
+overrides:
+  loops:
+    # v0.1 runs on Cloudflare Workers + D1 (verdict.mistystep.io, behind Access) with GET /healthz as its probe.
+    # There is no Sentry project to observe yet.
+    prod_observer_triage:
+      enabled: false

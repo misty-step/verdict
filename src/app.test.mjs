@@ -1,0 +1,318 @@
+// node --test src/*.test.mjs — the HTTP API end to end through the Worker's own handler, on node:sqlite D1.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
+import { createEnv } from "./dev-server.mjs";
+
+const repo = resolve(fileURLToPath(import.meta.url), "..", "..");
+const ORIGIN = "http://verdict.test";
+
+function client(vars = {}) {
+  const env = createEnv({ dbPath: ":memory:", vars });
+  const call = async (method, path, { body, headers = {}, judge } = {}) => {
+    const h = { ...headers };
+    if (body !== undefined) h["Content-Type"] ??= "application/json";
+    if (judge) h[ACCESS_HEADER] = judge;
+    const res = await handle(new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), env);
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch {}
+    return { status: res.status, headers: res.headers, text, json };
+  };
+  return {
+    env,
+    get: (path, opts) => call("GET", path, opts),
+    post: (path, body = {}, opts = {}) => call("POST", path, { ...opts, body }),
+    sql: (q, ...params) => env.DB.sqlite.prepare(q).all(...params),
+  };
+}
+
+const LENS = "/api/lists/companies/lenses/aesthetic";
+
+test("/healthz reports service, environment, release and D1, unauthenticated", async () => {
+  const c = client({ ENVIRONMENT: "production", RELEASE: "abc1234", REQUIRE_ACCESS: "true" });
+  const res = await c.get("/healthz");
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.json, { status: "ok", service: "verdict", environment: "production", release: "abc1234", d1: "ok" });
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
+});
+
+test("every response carries the strict CSP and security headers", async () => {
+  const c = client();
+  for (const path of ["/healthz", "/api/lists", "/", "/judge/companies/aesthetic", "/app.css", "/fonts/ibm-plex-sans-latin-400-normal.woff2", "/nope.png"]) {
+    const res = await c.get(path);
+    assert.equal(res.headers.get("Content-Security-Policy"), CSP, path);
+    assert.match(CSP, /^default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'/);
+    assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff", path);
+    assert.equal(res.headers.get("Referrer-Policy"), "no-referrer", path);
+  }
+});
+
+test("the judge is the Cloudflare Access identity, else local-judge; production requires Access", async () => {
+  const local = client();
+  assert.equal((await local.get("/api/session")).json.judge, "local-judge");
+  assert.equal((await local.get("/api/session", { judge: "Owner@Example.com" })).json.judge, "owner@example.com");
+  const prod = client({ REQUIRE_ACCESS: "true" });
+  const denied = await prod.get("/api/lists");
+  assert.equal(denied.status, 401);
+  assert.match(denied.json.error, /Cloudflare Access/);
+  assert.equal((await prod.get("/api/lists", { judge: "owner@example.com" })).status, 200);
+  assert.equal((await prod.get("/healthz")).status, 200);
+});
+
+test("migrations seed three lists with three lenses each, and seeding again is idempotent", async () => {
+  const c = client();
+  const { lists } = (await c.get("/api/lists")).json;
+  assert.deepEqual(lists.map((l) => [l.id, l.itemCount, l.lenses.map((x) => x.id)]), [
+    ["companies", 9, ["aesthetic", "product", "work"]],
+    ["names", 32, ["product-name", "systems-tool", "memorable"]],
+    ["references", 18, ["editorial", "density", "warmth"]],
+  ]);
+  const companies = (await c.get("/api/lists/companies")).json.items.map((i) => i.title);
+  for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery"]) assert.ok(companies.includes(name), name);
+  assert.equal((await c.get("/api/lists/companies/lenses/work/pair")).json.lens.question, "Which team's problems & way of working would you rather collaborate with?");
+  const again = await c.post("/api/seed");
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [9, 32, 18]);
+  const check = spawnSync(process.execPath, [join(repo, "scripts", "seed.mjs"), "check"], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
+  assert.equal(readFileSync(join(repo, "seed", "seed.sql"), "utf8"), readFileSync(join(repo, "migrations", "0002_seed.sql"), "utf8"));
+});
+
+/** Every key, at any depth. */
+const keysDeep = (v, out = new Set()) => {
+  if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.add(k); keysDeep(x, out); }
+  return out;
+};
+
+test("the judging pair is blind: no rating, rank, record or prediction ([JUDGE-6])", async () => {
+  const c = client();
+  for (let i = 0; i < 3; i++) {
+    const { pair } = (await c.get(`${LENS}/pair`)).json;
+    await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" });
+  }
+  const res = (await c.get(`${LENS}/pair`)).json;
+  const keys = keysDeep(res.pair);
+  for (const banned of ["rating", "rank", "elo", "wins", "losses", "ties", "games", "se", "expected", "band"]) assert.ok(!keys.has(banned), banned);
+  assert.notEqual(res.pair.left.id, res.pair.right.id);
+  assert.match(res.progress.text, /judgments per item/);
+});
+
+test("votes append, return the next pair, and are validated", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  const ok = await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "right", note: "  calm\nwork ", ms: 1234.4 });
+  assert.equal(ok.status, 201);
+  assert.deepEqual([ok.json.vote.kind, ok.json.vote.outcome, ok.json.vote.note, ok.json.vote.ms, ok.json.vote.judge], ["vote", "right", "calm work", 1234, "local-judge"]);
+  assert.ok(ok.json.next.pair);
+  const bad = [
+    [{ left: pair.left.id, right: pair.left.id, outcome: "left" }, /two different items/],
+    [{ left: pair.left.id, right: "nope", outcome: "left" }, /active in this lens/],
+    [{ left: pair.left.id, right: pair.right.id, outcome: "both" }, /left, right or tie/],
+    [{ left: pair.left.id, right: pair.right.id, outcome: "tie", note: "x".repeat(501) }, /at most 500/],
+  ];
+  for (const [body, msg] of bad) {
+    const res = await c.post(`${LENS}/votes`, body);
+    assert.equal(res.status, 400);
+    assert.match(res.json.error, msg);
+  }
+  assert.equal((await c.post(`${LENS}/votes`, "{}", { headers: { "Content-Type": "text/plain" } })).status, 415);
+  assert.equal((await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" }, { headers: { Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" }, { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await c.get("/api/lists/nope/lenses/x/pair")).status, 404);
+  assert.equal((await c.get("/api/lists/companies/lenses/nope/pair")).status, 404);
+  assert.equal(c.sql("SELECT COUNT(*) AS n FROM votes")[0].n, 1, "rejected judgments write nothing");
+});
+
+test("undo appends a retraction and restores the exact pair, sides and note, walking back ([JUDGE-5], [LOG-1])", async () => {
+  const c = client();
+  const p1 = (await c.get(`${LENS}/pair`)).json.pair;
+  const v1 = await c.post(`${LENS}/votes`, { left: p1.left.id, right: p1.right.id, outcome: "left", note: "first" });
+  const p2 = v1.json.next.pair;
+  await c.post(`${LENS}/votes`, { left: p2.left.id, right: p2.right.id, outcome: "tie", note: "too close" });
+  const before = c.sql("SELECT * FROM votes ORDER BY id");
+
+  const u1 = await c.post(`${LENS}/undo`);
+  assert.equal(u1.status, 200);
+  assert.deepEqual([u1.json.restored.left.id, u1.json.restored.right.id, u1.json.restored.note], [p2.left.id, p2.right.id, "too close"]);
+  assert.equal(u1.json.retraction.kind, "retract");
+  const u2 = await c.post(`${LENS}/undo`);
+  assert.deepEqual([u2.json.restored.left.id, u2.json.restored.right.id, u2.json.restored.note], [p1.left.id, p1.right.id, "first"]);
+  const u3 = await c.post(`${LENS}/undo`);
+  assert.equal(u3.status, 200);
+  assert.equal(u3.json.retracted, null);
+
+  const after = c.sql("SELECT * FROM votes ORDER BY id");
+  assert.deepEqual(after.slice(0, before.length), before, "earlier rows are untouched: the log only grows");
+  assert.deepEqual(after.slice(before.length).map((r) => [r.kind, r.retracts]), [["retract", before[1].id], ["retract", before[0].id]]);
+  const view = c.sql("SELECT id, retracted_by FROM vote_log WHERE kind = 'vote' ORDER BY id");
+  assert.deepEqual(view.map((r) => r.retracted_by), [after[3].id, after[2].id]);
+  assert.equal((await c.get(`${LENS}/leaderboard`)).json.judgments, 0, "retracted judgments count in no view ([LOG-5])");
+});
+
+test("one judge's undo never retracts another judge's judgment", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`, { judge: "a@x.io" })).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" }, { judge: "a@x.io" });
+  assert.equal((await c.post(`${LENS}/undo`, {}, { judge: "b@x.io" })).json.retracted, null);
+  assert.equal((await c.get(`${LENS}/leaderboard`, { judge: "a@x.io" })).json.judgments, 1);
+  assert.equal((await c.get(`${LENS}/leaderboard?judge=all`, { judge: "b@x.io" })).json.judgments, 1);
+  assert.deepEqual((await c.get(`${LENS}/leaderboard`, { judge: "b@x.io" })).json.judges, ["a@x.io"]);
+});
+
+test("the database itself refuses to edit or delete history, or to retract twice", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" });
+  const id = c.sql("SELECT id FROM votes")[0].id;
+  assert.throws(() => c.sql("UPDATE votes SET outcome = 'right' WHERE id = ?", id), /append-only/);
+  assert.throws(() => c.sql("DELETE FROM votes WHERE id = ?", id), /append-only/);
+  assert.throws(() => c.sql("INSERT INTO votes (list_id, lens_id, kind, judge, retracts, created_at) VALUES ('companies', 'aesthetic', 'retract', 'someone-else', ?, 'now')", id), /same judge/);
+  c.sql("INSERT INTO votes (list_id, lens_id, kind, judge, retracts, created_at) VALUES ('companies', 'aesthetic', 'retract', 'local-judge', ?, 'now')", id);
+  assert.throws(() => c.sql("INSERT INTO votes (list_id, lens_id, kind, judge, retracts, created_at) VALUES ('companies', 'aesthetic', 'retract', 'local-judge', ?, 'now')", id), /UNIQUE/);
+});
+
+test("the leaderboard updates per lens with Elo, W-L-T, confidence band and notes", async () => {
+  const c = client();
+  for (let i = 0; i < 4; i++) {
+    const { pair } = (await c.get(`${LENS}/pair`)).json;
+    await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left", note: i === 0 ? "the type does the work" : undefined });
+  }
+  const board = (await c.get(`${LENS}/leaderboard`)).json;
+  assert.equal(board.model, "elo");
+  assert.equal(board.judgments, 4);
+  assert.equal(board.rows.length, 9);
+  const top = board.rows[0];
+  assert.ok(top.rating > 1500);
+  assert.equal(top.wins, 1);
+  assert.ok(["uncalibrated", "settling", "settled"].includes(top.band));
+  assert.ok(board.rows.some((r) => r.notes.includes("the type does the work")));
+  assert.equal((await c.get("/api/lists/companies/lenses/work/leaderboard")).json.judgments, 0, "another lens is untouched");
+  const again = (await c.get(`${LENS}/leaderboard`)).text;
+  assert.equal((await c.get(`${LENS}/leaderboard`)).text, again, "byte-identical on every read ([RANK-1])");
+});
+
+test("import: preview writes nothing; import creates a list; re-import syncs instead of duplicating ([LIST-3])", async () => {
+  const c = client();
+  const text = readFileSync(join(repo, "testdata", "companies.md"), "utf8");
+  const preview = await c.post("/api/lists/import", { text, preview: true });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.json.items.length, 10);
+  assert.equal((await c.get("/api/lists")).json.lists.length, 3, "preview wrote nothing");
+
+  const select = preview.json.items.filter((i) => i.kind === "url").map((i) => i.index);
+  const created = await c.post("/api/lists/import", { text, select, lens: { title: "Craft", question: "Whose craft would you rather study?" } });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.listId, "cool-companies-and-admired-operators");
+  assert.equal(created.json.added, 7);
+  assert.deepEqual(created.json.lenses.map((l) => [l.id, l.question]), [["craft", "Whose craft would you rather study?"]]);
+
+  const resync = await c.post("/api/lists/import", { text, select, list: created.json.listId });
+  assert.deepEqual([resync.json.added, resync.json.updated, resync.json.unchanged], [0, 0, 7]);
+  const edited = await c.post("/api/lists/import", { text: text.replace("Freight forwarding made legible", "Freight made legible"), select, list: created.json.listId });
+  assert.deepEqual([edited.json.added, edited.json.updated, edited.json.unchanged], [0, 1, 6]);
+
+  const json = await c.post("/api/lists/import", { text: JSON.stringify([{ title: "Alpha" }, { title: "Beta", body: "b" }, { title: "alpha" }]), title: "Greek" });
+  assert.equal(json.json.listId, "greek");
+  assert.deepEqual(json.json.lenses.map((l) => [l.id, l.question]), [["overall", "Which is better?"]]);
+  const items = (await c.get("/api/lists/greek")).json.items.map((i) => i.id);
+  assert.deepEqual(items, ["alpha", "beta", "alpha-2"]);
+  const dup = await c.post("/api/lists/import", { text: "- one\n- two", title: "Greek" });
+  assert.equal(dup.json.listId, "greek-2", "list ids never collide");
+  const pair = (await c.get("/api/lists/greek/lenses/overall/pair")).json.pair;
+  assert.ok(pair.left && pair.right);
+  assert.equal((await c.post("/api/lists/import", { text: "" })).status, 400);
+  assert.equal((await c.post("/api/lists/import", { text: "[{]", format: "json" })).status, 400);
+});
+
+test("a list with fewer than two items explains itself instead of pairing", async () => {
+  const c = client();
+  const res = await c.post("/api/lists/import", { text: "- only one", title: "Solo" });
+  const pair = (await c.get(`/api/lists/${res.json.listId}/lenses/overall/pair`)).json;
+  assert.equal(pair.pair, null);
+  assert.equal(pair.empty, "Add at least two items to start judging.");
+});
+
+test("exports: votes.jsonl, eval-trial/v1 and elo/v1 download with the right shapes", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  const v = await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left", note: "crisp", ms: 1500 });
+  await c.post(`${LENS}/votes`, { left: v.json.next.pair.left.id, right: v.json.next.pair.right.id, outcome: "tie" });
+  await c.post(`${LENS}/undo`);
+
+  const log = await c.get("/api/lists/companies/votes.jsonl");
+  assert.equal(log.headers.get("Content-Disposition"), 'attachment; filename="companies.votes.jsonl"');
+  const records = log.text.trimEnd().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(records.map((r) => [r.seq, r.kind]), [[1, "vote"], [2, "vote"], [3, "retract"]]);
+  assert.equal(records[2].retracts, 2);
+  assert.equal(records[0].note, "crisp");
+
+  const trial = await c.get(`${LENS}/export/eval-trial.jsonl`);
+  const rows = trial.text.trimEnd().split("\n").map((l) => JSON.parse(l));
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((r) => r.schema === "eval-trial/v1" && /^[0-9a-f]{12}$/.test(r.commit) && r.suite === "companies/aesthetic"));
+
+  const deck = (await c.get(`${LENS}/export/elo.json`)).json;
+  assert.equal(deck.schema, "supercortex.elo/v1");
+  assert.equal(deck.votes.length, 1);
+  assert.equal(deck.items.length, 9);
+});
+
+test("the app shell serves every client route; assets 404 cleanly; fonts are immutable", async () => {
+  const c = client();
+  for (const path of ["/", "/judge/names/memorable", "/leaderboard/references/warmth", "/lists"]) {
+    const res = await c.get(path);
+    assert.equal(res.status, 200, path);
+    assert.match(res.text, /<title>Verdict<\/title>/);
+    assert.doesNotMatch(res.text, /fonts\.googleapis|fonts\.gstatic|<script>(?!<\/script>)/);
+  }
+  const font = await c.get("/fonts/instrument-serif-latin-400-normal.woff2");
+  assert.equal(font.status, 200);
+  assert.match(font.headers.get("Cache-Control"), /immutable/);
+  assert.equal((await c.get("/missing.js")).status, 404);
+  assert.equal((await c.post("/", {})).status, 405);
+  const css = (await c.get("/app.css")).text;
+  const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map((m) => m[1]);
+  assert.ok(urls.length > 0);
+  for (const u of urls) assert.ok(u.startsWith("/") || u.startsWith("data:"), `CSS loads ${u}: only same-origin or data: URLs are allowed`);
+});
+
+test("with Access JWT verification configured, only a valid signed token names the judge", async () => {
+  const { clearAccessCache } = await import("./access.mjs");
+  clearAccessCache();
+  const team = "mistystep.cloudflareaccess.com";
+  const aud = "verdict-aud-tag";
+  const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", publicKey)), kid: "k1" };
+  let certFetches = 0;
+  const fetchImpl = async (url) => { certFetches++; assert.equal(url, `https://${team}/cdn-cgi/access/certs`); return new Response(JSON.stringify({ keys: [jwk] })); };
+  const b64 = (v) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
+  const sign = async (payload, { kid = "k1" } = {}) => {
+    const body = `${b64({ alg: "RS256", kid, typ: "JWT" })}.${b64(payload)}`;
+    const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(body));
+    return `${body}.${Buffer.from(sig).toString("base64url")}`;
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const good = { aud: [aud], iss: `https://${team}`, email: "Owner@MistyStep.io", exp: now + 600, iat: now };
+  const c = client({ REQUIRE_ACCESS: "true", ACCESS_TEAM_DOMAIN: team, ACCESS_AUD: aud, ACCESS_FETCH: fetchImpl });
+  const as = async (token, extra = {}) => c.get("/api/session", { headers: { ...(token ? { "Cf-Access-Jwt-Assertion": token } : {}), ...extra } });
+
+  const ok = await as(await sign(good));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.judge, "owner@mistystep.io");
+  assert.equal((await as(null, { [ACCESS_HEADER]: "forged@evil.example" })).status, 401, "the bare email header is not enough");
+  assert.equal((await as(await sign({ ...good, aud: ["someone-else"] }))).status, 401, "wrong audience");
+  assert.equal((await as(await sign({ ...good, iss: "https://evil.cloudflareaccess.com" }))).status, 401, "wrong issuer");
+  assert.equal((await as(await sign({ ...good, exp: now - 10 }))).status, 401, "expired");
+  assert.equal((await as(await sign(good, { kid: "unknown" }))).status, 401, "unknown key");
+  const token = await sign(good);
+  const [h, , s] = token.split(".");
+  assert.equal((await as(`${h}.${b64({ ...good, email: "mallory@evil.example" })}.${s}`)).status, 401, "tampered payload");
+  assert.equal((await as("not-a-jwt")).status, 401);
+  assert.equal(certFetches, 1, "certs are cached between requests");
+  assert.equal((await c.get("/healthz")).status, 200, "/healthz needs no identity");
+});

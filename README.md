@@ -1,2 +1,143 @@
-# verdict
-Verdict (Supreme Verdict) — Tactile pairwise ELO judgment app for arbitrary lists, backed by an immutable vote log
+# Verdict
+
+Verdict (Supreme Verdict) turns any list into a fast, quiet run of *this or that?* choices and ranks it from an
+immutable vote log. It handles companies, names, aesthetic references, Design Arena proposals, headlines and more,
+judged under as many lenses as you like.
+
+v0.1 runs on **Cloudflare Workers + D1** at `https://verdict.mistystep.io/`, behind Cloudflare Access, and locally on
+Node with no Cloudflare account.
+
+## Active Folio
+
+Verdict is specified before it is built. The Folio is the source of truth, and code that disagrees with it is a bug.
+
+| File | What it holds |
+| :--- | :--- |
+| [`intent/`](intent/) | Atomic Intent Units: one promise per file, each with numbered acceptance criteria |
+| [`PRODUCT.md`](PRODUCT.md) | What Verdict promises, compiled from `intent/` (never edited by hand) |
+| [`DESIGN.md`](DESIGN.md) + [`design/tokens.json`](design/tokens.json) | How it looks, moves and feels |
+| [`.chimera/factory.yaml`](.chimera/factory.yaml) | Which standing Misty Step delivery loops this repo inherits |
+
+```sh
+node scripts/folio.mjs build            # recompile PRODUCT.md after editing intent/
+node scripts/folio.mjs check            # exit 1 on drift, malformed units, dangling references or a broken token contract
+node --test scripts/folio.test.mjs      # the compiler's own tests (Node >= 22, no install)
+```
+
+## Run it locally
+
+Node ≥ 22.13 (uses the built-in `node:sqlite`). No install is needed to run or unit-test the app.
+
+```sh
+npm run dev                             # node src/dev-server.mjs → http://127.0.0.1:8787, judge "local-judge"
+node src/dev-server.mjs --db :memory:   # throwaway database
+```
+
+The dev server runs the Worker's own request handler (`src/app.mjs`) on Node's HTTP server, with D1 emulated on
+`node:sqlite` (`src/d1-sqlite.mjs`) and `migrations/*.sql` applied in order, exactly as `wrangler d1 migrations apply`
+does. The three seed lists arrive with migration `0002_seed.sql`.
+
+To run on the real Workers runtime (workerd + local D1) instead: `npm install`, `cp .dev.vars.example .dev.vars`,
+`npm run cf:migrate:local`, `npm run cf:dev`.
+
+## Test
+
+```sh
+node scripts/folio.mjs check && node --test scripts/folio.test.mjs src/*.test.mjs   # or: npm test
+node scripts/seed.mjs check                                                          # seed SQL matches seed/lists.json
+npm install && DISPLAY=:0 node scripts/verify-browser.mjs                            # headed Chrome walkthrough
+```
+
+`src/*.test.mjs` covers Elo determinism and the K schedule, undo-as-retraction replay, adaptive pairing rules and its
+50 ms budget, Markdown/JSON import, the three export formats, and every API route through the real handler, including
+the database triggers that keep the vote log append-only. When a `supercortex` checkout sits at
+`/home/user/supercortex-ref`, the tests also load exports with its real `tools/elo` and `tools/eval-pipe`.
+
+`scripts/verify-browser.mjs` drives the system Chrome (via `playwright-core`) at 1440×900 and 390×844 in light and
+dark, plus reduced motion, against a fresh in-memory server. It judges left, right and tie, stages a note, undoes,
+skips, switches lenses and lists, checks the leaderboard and all three exports, imports a list, toggles the theme,
+sweeps 320–1920px for horizontal overflow, measures touch targets and fonts, and fails on any console error, CSP
+violation, 4xx/5xx or off-origin request. Screenshots and `report.json` go to `artifacts/browser/`.
+
+## Use it
+
+| Intent | Keyboard | Phone |
+| :--- | :--- | :--- |
+| Choose left (top on a phone) | `←` `1` `a` | Tap the card |
+| Choose right (bottom on a phone) | `→` `2` `l` | Tap the card |
+| Tie | `t` `=` `↓` | **Tie** |
+| Undo the last judgment | `u` `z` | **Undo** |
+| Stage or edit a note for this pair | `n`, type, `Enter` (`Esc` discards) | **Note** |
+| Skip this pair (nothing is recorded) | `Space` | **Skip** |
+| Show the keys | `?` | — |
+
+Shortcuts never fire while a text field has focus. Undo appends a `retract` record and brings back the exact pair,
+sides and note. Lenses switch from the bar. **Leaderboard** shows Elo, W–L–T, a 95% band and notes per lens, with the
+exports. **Lists & Import** switches list and lens, and imports pasted or uploaded Markdown or JSON after a preview.
+
+## API
+
+Every route except `/healthz` needs an identity (see *Deploy*). Writes must be same-origin JSON.
+
+| Route | What it does |
+| :--- | :--- |
+| `GET /healthz` | `{"status":"ok","service":"verdict","environment":…,"release":…,"d1":"ok"}`, unauthenticated |
+| `GET /api/session` | The judge, environment and release |
+| `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
+| `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`; `preview: true` writes nothing; importing into an existing `list` syncs ([LIST-3]) |
+| `GET /api/lists/:list/lenses/:lens/pair` | The next pair (blind: no ratings) and progress; `?skip=a~b` asks for a different one |
+| `POST /api/lists/:list/lenses/:lens/votes` | `{left, right, outcome: left\|right\|tie, note?, ms?}` → the vote and the next pair |
+| `POST /api/lists/:list/lenses/:lens/undo` | Retracts the judge's latest live vote in the lens and returns the restored pair |
+| `GET /api/lists/:list/lenses/:lens/leaderboard` | Elo leaderboard; `?judge=all` pools every judge |
+| `GET /api/lists/:list/votes.jsonl` | The whole log as `verdict.vote/v1` records |
+| `GET /api/lists/:list/lenses/:lens/export/eval-trial.jsonl` | `eval-trial/v1` rows (passes `eval-pipe validate`) |
+| `GET /api/lists/:list/lenses/:lens/export/elo.json` | A `supercortex.elo/v1` deck (`tools/elo` `replay()` reproduces it) |
+| `POST /api/seed` | Re-runs the idempotent seed (`INSERT OR IGNORE`) |
+
+## Deploy to `verdict.mistystep.io`
+
+Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep.io`.
+
+```sh
+npm install
+npx wrangler login
+npx wrangler d1 create verdict           # paste the printed database_id into wrangler.toml
+npm run cf:migrate                       # applies 0001_init.sql and 0002_seed.sql to the remote D1
+npx wrangler deploy --var RELEASE:$(git rev-parse --short HEAD)
+curl -s https://verdict.mistystep.io/healthz
+```
+
+**Put Cloudflare Access in front before you share the URL.** Create a self-hosted Access application for
+`verdict.mistystep.io` with an allow policy for the owner. `wrangler.toml` already disables the `workers.dev` and
+preview URLs, so the custom domain is the only way in, and production refuses API calls that carry no Access
+identity. To make the identity unforgeable, set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.toml` (the Access
+team domain and the application's AUD tag). Verdict then accepts only a valid signed `Cf-Access-Jwt-Assertion`. To
+keep `/healthz` reachable by monitors, add an Access *Bypass* policy for that path.
+
+## Seed lists
+
+`seed/lists.json` is curated from supercortex `taste/` only: **Admired companies** (9, from `companies.md`, with Frontier
+Labs split into Anthropic, OpenAI and Google DeepMind), **Misty Step naming atlas** (32 unclaimed standouts from
+`names.md`, each with its origin vein) and **Aesthetic references** (all 18 from `references/index.json`, with their
+captured previews in `public/media/references/`). Each list has three lenses.
+
+```sh
+node scripts/seed.mjs extract [path/to/supercortex/taste]   # regenerate seed/lists.json and the previews
+node scripts/seed.mjs build                                 # → seed/seed.sql and migrations/0002_seed.sql
+```
+
+## v0.1 and the Folio
+
+Where v0.1 differs from `PRODUCT.md`/`DESIGN.md`, the differences come from the owner's v0.1 brief or are not built
+yet. Each one is a Folio change to write, or work still to do:
+
+- **Owner's v0.1 rulings that differ from the Folio.** The log lives in a D1 `votes` table, kept append-only by triggers
+  and exported as `verdict.vote/v1` `votes.jsonl`, not in files. The keys differ: `1`/`2`/`a`/`l` choose and `Space`
+  skips, so the Folio's `l`/`1`–`9` lens keys and `Space` inspect are not used. **Skip** exists (an open question in
+  *Boundaries*). The leaderboard model is Elo with K 32, then 16 after 10 judgments (the Folio defaults to
+  Bradley-Terry). `elo/v1` exports use the lens's constant K, so `tools/elo` replays them exactly. Hosting is
+  Cloudflare behind Access (*Boundaries* says local-first).
+- **Not built yet:** the `verdict` CLI and `/v1/<verb>` twins, inspect, lens comparison, item detail,
+  retire/restore, lens archive and filter editing (filters are honoured if present), image and HTML items, folder,
+  Design Arena and `supercortex.elo/v1` deck import, URL-preview fetching, the pairing benchmark command, and
+  Bradley-Terry and Glicko-2.

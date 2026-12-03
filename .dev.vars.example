@@ -1,0 +1,3 @@
+ENVIRONMENT=wrangler-local
+RELEASE=dev
+REQUIRE_ACCESS=false

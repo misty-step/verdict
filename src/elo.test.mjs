@@ -1,0 +1,285 @@
+// node --test src/*.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import {
+  BASE_RATING, K_INITIAL, K_SETTLED, confidenceBand, expectedScore, kFor, latestLiveVote, leaderboard, liveVotes, makeRng,
+  pairKey, progress, replayElo, selectPair, standardErrors,
+} from "./elo.mjs";
+
+const SUPERCORTEX_ELO = "/home/user/supercortex-ref/tools/elo/lib.mjs";
+
+let seq = 0;
+const vote = (left, right, outcome, extra = {}) => ({ seq: ++seq, kind: "vote", lens: "craft", judge: "owner", left, right, outcome, at: `2026-12-03T00:00:${String(seq % 60).padStart(2, "0")}.000Z`, ...extra });
+const retract = (target, extra = {}) => ({ seq: ++seq, kind: "retract", lens: "craft", judge: "owner", retracts: target.seq, ...extra });
+const items = (n) => Array.from({ length: n }, (_, i) => ({ id: `i${String(i).padStart(3, "0")}`, title: `Item ${i}` }));
+
+test("expected scores are symmetric and a tie between equals moves nothing", () => {
+  assert.equal(expectedScore(1500, 1500), 0.5);
+  assert.ok(Math.abs(expectedScore(1600, 1400) + expectedScore(1400, 1600) - 1) < 1e-15);
+  const { ratings } = replayElo([vote("a", "b", "tie")]);
+  assert.equal(ratings.get("a").rating, BASE_RATING);
+  assert.equal(ratings.get("b").rating, BASE_RATING);
+  assert.equal(ratings.get("a").ties, 1);
+});
+
+test("K is 32 for an item's first 10 games, then 16", () => {
+  assert.equal(kFor(0), K_INITIAL);
+  assert.equal(kFor(9), K_INITIAL);
+  assert.equal(kFor(10), K_SETTLED);
+  assert.equal(kFor(10, { k: 24 }), 24);
+  // Ten draws keep a at 1500; game 11 is a win at even odds, so a gains K_SETTLED / 2 and a fresh c loses K_INITIAL / 2.
+  const log = Array.from({ length: 10 }, () => vote("a", "b", "tie"));
+  log.push(vote("a", "c", "left"));
+  const { ratings, trace } = replayElo(log);
+  assert.equal(trace.at(-1).k.left, 16);
+  assert.equal(trace.at(-1).k.right, 32);
+  assert.equal(ratings.get("a").rating, 1500 + 8);
+  assert.equal(ratings.get("c").rating, 1500 - 16);
+});
+
+test("replay is a pure function of the log: same votes, same ratings, every time", () => {
+  const rng = makeRng("det");
+  const ids = items(12).map((i) => i.id);
+  const log = Array.from({ length: 300 }, () => {
+    const a = ids[Math.floor(rng() * ids.length)];
+    let b = ids[Math.floor(rng() * ids.length)];
+    if (b === a) b = ids[(ids.indexOf(a) + 1) % ids.length];
+    return vote(a, b, ["left", "right", "tie"][Math.floor(rng() * 3)]);
+  });
+  const one = JSON.stringify([...replayElo(log).ratings]);
+  const two = JSON.stringify([...replayElo(structuredClone(log)).ratings]);
+  assert.equal(one, two);
+  const board = (l) => JSON.stringify(leaderboard(l, { items: items(12), lens: "craft" }));
+  assert.equal(board(log), board([...log].reverse()), "records are replayed in seq order whatever order they arrive in");
+});
+
+test("a retraction removes exactly one vote by the same judge in the same lens", () => {
+  const v1 = vote("a", "b", "left");
+  const v2 = vote("b", "c", "right");
+  const r2 = retract(v2);
+  assert.deepEqual(liveVotes([v1, v2, r2]).map((v) => v.seq), [v1.seq]);
+  // Ignored: another judge's retraction, a retraction in another lens, and a second retraction of the same vote.
+  const foreign = retract(v1, { judge: "agent" });
+  const otherLens = retract(v1, { lens: "work" });
+  assert.deepEqual(liveVotes([v1, v2, foreign, otherLens]).map((v) => v.seq), [v1.seq, v2.seq]);
+  const again = retract(v2);
+  assert.deepEqual(liveVotes([v1, v2, r2, again]).map((v) => v.seq), [v1.seq]);
+});
+
+test("undo walks back one live vote at a time, per judge and lens", () => {
+  const v1 = vote("a", "b", "left");
+  const v2 = vote("a", "c", "tie", { note: "close" });
+  const agent = vote("b", "c", "left", { judge: "agent" });
+  let log = [v1, v2, agent];
+  assert.equal(latestLiveVote(log, { judge: "owner", lens: "craft" }).seq, v2.seq);
+  log = [...log, retract(v2)];
+  assert.equal(latestLiveVote(log, { judge: "owner", lens: "craft" }).seq, v1.seq);
+  log = [...log, retract(v1)];
+  assert.equal(latestLiveVote(log, { judge: "owner", lens: "craft" }), null);
+  assert.equal(latestLiveVote(log, { judge: "agent", lens: "craft" }).seq, agent.seq);
+});
+
+test("the leaderboard is byte-identical for the same log and excludes retracted votes", () => {
+  const list = items(4);
+  const [a, b] = [list[0].id, list[1].id];
+  const v1 = vote(a, b, "left", { note: "sharper" });
+  const v2 = vote(a, b, "right");
+  const log = [v1, v2, retract(v2)];
+  const first = JSON.stringify(leaderboard(log, { items: list, lens: "craft" }));
+  assert.equal(JSON.stringify(leaderboard(structuredClone(log), { items: list, lens: "craft" })), first);
+  const board = leaderboard(log, { items: list, lens: "craft" });
+  assert.equal(board.judgments, 1);
+  assert.equal(board.rows[0].id, a);
+  assert.deepEqual([board.rows[0].wins, board.rows[0].losses, board.rows[0].ties], [1, 0, 0]);
+  assert.deepEqual(board.rows[0].notes, ["sharper"]);
+  assert.equal(board.rows[0].rank, 1);
+  assert.equal(board.rows.at(-1).rank, 4);
+  assert.ok(board.rows.every((r) => r.low < r.rating && r.rating < r.high));
+});
+
+test("lenses and judges are isolated: a judgment under one never moves another ([LENS-1], [API-4])", () => {
+  const list = items(3);
+  const log = [vote("i000", "i001", "left"), vote("i000", "i001", "right", { lens: "work" }), vote("i001", "i002", "left", { judge: "agent" })];
+  const craftOwner = leaderboard(log, { items: list, lens: "craft", judge: "owner" });
+  assert.equal(craftOwner.judgments, 1);
+  assert.equal(craftOwner.rows[0].id, "i000");
+  const work = leaderboard(log, { items: list, lens: "work", judge: "owner" });
+  assert.equal(work.rows[0].id, "i001");
+  assert.equal(leaderboard(log, { items: list, lens: "craft", judge: null }).judgments, 2);
+  assert.equal(leaderboard(log, { items: list, lens: "craft", judge: "agent" }).judgments, 1);
+});
+
+test("standard error shrinks with judgments and drives the confidence band", () => {
+  const log = [];
+  for (let i = 0; i < 30; i++) log.push(vote("a", "b", i % 3 ? "left" : "right"));
+  const ses = [1, 5, 30].map((n) => {
+    const slice = log.slice(0, n);
+    return standardErrors(slice, replayElo(slice).ratings).get("a");
+  });
+  assert.ok(ses[0] > ses[1] && ses[1] > ses[2], `${ses}`);
+  assert.equal(confidenceBand(2, 300), "uncalibrated");
+  assert.equal(confidenceBand(5, 150), "settling");
+  assert.equal(confidenceBand(14, 90), "settled");
+  const board = leaderboard(log, { items: [{ id: "a", title: "A" }, { id: "b", title: "B" }, { id: "c", title: "C" }], lens: "craft" });
+  assert.equal(board.rows.find((r) => r.id === "c").band, "uncalibrated");
+  assert.equal(board.rows.find((r) => r.id === "a").band, "settled");
+});
+
+// ---- Pairing ----
+
+/** Drive the selector like the app does: pick, judge with a hidden order, repeat. */
+function simulate({ n, steps, seed = "sim", strength = (id) => Number(id.slice(1)), judge = null }) {
+  const ids = items(n).map((i) => i.id);
+  const log = [];
+  const shown = [];
+  for (let s = 0; s < steps; s++) {
+    const pair = selectPair({ items: ids, votes: log, seed: `${seed}|${s}` });
+    shown.push(pair);
+    const p = expectedScore(strength(pair.left) * 40, strength(pair.right) * 40);
+    const r = makeRng(`${seed}|judge|${s}`)();
+    log.push(vote(pair.left, pair.right, judge ? judge(pair, r) : r < p ? "left" : "right"));
+  }
+  return { ids, log, shown };
+}
+
+test("the same log, lens and seed give the same pair ([PAIR-1])", () => {
+  const { ids, log } = simulate({ n: 20, steps: 40 });
+  const a = selectPair({ items: ids, votes: log, seed: "x" });
+  const b = selectPair({ items: [...ids], votes: structuredClone(log), seed: "x" });
+  assert.deepEqual(a, b);
+  const seeds = new Set(Array.from({ length: 30 }, (_, i) => JSON.stringify(selectPair({ items: ids, votes: log, seed: `s${i}` }))));
+  assert.ok(seeds.size > 1, "different seeds explore different pairs");
+});
+
+test("coverage first: every item is judged once before any is judged three times ([PAIR-2])", () => {
+  for (const n of [5, 9, 20, 51]) {
+    const { ids, shown } = simulate({ n, steps: n * 2, seed: `cov${n}` });
+    const seen = new Map();
+    let firstFullCoverage = -1;
+    shown.forEach((p, step) => {
+      for (const id of [p.left, p.right]) seen.set(id, (seen.get(id) ?? 0) + 1);
+      if (firstFullCoverage < 0 && ids.every((id) => seen.get(id))) firstFullCoverage = step;
+      if (firstFullCoverage < 0) assert.ok(Math.max(...seen.values()) < 3, `n=${n}: an item reached 3 before full coverage at step ${step}`);
+    });
+    assert.ok(firstFullCoverage >= 0, `n=${n}: never covered every item`);
+  }
+});
+
+test("pairs never repeat back to back, never pair an item with itself, and rest items ([JUDGE-7])", () => {
+  for (const n of [3, 4, 6, 12, 40]) {
+    const { shown } = simulate({ n, steps: 300, seed: `rules${n}` });
+    shown.forEach((p, i) => {
+      assert.notEqual(p.left, p.right);
+      if (i === 0) return;
+      assert.notEqual(pairKey(p.left, p.right), pairKey(shown[i - 1].left, shown[i - 1].right), `n=${n} step ${i}: repeated the pair just judged`);
+      if (n >= 4 && i >= 2) {
+        for (const id of [p.left, p.right]) {
+          const streak = [shown[i - 2], shown[i - 1]].every((q) => q.left === id || q.right === id);
+          assert.ok(!streak, `n=${n} step ${i}: ${id} appeared in three consecutive pairs`);
+        }
+      }
+    });
+  }
+});
+
+test("a two-item list keeps serving its only pair", () => {
+  const { shown } = simulate({ n: 2, steps: 5, seed: "two" });
+  assert.ok(shown.every((p) => pairKey(p.left, p.right) === pairKey("i000", "i001")));
+  assert.equal(selectPair({ items: ["solo"], votes: [], seed: 1 }), null);
+  assert.equal(selectPair({ items: [], votes: [], seed: 1 }), null);
+});
+
+test("sides are randomized, so position bias can be measured", () => {
+  const { shown } = simulate({ n: 10, steps: 400, seed: "sides" });
+  const anchorLeft = shown.filter((p) => p.anchor === p.left).length;
+  assert.ok(anchorLeft > 150 && anchorLeft < 250, `anchor shown left ${anchorLeft}/400 times`);
+});
+
+test("with equal coverage, the opponent is the close call, not the blowout", () => {
+  // a and b tie three times (both stay at 1500); far beats low three times (~1546 vs ~1454). Every opponent has three
+  // games and x has met none of them, so only the rating gap separates them: x (1500) must meet a or b.
+  const log = [];
+  for (let i = 0; i < 3; i++) log.push(vote("a", "b", "tie"));
+  for (let i = 0; i < 3; i++) log.push(vote("far", "low", "left"));
+  for (let s = 0; s < 20; s++) {
+    const pair = selectPair({ items: ["x", "a", "b", "far", "low"], votes: log, seed: `close${s}`, recent: [] });
+    assert.equal(pair.anchor, "x");
+    const opponent = pair.left === "x" ? pair.right : pair.left;
+    assert.ok(["a", "b"].includes(opponent), `seed ${s}: x met ${opponent}`);
+  }
+});
+
+test("a skipped pair (passed as the most recent) is not served again", () => {
+  const ids = items(6).map((i) => i.id);
+  const first = selectPair({ items: ids, votes: [], seed: "skip" });
+  const next = selectPair({ items: ids, votes: [], seed: "skip|1", recent: [[first.left, first.right]] });
+  assert.notEqual(pairKey(next.left, next.right), pairKey(first.left, first.right));
+});
+
+test("adaptive pairing recovers a hidden order at about 12 judgments per item", () => {
+  const n = 30;
+  const { ids, log } = simulate({ n, steps: 6 * n, seed: "recover" });
+  const board = leaderboard(log, { items: ids.map((id) => ({ id, title: id })), lens: "craft" });
+  const rank = new Map(board.rows.map((r) => [r.id, r.rank]));
+  const truth = [...ids].sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)));
+  const d2 = truth.reduce((s, id, i) => s + (rank.get(id) - (i + 1)) ** 2, 0);
+  const rho = 1 - (6 * d2) / (n * (n * n - 1));
+  assert.ok(rho >= 0.9, `Spearman rho ${rho.toFixed(3)} < 0.9`);
+});
+
+test("choosing the next pair takes under 50 ms on 200 items and 5,000 judgments ([PAIR-6])", () => {
+  const ids = items(200).map((i) => i.id);
+  const rng = makeRng("perf");
+  const log = Array.from({ length: 5000 }, () => {
+    const a = Math.floor(rng() * 200);
+    const b = (a + 1 + Math.floor(rng() * 199)) % 200;
+    return vote(ids[a], ids[b], rng() < 0.5 ? "left" : "right");
+  });
+  selectPair({ items: ids, votes: log, seed: "warm" });
+  const t0 = performance.now();
+  for (let i = 0; i < 10; i++) selectPair({ items: ids, votes: log, seed: `p${i}` });
+  const per = (performance.now() - t0) / 10;
+  assert.ok(per < 50, `${per.toFixed(1)} ms per pair`);
+  const t1 = performance.now();
+  leaderboard(log, { items: items(200), lens: "craft" });
+  assert.ok(performance.now() - t1 < 200, "leaderboard over 200 ms");
+});
+
+test("progress reports judgments per item against the settled mark, never a score", () => {
+  assert.equal(progress({ judgments: 0, activeItems: 10 }).text, "0.0 judgments per item · about 3 minutes to a settled order");
+  const mid = progress({ judgments: 30, activeItems: 10, msSamples: [2000, 2000, 2000] });
+  assert.equal(mid.perItem, 6);
+  assert.equal(mid.remaining, 30);
+  assert.equal(mid.text, "6.0 judgments per item · about a minute to a settled order");
+  assert.equal(progress({ judgments: 60, activeItems: 10 }).text, "Settled. More judgments sharpen the edges.");
+  assert.equal(progress({ judgments: 0, activeItems: 1 }).text, "");
+});
+
+test("constant-K replay matches supercortex.elo/v1 replay() to within 1e-9 ([RANK-3])", async (t) => {
+  // The reference algorithm, restated: zero-sum, winner-perspective update with the deck's k.
+  const reference = (log, k) => {
+    const r = new Map();
+    const get = (id) => r.get(id) ?? 1500;
+    for (const v of log) {
+      const [w, l] = v.outcome === "right" ? [v.right, v.left] : [v.left, v.right];
+      const delta = k * ((v.outcome === "tie" ? 0.5 : 1) - expectedScore(get(w), get(l)));
+      r.set(w, get(w) + delta);
+      r.set(l, get(l) - delta);
+    }
+    return r;
+  };
+  const { log } = simulate({ n: 15, steps: 200, seed: "parity", judge: (p, r) => (r < 0.15 ? "tie" : r < 0.6 ? "left" : "right") });
+  const ours = replayElo(log, { k: 32 }).ratings;
+  for (const [id, rating] of reference(log, 32)) assert.ok(Math.abs(ours.get(id).rating - rating) < 1e-9, id);
+
+  if (!existsSync(SUPERCORTEX_ELO)) return t.skip("supercortex tools/elo not present");
+  const elo = await import(SUPERCORTEX_ELO);
+  const ids = [...new Set(log.flatMap((v) => [v.left, v.right]))];
+  const deck = { schema: "supercortex.elo/v1", deck: "parity", title: "parity", k: 32, createdAt: "", updatedAt: "", items: ids.map((id) => ({ id, title: id, meta: {}, rating: 1500, wins: 0, losses: 0, ties: 0, matches: 0, addedAt: "2026-12-03T00:00:00.000Z" })), votes: [] };
+  for (const v of log) {
+    const [winner, loser] = v.outcome === "right" ? [v.right, v.left] : [v.left, v.right];
+    elo.applyVote(deck, { winner, loser, tie: v.outcome === "tie", now: new Date("2026-12-03T00:00:00Z") });
+  }
+  for (const it of elo.replay(deck).items) assert.ok(Math.abs(ours.get(it.id).rating - it.rating) < 1e-9, it.id);
+});
