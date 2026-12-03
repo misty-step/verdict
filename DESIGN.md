@@ -28,8 +28,8 @@ deliberate: a calm judge gives better answers.
    happened (§5). Nothing moves without a cause.
 5. **Blind by construction.** Ratings, ranks and predictions never appear on the judging screen `[JUDGE-6]`. They
    live on the leaderboard, one deliberate step away.
-6. **Honest at every size.** The layout holds from 320px to a wide desktop with zero horizontal overflow. Touch
-   targets are 48px, and every text pair meets WCAG AA in both themes.
+6. **Honest at every size.** The layout holds from 320px to a wide desktop with zero horizontal overflow. No touch
+   target is under 44px, primary targets are 48px, and every text pair meets WCAG AA in both themes.
 
 ## 2. Tokens
 
@@ -105,6 +105,7 @@ outlined text.
 - The stage is centred, at most 1200px wide, and the cards fill the height left between the question and the
   legend (minimum 360px). Everything fits in 900px without scrolling.
 - The cards are equal width and equal height, whatever their content. Neither side looks heavier.
+- The progress line counts judgments per item as `PRODUCT.md` *Rankings* defines it, never points.
 - After a judgment, the legend line briefly reads *Stripe over Linear · u to undo* in `muted`, then returns to the
   keys. This confirms what was chosen without showing any rating.
 - A staged note appears under the question in `note` colour: *Note: the type does the work*.
@@ -173,12 +174,12 @@ Motion explains what just happened, quickly, and never makes the judge wait [JUD
 | Moment | Motion | Reduced motion |
 | :--- | :--- | :--- |
 | Press (key down or touch start) | The card scales to 0.98 in `fast` | Outline only |
-| Choose | The chosen card gets a 2px `accent` border, `accentWash` fill and a 2px lift in `fast`; the other card dims to 40% | Border and fill, no lift |
-| Next pair | It begins arriving within 80ms, fading in while sliding 12px up over `base`; keys open at half opacity [JUDGE-3] | 120ms crossfade |
-| Tie | Both cards take the `accent` border at once, then the next pair arrives | Same, no movement |
+| Choose | The chosen card gets a 2px `accent` border, `accentWash` fill and a 2px lift in `fast`; the other card dims to 40%. The next pair's arrival overlaps this acknowledgement | Border and fill, no lift |
+| Next pair | It begins arriving 80ms after the judgment, fading in while sliding 12px up over `base`, so it is whole by 280ms [JUDGE-2]. Keys open at half opacity and earlier presses are dropped [JUDGE-3] | 120ms crossfade |
+| Tie | Both cards take the `accent` border at once, overlapping the next pair's arrival as above | Same, no movement |
 | Undo | The previous pair returns sliding 12px down, the reverse of arrival, and its note is restored | 120ms crossfade |
 | Note staged | The note line fades in under the question in `fast` | Instant |
-| Save failed | The pair returns, and a `danger` line eases in above it with a single 4px horizontal nudge in 240ms | Instant tint and message |
+| Save failed | The pair returns, and a `danger` line eases in above it with a single 4px horizontal nudge over `base` | Instant tint and message |
 | Lens switch | The question crossfades, and the pair slides 12px sideways in the direction of the lens order | Crossfade |
 | Lists and leaderboards loading | Skeleton rows in the real layout, with a slow low-contrast shimmer (1.6s) | Static skeleton, `aria-busy` |
 | Rows inserted or removed | Height and opacity ease over `base`; nothing jumps | Instant |
@@ -202,8 +203,8 @@ the full 1200px stage). Every table has at most four columns, generous row heigh
 - **Lens comparison.** Its columns are *Item* plus one rank column per lens, at most three at once, with a lens
   picker when there are more. It sorts by any lens or by divergence. The largest gap between an item's ranks is
   marked with a thin `accent` rule, never a colour-coded cell.
-- **Item detail.** The item as its card, its rank in every lens, then its judgments as a plain list (*Over Linear ·
-  craft · 3 Dec*), with notes in `note` colour.
+- **Item detail.** The item as its card, its rank and rating in every lens, then its judgments as a plain list
+  (*Over Linear · craft · 3 Dec*), with notes in `note` colour and retracted judgments struck through.
 
 ### Empty and edge states
 
@@ -211,7 +212,7 @@ the full 1200px stage). Every table has at most four columns, generous row heigh
 | :--- | :--- |
 | A list with fewer than two active items | *Add at least two items to start judging.* and an **Import** button |
 | A lens whose `filter` matches fewer than two items | *This lens matches 1 item. Change its filter or add items.* |
-| Every pair in a small list has met many times | Judging continues; the progress line reads *Settled. More judgments sharpen the edges.* |
+| The lens has reached the settled-order mark (12 judgments per item) | Judging continues, and the progress line reads *Settled. More judgments sharpen the edges.* |
 
 ## 7. Words
 

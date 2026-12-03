@@ -11,6 +11,8 @@ inspiration* and *Want to work there*, and each lens gives its own ranking. No i
 ```
 
 - `id` is a short slug, `title` is what the switcher shows, and `question` is the prompt over every pair.
+- `k` (optional, default 32) is the lens's Elo K. A lens imported from a `supercortex.elo/v1` deck keeps that
+  deck's `k`.
 - `filter` (optional) narrows the lens to items whose `meta` matches every key. An array value in `meta` matches
   when it contains the filter value. A lens can therefore cover part of a list without a second list.
 - A new list starts with one lens, `overall`, asking *Which is better?*

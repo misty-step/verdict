@@ -9,11 +9,12 @@ almost nothing, so they are rare.
 
 ### How a pair is chosen
 
-Pairing is a pure function of one lens's view of the log (plus a seed), recomputed after every judgment:
+Pairing is a pure function of one judge's judgments under one lens (plus a seed), recomputed after every
+judgment. An agent judging the same lens never changes which pairs the owner is shown.
 
 1. **Anchor:** the active item with the fewest judgments in this lens; ties broken at random.
 2. **Opponent:** the item with the lowest cost against the anchor, where cost rises with the number of times these two
-   have already met, with the opponent's own judgment count, and with the rating gap between them.
+   have already met, with the opponent's own judgment count, and with the gap between their `elo` ratings.
 3. **Sides:** left and right at random.
 
 The reference is the selector in `supercortex` `tools/elo` (`cost = 100 × prior meetings + 10 × opponent judgments +

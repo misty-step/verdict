@@ -29,9 +29,12 @@ An undo:
 | `judge` | Who judged: `owner` by default, or a named agent or person. |
 | `left`, `right` | The sides the items were shown on. |
 | `winner`, `loser`, `tie` | The outcome. For a tie, `winner` and `loser` only name the pair, as in `supercortex.elo/v1`. |
-| `ms` | Time from the pair appearing to the choice, when a person judged. |
+| `ms` | Optional. Time from the pair appearing to the choice, when a person judged in the app. |
 | `note` | Optional, up to 500 characters. |
 | `retracts` | For `retract`: the `seq` of the judgment it cancels. |
+
+Judgments imported from a `supercortex.elo/v1` deck record `left` as the winner and `right` as the loser, and the
+judge named at import (default `import`). They carry no `ms`. Position-bias measurements skip them.
 
 The field names `seq`, `at`, `winner`, `loser`, `tie` and `note` match `supercortex.elo/v1` vote records exactly.
 Ratings are deliberately absent: `before` and `after` ratings belong to a model, and a model is a view (see
@@ -41,10 +44,12 @@ Ratings are deliberately absent: `before` and `after` ratings belong to a model,
 
 - [LOG-1] Judging and undoing only ever append. No Verdict command edits, reorders, truncates or deletes a line of
   `votes.jsonl`; the file's existing bytes are a prefix of the file after any operation.
-- [LOG-2] Every line parses as one record of the shape above. `seq` is gap-free from 1, and every `retracts` names
-  an earlier `vote` in the same lens that is not already retracted.
-- [LOG-3] A crash mid-append never damages earlier records. A trailing line without a newline is ignored by readers,
-  reported once, and never counted as a judgment.
+- [LOG-2] Every line except a reported torn fragment ([LOG-3]) parses as one record of the shape above, with only `ms` and `note` optional on a `vote`. `seq`
+  is gap-free from 1. Every `retracts` names an earlier `vote` by the same judge in the same lens that is not
+  already retracted.
+- [LOG-3] A crash mid-append never damages earlier records. The next append first ends a torn trailing fragment with
+  a newline. Readers skip that line, report it once as torn, and never count it, and `seq` continues from the last
+  whole record.
 - [LOG-4] Two processes judging the same list at once both land their records with unique `seq` values; neither
   is lost or interleaved mid-line.
 - [LOG-5] A retracted judgment counts in no view. The retraction and the original both remain in the file.

@@ -43,7 +43,7 @@ Verdict was built for one owner judging alone, at a desk or on a phone. It is no
 
 - [CORE-1] Any of the source shapes in *Lists and items*, from a pasted list to a folder of HTML proposals,
   becomes a judgeable list without editing the source by hand.
-- [CORE-2] A fresh 100-item list reaches a settled order (see *Adaptive pairing*) in about 600 judgments, roughly
-  20 minutes at two seconds a choice.
+- [CORE-2] On the pairing benchmark ([PAIR-3]), a 100-item list reaches a settled order in a median of about 600
+  judgments: roughly 20 minutes at two seconds a choice.
 - [CORE-3] Deleting every derived file for a list and reopening it shows identical leaderboards, because they are
   recomputed from the log alone.

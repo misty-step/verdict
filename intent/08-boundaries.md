@@ -17,7 +17,8 @@ What Verdict deliberately is not, and what it never does.
   agent judge chose. Agents judge through the command line, and their judgments appear only where a view
   includes them.
 - **No hidden network.** No analytics, telemetry, third-party fonts, scripts or trackers. The only outbound
-  requests are URL previews and remote images fetched during an import the judge started.
+  requests are URL previews and remote images fetched during an import the judge started, and a URL the judge
+  explicitly opens in a new tab.
 
 ### Open questions for the owner
 
@@ -31,6 +32,6 @@ These are undecided. Until the owner rules on them, the defaults below hold.
 ### Acceptance
 
 - [EDGE-1] No screen, notification or export contains points, streaks, badges, confetti, sounds or praise copy.
-- [EDGE-2] With the browser's network log open, a full judging session (import already done) shows requests only to
-  the Verdict server.
+- [EDGE-2] With the browser's network log open, a full judging session (import already done, no URL opened)
+  shows requests only to the Verdict server.
 - [EDGE-3] No screen used for judging shows another judge's choice or any model's prediction.

@@ -41,12 +41,13 @@ already there, and the rhythm is never broken by a spinner, a modal, or a score.
 - [JUDGE-2] The next pair begins to appear within 100 ms of a judgment and is fully on screen within 300 ms, on a
   200-item list with 5,000 judgments.
 - [JUDGE-3] A judgment applies only to the pair that was on screen when the key went down or the tap began.
-  Holding a key casts one judgment, not a burst. A keypress that lands while the next pair is still arriving is
-  ignored until that pair is at least half visible; it never answers a pair the judge has not seen.
+  Holding a key casts one judgment, not a burst. A keypress that lands before the next pair is at least half
+  visible is dropped, not queued, so it never answers a pair the judge has not seen.
 - [JUDGE-4] A judgment is appended to `votes.jsonl` within 500 ms. If the append fails, the judge sees a calm error,
   the pair returns, and nothing is lost silently.
 - [JUDGE-5] Undo is available after every judgment. It appends a `retract` record, restores the previous pair,
   sides and note, and can be repeated back to the first judgment in the lens.
 - [JUDGE-6] While judging, no rating, rank, win count or predicted outcome is visible for either item.
-- [JUDGE-7] A pair is never the same item twice, never the same two items as the pair just judged, and an item
-  appears in at most two consecutive pairs unless the active list has fewer than four items.
+- [JUDGE-7] A pair is never the same item twice. It is never the same two items as the pair just judged, unless
+  only two items are active. An item appears in at most two consecutive pairs, unless fewer than four items are
+  active.
