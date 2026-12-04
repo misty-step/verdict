@@ -46,6 +46,7 @@ const BRAND_SITES = {
   warp: "https://www.warp.dev/",
   factory: "https://factory.ai/",
   "chai-discovery": "https://www.chaidiscovery.com/",
+  superlogical: "https://www.superlogical.com/",
 };
 
 const CHALLENGE_TITLE = /just a moment|attention required|access denied|verify(ing)? you are (a )?human|are you a robot|security check|captcha|request blocked|pardon our interruption/i;
@@ -476,6 +477,7 @@ async function captureOne(browser, item) {
     if (fallback) notes.push(`Brand root ${brandUrl} was gated (${r.nav.visits[0].gate}); captured the public seed URL instead. The challenge was not solved or bypassed.`);
     if (!r.tokens.typography.code) notes.push("No code/pre or monospace text on the captured page, so the code specimen is empty.");
     if (!r.tokens.typography.h1 || r.tokens.typography.h1.selector !== "h1") notes.push("No visible h1; the display specimen is the largest visible text.");
+    if (r.midY === 0) notes.push("The desktop page fits a single viewport (nothing to scroll), so the mid-page shot is the same view a moment later and the motion clip shows the page's own animation.");
     const kit = {
       slug,
       title: item.title,

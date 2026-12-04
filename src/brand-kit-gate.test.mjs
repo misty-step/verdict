@@ -11,7 +11,8 @@ import {
   ImportError, VisualProofError, assertVisualProof, brandKitProblems, isAestheticList, parseSource, publicBrandKit, visualProof,
 } from "./import.mjs";
 import {
-  SEED_LISTS, renderAnthropicHeroCaptureSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderSeedSql, seedVisualProofProblems,
+  LATE_ITEMS, SEED_LISTS, renderAnthropicHeroCaptureSql, renderBrandKitSql, renderLateItemsSql, renderLatePreviewSql, renderLensQuestionsSql,
+  renderSeedSql, seedVisualProofProblems,
 } from "./seed.mjs";
 import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
 import { createEnv } from "./dev-server.mjs";
@@ -59,7 +60,12 @@ test("the seed passes the gate: every item in every aesthetic list carries visua
   assert.deepEqual(seedVisualProofProblems(), []);
   for (const item of companies().items) assert.equal(visualProof(item.meta).kind, "brand_kit", `${item.id} has a complete brand kit`);
   const refs = SEED_LISTS.lists.find((l) => l.id === "references");
-  for (const item of refs.items) assert.equal(visualProof(item.meta).kind, "image", `${item.id} has a preview`);
+  for (const item of refs.items) {
+    // A reference that shares a company's capture (Superlogical) carries the full kit and still has its list preview.
+    const shared = LATE_ITEMS.some((l) => l.list === "references" && l.item === item.id && l.kit);
+    assert.equal(visualProof(item.meta).kind, shared ? "brand_kit" : "image", `${item.id} has ${shared ? "a brand kit" : "a preview"}`);
+    assert.equal(visualProof({ preview: item.meta.preview }).kind, "image", `${item.id} has a same-origin preview`);
+  }
 });
 
 test("REGRESSION: a bare-text item in an aesthetic list fails the gate, by name", () => {
@@ -102,7 +108,7 @@ test("every referenced visual-proof file exists on disk, non-empty, in the forma
   for (const list of SEED_LISTS.lists.filter((l) => isAestheticList(l))) {
     for (const item of list.items) {
       const kit = item.meta.brand_kit;
-      const files = kit ? [kit.hero_desktop, kit.mid_desktop, kit.hero_mobile, kit.motion, kit.kit].filter(Boolean) : [item.meta.preview];
+      const files = [...(kit ? [kit.hero_desktop, kit.mid_desktop, kit.hero_mobile, kit.motion, kit.kit] : []), item.meta.preview].filter(Boolean);
       for (const f of files) {
         const path = join(repo, "public", f);
         assert.ok(statSync(path).size > 1000, `${list.id}/${item.id}: ${f} is non-trivial`);
@@ -115,7 +121,7 @@ test("every referenced visual-proof file exists on disk, non-empty, in the forma
   }
 });
 
-test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen, 0004 late previews, 0005 lens questions, 0006 anthropic recapture", () => {
+test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen, 0004 late previews, 0005 lens questions, 0006 anthropic recapture, 0007 superlogical", () => {
   const read = (f) => readFileSync(join(repo, "migrations", f), "utf8");
   assert.equal(read("0002_seed.sql"), renderSeedSql());
   assert.doesNotMatch(read("0002_seed.sql"), /xai-grok\.webp|brand_kit/, "0002 is exactly what shipped");
@@ -128,18 +134,96 @@ test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen
   assert.match(read("0005_lens_questions.sql"), /way of working/i);
   assert.equal(read("0006_anthropic_hero_capture.sql"), renderAnthropicHeroCaptureSql());
   assert.match(read("0006_anthropic_hero_capture.sql"), /"captured_at":"2026-12-03T19:47:32\.484Z"/);
+  assert.equal(read("0007_add_superlogical.sql"), renderLateItemsSql("0007_add_superlogical.sql"));
+  assert.doesNotMatch(read("0002_seed.sql") + read("0003_company_brand_kits.sql"), /superlogical/i, "late items never leak into frozen migrations");
 });
 
-test("after migrations 0001..0006, the live database passes the gate too", async () => {
+test("after migrations 0001..0007, the live database passes the gate too", async () => {
   const c = client();
   assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
+    "0007_add_superlogical.sql",
   ]);
   for (const list of (await c.get("/api/lists")).json.lists) {
     const detail = (await c.get(`/api/lists/${list.id}`)).json;
     const offenders = detail.items.filter((it) => !visualProof(it.meta).kind).map((it) => it.id);
     if (isAestheticList(detail.list, detail.lenses)) assert.deepEqual(offenders, [], `${list.id} has no bare-text items`);
   }
+});
+
+/** Width × height from a WebP header (VP8, VP8L or VP8X). */
+function webpSize(file) {
+  const b = readFileSync(file);
+  const chunk = b.subarray(12, 16).toString();
+  if (chunk === "VP8X") return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  if (chunk === "VP8L") { const v = b.readUInt32LE(21); return [(v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1]; }
+  if (chunk === "VP8 ") return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  throw new Error(`${file}: unknown WebP chunk ${chunk}`);
+}
+
+test("Superlogical is in Admired companies AND Aesthetic references with a complete, live-captured brand kit; 0007 is idempotent", async () => {
+  const c = client();
+  const rows = () => c.sql("SELECT list_id, id, title, url, position, retired, created_at, meta FROM items WHERE id = 'superlogical' ORDER BY list_id");
+  const first = rows();
+  assert.deepEqual(first.map((r) => r.list_id), ["companies", "references"], "exactly one row in each list");
+
+  const disk = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "superlogical", "kit.json"), "utf8"));
+  assert.equal(disk.source.final_url, "https://www.superlogical.com/");
+  assert.equal(disk.source.status, 200);
+  assert.equal(disk.source.used_fallback, false, "captured from the live brand root, not a fallback");
+  for (const row of first) {
+    assert.equal(row.title, "Superlogical");
+    assert.equal(row.url, "https://www.superlogical.com/");
+    const meta = JSON.parse(row.meta);
+    const kit = meta.brand_kit;
+    assert.deepEqual(brandKitProblems(kit), [], `${row.list_id}: brand kit is complete`);
+    assert.equal(visualProof(meta).kind, "brand_kit");
+    assert.equal(kit.source_url, "https://www.superlogical.com/");
+    assert.equal(kit.captured_at, disk.captured_at, `${row.list_id}: kit metadata matches kit.json`);
+    assert.deepEqual(kit.colors, disk.colors.map(({ role, hex, usage }) => ({ role, hex, usage })));
+    assert.equal(kit.typography.h1.family, disk.typography.h1.family);
+    assert.ok(kit.colors.some((x) => x.role === "background") && kit.colors.some((x) => x.role === "ink-primary"));
+    // The media is real: right container, right dimensions, non-trivial size.
+    assert.deepEqual(webpSize(join(repo, "public", kit.hero_desktop)), [1440, 900]);
+    assert.deepEqual(webpSize(join(repo, "public", kit.mid_desktop)), [1440, 900]);
+    assert.deepEqual(webpSize(join(repo, "public", kit.hero_mobile)), [390, 844]);
+    for (const f of [kit.hero_desktop, kit.hero_mobile]) assert.ok(statSync(join(repo, "public", f)).size > 10_000, `${f} is a real render, not a blank frame`);
+    const mp4 = statSync(join(repo, "public", kit.motion)).size;
+    assert.ok(mp4 > 20_000 && mp4 <= 1_000_000, `motion.mp4 is ${mp4} bytes`);
+    assert.equal(head(join(repo, "public", kit.motion)).subarray(4, 8).toString(), "ftyp");
+  }
+  const refMeta = JSON.parse(first[1].meta);
+  assert.equal(refMeta.preview, "/media/references/superlogical.webp");
+  assert.deepEqual(webpSize(join(repo, "public", refMeta.preview)), [960, 600], "reference preview matches the other references");
+  assert.equal(refMeta.provenance, "owner_anchor");
+
+  // The API hands both lists the dossier.
+  for (const list of ["companies", "references"]) {
+    const item = (await c.get(`/api/lists/${list}`)).json.items.find((it) => it.id === "superlogical");
+    assert.ok(item, `${list} lists Superlogical`);
+    assert.equal((await c.get(item.meta.brand_kit.hero_desktop)).status, 200);
+  }
+
+  // Idempotent: applying 0007 twice more converges on the same single rows and never touches votes.
+  const { pair } = (await c.get("/api/lists/companies/lenses/aesthetic/pair")).json;
+  await c.post("/api/lists/companies/lenses/aesthetic/votes", { left: pair.left.id, right: pair.right.id, outcome: "left" });
+  const votes = c.sql("SELECT * FROM votes");
+  const counts = () => c.sql("SELECT list_id, COUNT(*) AS n FROM items GROUP BY list_id ORDER BY list_id").map((r) => [r.list_id, r.n]);
+  const before = counts();
+  assert.deepEqual(before, [["companies", 10], ["names", 32], ["references", 19]]);
+  const sql = readFileSync(join(repo, "migrations", "0007_add_superlogical.sql"), "utf8");
+  c.env.DB.sqlite.exec(sql);
+  c.env.DB.sqlite.exec(sql);
+  assert.deepEqual(rows(), first, "same rows, same positions, same meta");
+  assert.deepEqual(counts(), before, "no duplicates");
+  assert.deepEqual(c.sql("SELECT * FROM votes"), votes);
+  // A retired or edited row is brought back in line on its meta but keeps its retirement and place.
+  c.env.DB.sqlite.exec("UPDATE items SET retired = 1, meta = '{}' WHERE list_id = 'companies' AND id = 'superlogical'");
+  c.env.DB.sqlite.exec(sql);
+  const healed = c.sql("SELECT retired, position, meta FROM items WHERE list_id = 'companies' AND id = 'superlogical'")[0];
+  assert.equal(healed.retired, 1);
+  assert.equal(healed.position, first[0].position);
+  assert.equal(healed.meta, first[0].meta);
 });
 
 test("import refuses bare text into an aesthetic list, writes nothing, and names the offenders", async () => {
@@ -177,7 +261,7 @@ test("the judging API hands both cards their dossier: media, palette and type, n
   const c = client();
   const seen = new Set();
   let skip = "";
-  for (let i = 0; i < 40 && seen.size < 9; i++) {
+  for (let i = 0; i < 60 && seen.size < 10; i++) {
     const { pair } = (await c.get(`/api/lists/companies/lenses/aesthetic/pair?salt=${i}${skip}`)).json;
     for (const card of [pair.left, pair.right]) {
       seen.add(card.id);
@@ -187,13 +271,16 @@ test("the judging API hands both cards their dossier: media, palette and type, n
       assert.match(kit.site, /^https:\/\//);
       assert.ok(kit.colors.length >= 2 && kit.colors.every((x) => /^#[0-9a-f]{6}$/.test(x.hex) && x.role));
       assert.ok(kit.type.display.family && kit.type.body.family);
-      assert.ok(!/rating|rank|elo/i.test(JSON.stringify(card)), "blind");
+      // Whole words: a captured sample like "local development" contains "elo" and is not a rating.
+      assert.ok(!/\b(rating|rank|elo)\b/i.test(JSON.stringify(card)), "blind");
     }
     skip = `&skip=${pair.left.id}~${pair.right.id}`;
   }
-  assert.equal(seen.size, 9, "all nine companies reachable");
+  assert.equal(seen.size, 10, "all ten companies reachable");
+  assert.ok(seen.has("superlogical"));
   const ref = (await c.get("/api/lists/references/lenses/editorial/pair")).json.pair;
-  assert.ok(ref.left.preview && ref.right.preview && ref.left.brandKit === null);
+  assert.ok(ref.left.preview && ref.right.preview);
+  for (const card of [ref.left, ref.right]) assert.equal(card.brandKit === null, card.id !== "superlogical", `${card.id}: only shared-capture references carry a kit`);
   assert.equal(publicBrandKit({ ...goodKit(), motion: null }), null, "an incomplete kit never reaches the screen");
 });
 

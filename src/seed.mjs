@@ -25,7 +25,7 @@ export function seedStatements(seed = SEED) {
     list.items.forEach((item, i) => {
       out.push({
         sql: "INSERT OR IGNORE INTO items (list_id, id, title, kind, body, url, meta, position, retired, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
-        params: [list.id, item.id, item.title, item.kind, item.body ?? "", item.url ?? null, JSON.stringify(item.meta ?? {}), i + 1, at],
+        params: [list.id, item.id, item.title, item.kind, item.body ?? "", item.url ?? null, JSON.stringify(item.meta ?? {}), i + 1, lateItem(list.id, item.id)?.addedAt ?? at],
       });
     });
   });
@@ -44,6 +44,19 @@ const literal = (v) => {
  */
 export const LATE_PREVIEWS = [{ list: "references", item: "xai-grok" }];
 const isLatePreview = (listId, itemId) => LATE_PREVIEWS.some((p) => p.list === listId && p.item === itemId);
+
+/**
+ * Whole items added after migrations/0002_seed.sql and 0003_company_brand_kits.sql shipped. Both stay byte-identical,
+ * so these items are stripped from their rendering and upserted, full meta included (brand kit, preview, tags), by
+ * their own idempotent migration (renderLateItemsSql). `kit` names the public/brand-kits/<slug>/ capture that
+ * `node scripts/seed.mjs kits` attaches as meta.brand_kit; for a non-company list it also derives the 960×600
+ * meta.preview from that capture's hero.
+ */
+export const LATE_ITEMS = [
+  { list: "companies", item: "superlogical", kit: "superlogical", addedAt: "2026-12-04T00:00:00.000Z", migration: "0007_add_superlogical.sql" },
+  { list: "references", item: "superlogical", kit: "superlogical", addedAt: "2026-12-04T00:00:00.000Z", migration: "0007_add_superlogical.sql" },
+];
+const lateItem = (listId, itemId) => LATE_ITEMS.find((l) => l.list === listId && l.item === itemId);
 
 /**
  * Brand kits recaptured after migrations/0003_company_brand_kits.sql shipped. 0003 stays byte-identical to
@@ -91,8 +104,9 @@ export function resolveLensQuestion(listId, lensId, question) {
 
 /**
  * The seed as it was when migrations/0002_seed.sql was applied: items without `meta.brand_kit` (attached by
- * 0003_company_brand_kits.sql), without the late previews (attached by 0004_reference_previews.sql), and with the
- * original 0002 lens questions (sharpened by 0005_lens_questions.sql), so 0002 stays byte-identical after deploy.
+ * 0003_company_brand_kits.sql), without the late previews (attached by 0004_reference_previews.sql), without the late
+ * items (upserted by their own migration, see LATE_ITEMS), and with the original 0002 lens questions (sharpened by
+ * 0005_lens_questions.sql), so 0002 stays byte-identical after deploy.
  */
 export function withoutBrandKits(seed = SEED) {
   return {
@@ -103,7 +117,7 @@ export function withoutBrandKits(seed = SEED) {
         const legacy = LEGACY_0002_QUESTIONS[`${list.id}/${lens.id}`];
         return legacy ? { ...lens, question: legacy } : lens;
       }),
-      items: list.items.map((item) => {
+      items: list.items.filter((item) => !lateItem(list.id, item.id)).map((item) => {
         const late = isLatePreview(list.id, item.id) && item.meta && "preview" in item.meta;
         if (!item.meta || (!("brand_kit" in item.meta) && !late)) return item;
         const { brand_kit, ...meta } = item.meta;
@@ -145,7 +159,7 @@ export function renderBrandKitSql(seed = SEED) {
   for (const list of seed.lists) {
     for (const item of list.items) {
       const kit = item.meta?.brand_kit;
-      if (!kit) continue;
+      if (!kit || lateItem(list.id, item.id)) continue; // late items carry their kit in their own migration
       const recaptured = RECAPTURED_BRAND_KITS.find((r) => r.list === list.id && r.item === item.id);
       const renderedKit = recaptured ? { ...kit, captured_at: recaptured.legacyCapturedAt } : kit;
       lines.push(
@@ -220,6 +234,36 @@ export function renderAnthropicHeroCaptureSql(seed = SEED) {
     lines.push(
       `UPDATE items SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.brand_kit', json(${literal(JSON.stringify(kit))})) ` +
         `WHERE list_id = ${literal(listId)} AND id = ${literal(itemId)};`,
+    );
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * A LATE_ITEMS migration (e.g. migrations/0007_add_superlogical.sql): upsert each late item with its full row and meta
+ * (brand_kit, preview, tags). Idempotent: ON CONFLICT (list_id, id) DO UPDATE rewrites the seeded columns in place, so
+ * applying it twice leaves exactly one row per list and keeps the first position, `retired` flag and created_at.
+ * A fresh insert goes to the end of its list. Touches `items` only; the append-only `votes` log is untouched.
+ */
+export function renderLateItemsSql(migration, seed = SEED) {
+  const entries = LATE_ITEMS.filter((l) => l.migration === migration);
+  if (!entries.length) throw new Error(`no LATE_ITEMS for ${migration}`);
+  const names = [...new Set(entries.map((l) => l.item))].join(", ");
+  const lists = [...new Set(entries.map((l) => l.list))].join(" and ");
+  const lines = [
+    `-- Late items (${names} → ${lists}), generated from seed/lists.json by \`node scripts/seed.mjs build\`. Do not edit by hand.`,
+    "-- Each item arrives with its full meta: the captured brand kit (public/brand-kits/<slug>/), preview, tags and notes.",
+    "-- Idempotent: INSERT … ON CONFLICT (list_id, id) DO UPDATE, so re-running converges on one row per list; votes are untouched.",
+    "",
+  ];
+  for (const { list: listId, item: itemId, addedAt } of entries) {
+    const item = seed.lists.find((l) => l.id === listId)?.items.find((it) => it.id === itemId);
+    if (!item) throw new Error(`LATE_ITEMS: ${listId}/${itemId} is not in seed/lists.json`);
+    const values = [listId, item.id, item.title, item.kind, item.body ?? "", item.url ?? null, JSON.stringify(item.meta ?? {})].map(literal);
+    lines.push(
+      `INSERT INTO items (list_id, id, title, kind, body, url, meta, position, retired, created_at) VALUES (${values.join(", ")}, ` +
+        `(SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE list_id = ${literal(listId)}), 0, ${literal(addedAt)}) ` +
+        "ON CONFLICT (list_id, id) DO UPDATE SET title = excluded.title, kind = excluded.kind, body = excluded.body, url = excluded.url, meta = excluded.meta;",
     );
   }
   return lines.join("\n") + "\n";

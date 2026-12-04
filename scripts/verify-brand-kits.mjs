@@ -24,7 +24,8 @@ const COMBOS = [
   { name: "mobile-light", viewport: { width: 390, height: 844 }, scheme: "light", touch: true },
   { name: "mobile-dark", viewport: { width: 390, height: 844 }, scheme: "dark", touch: true },
 ];
-const COMPANIES = ["flexport", "peregrine", "palantir", "anthropic", "openai", "google-deepmind", "warp", "factory", "chai-discovery"];
+const COMPANIES = ["flexport", "peregrine", "palantir", "anthropic", "openai", "google-deepmind", "warp", "factory", "chai-discovery", "superlogical"];
+const REFERENCES = 19;
 
 const results = [];
 let failures = 0;
@@ -136,7 +137,7 @@ async function run(browser, combo) {
       check(combo.name, "both dossiers (collapsed), legend and progress line fit in 1440×900 without scrolling (DSN-1)", fits);
     }
 
-    // ---- Every company, by skipping (nothing recorded) until all nine have been on screen ----
+    // ---- Every company, by skipping (nothing recorded) until all ten have been on screen ----
     const seen = new Set();
     for (let i = 0; i < 30 && seen.size < COMPANIES.length; i++) {
       for (const side of ["left", "right"]) {
@@ -152,7 +153,7 @@ async function run(browser, combo) {
       else await page.keyboard.press("s");
       await nextPair(page, pair);
     }
-    check(combo.name, "all nine companies inspected", COMPANIES.every((c) => seen.has(c)), [...seen].join(", "));
+    check(combo.name, `all ${COMPANIES.length} companies inspected`, COMPANIES.every((c) => seen.has(c)), [...seen].join(", "));
     check(combo.name, "skipping recorded nothing", (await log(base)).length === 0);
 
     if (!combo.touch) {
@@ -243,16 +244,18 @@ async function run(browser, combo) {
     // ---- Leaderboard: thumbnails for every company ----
     await page.goto(`${base}/leaderboard/companies/aesthetic`);
     await page.waitForSelector(".board tbody tr");
-    await page.waitForFunction(() => [...document.querySelectorAll(".item-thumb")].length === 9 && [...document.querySelectorAll(".item-thumb")].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction((n) => [...document.querySelectorAll(".item-thumb")].length === n && [...document.querySelectorAll(".item-thumb")].every((i) => i.complete && i.naturalWidth > 0), COMPANIES.length, { timeout: 8000 }).catch(() => {});
     const thumbs = await page.$$eval(".item-thumb", (els) => els.map((i) => i.naturalWidth));
-    check(combo.name, "leaderboard: all nine rows show their hero screenshot", thumbs.length === 9 && thumbs.every((w) => w > 0), JSON.stringify(thumbs));
+    check(combo.name, `leaderboard: all ${COMPANIES.length} rows show their hero screenshot`, thumbs.length === COMPANIES.length && thumbs.every((w) => w > 0), JSON.stringify(thumbs));
     await noteOverflow("leaderboard");
     await page.waitForTimeout(600); // rows fade in
     if (combo.name === "desktop-light") await page.screenshot({ path: join(SCREENS, "rankings.png") });
 
-    // ---- Aesthetic references: every reference now has a preview (xAI Grok included) ----
+    // ---- Aesthetic references: every reference has a preview (xAI Grok included); Superlogical also carries its kit ----
     const refs = await (await fetch(`${base}/api/lists/references`)).json();
-    check(combo.name, "aesthetic references: all 18 items carry a preview", refs.items.length === 18 && refs.items.every((i) => i.preview), refs.items.filter((i) => !i.preview).map((i) => i.id).join(", "));
+    check(combo.name, `aesthetic references: all ${REFERENCES} items carry a preview`, refs.items.length === REFERENCES && refs.items.every((i) => i.preview), refs.items.filter((i) => !i.preview).map((i) => i.id).join(", "));
+    const sl = refs.items.find((i) => i.id === "superlogical");
+    check(combo.name, "aesthetic references: Superlogical carries its live-captured brand kit", Boolean(sl?.meta?.brand_kit?.motion && sl.meta.brand_kit.hero_desktop === "/brand-kits/superlogical/hero-desktop.webp"));
 
     check(combo.name, "0px horizontal overflow everywhere", overflowSeen.length === 0, overflowSeen.join("; "));
   } catch (err) {

@@ -831,6 +831,97 @@
               }
             }
           }
+        },
+        {
+          "id": "superlogical",
+          "title": "Superlogical",
+          "kind": "url",
+          "url": "https://www.superlogical.com/",
+          "body": "Mitchell Hashimoto’s company behind Rex: high-craft systems and developer tools. A reference for both aesthetics and engineering craft — a small team where the tooling, the writing and the surface all carry the same precision.",
+          "meta": {
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/superlogical/kit.json",
+              "captured_at": "2026-12-04T02:50:45.423Z",
+              "source_url": "https://www.superlogical.com/",
+              "used_fallback": false,
+              "capture_note": "The desktop page fits a single viewport (nothing to scroll), so the mid-page shot is the same view a moment later and the motion clip shows the page's own animation.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/superlogical/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/superlogical/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/superlogical/hero-mobile.webp",
+              "motion": "/brand-kits/superlogical/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#f5f5f4",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#181d16",
+                  "usage": "panel / section fill (a)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#181d16",
+                  "usage": "primary text (span), 15.7:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#cdcdcd",
+                  "usage": "secondary / muted text (span), 1.5:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#ff5e00",
+                  "usage": "highlighted text"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Suisse Intl",
+                  "stack": "\"Suisse Intl\", Helvetica, Arial, sans-serif",
+                  "weight": 500,
+                  "size_px": 29.66,
+                  "line_height_px": 34.11,
+                  "letter_spacing": "-0.593152px",
+                  "text_transform": "none",
+                  "sample": "We are building the multiplexer for all work. all work. local development. local"
+                },
+                "h2": {
+                  "family": "Suisse Intl",
+                  "stack": "\"Suisse Intl\", Helvetica, Arial, sans-serif",
+                  "weight": 500,
+                  "size_px": 29.66,
+                  "line_height_px": 34.11,
+                  "letter_spacing": "-0.593152px",
+                  "text_transform": "none",
+                  "sample": "Rex is now generally available. The magical, modern terminal."
+                },
+                "body": {
+                  "family": "JetBrains Mono",
+                  "stack": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+                  "weight": 300,
+                  "size_px": 14,
+                  "line_height_px": 19.6,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "© 2026"
+                },
+                "code": {
+                  "family": "JetBrains Mono",
+                  "stack": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+                  "weight": 300,
+                  "size_px": 14,
+                  "line_height_px": 19.6,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Updates"
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1569,6 +1660,108 @@
             "status": "favorite",
             "provenance": "owner_anchor",
             "preview": "/media/references/xai-grok.webp"
+          }
+        },
+        {
+          "id": "superlogical",
+          "title": "Superlogical",
+          "kind": "url",
+          "url": "https://www.superlogical.com/",
+          "body": "Owner addition (2026-12-04): crisp typographic restraint, technical precision and motion craft. Suisse Intl headlines over JetBrains Mono labels on warm off-white, one orange accent, and a rotating “multiplexer for …” headline that scrolls like terminal output.",
+          "meta": {
+            "tags": [
+              "developer-tools",
+              "light-ui",
+              "mono-labels",
+              "motion",
+              "terminal",
+              "typographic-restraint"
+            ],
+            "status": "exploratory",
+            "provenance": "owner_anchor",
+            "preview": "/media/references/superlogical.webp",
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/superlogical/kit.json",
+              "captured_at": "2026-12-04T02:50:45.423Z",
+              "source_url": "https://www.superlogical.com/",
+              "used_fallback": false,
+              "capture_note": "The desktop page fits a single viewport (nothing to scroll), so the mid-page shot is the same view a moment later and the motion clip shows the page's own animation.",
+              "theme": "light",
+              "hero_desktop": "/brand-kits/superlogical/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/superlogical/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/superlogical/hero-mobile.webp",
+              "motion": "/brand-kits/superlogical/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#f5f5f4",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#181d16",
+                  "usage": "panel / section fill (a)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#181d16",
+                  "usage": "primary text (span), 15.7:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#cdcdcd",
+                  "usage": "secondary / muted text (span), 1.5:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#ff5e00",
+                  "usage": "highlighted text"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Suisse Intl",
+                  "stack": "\"Suisse Intl\", Helvetica, Arial, sans-serif",
+                  "weight": 500,
+                  "size_px": 29.66,
+                  "line_height_px": 34.11,
+                  "letter_spacing": "-0.593152px",
+                  "text_transform": "none",
+                  "sample": "We are building the multiplexer for all work. all work. local development. local"
+                },
+                "h2": {
+                  "family": "Suisse Intl",
+                  "stack": "\"Suisse Intl\", Helvetica, Arial, sans-serif",
+                  "weight": 500,
+                  "size_px": 29.66,
+                  "line_height_px": 34.11,
+                  "letter_spacing": "-0.593152px",
+                  "text_transform": "none",
+                  "sample": "Rex is now generally available. The magical, modern terminal."
+                },
+                "body": {
+                  "family": "JetBrains Mono",
+                  "stack": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+                  "weight": 300,
+                  "size_px": 14,
+                  "line_height_px": 19.6,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "© 2026"
+                },
+                "code": {
+                  "family": "JetBrains Mono",
+                  "stack": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+                  "weight": 300,
+                  "size_px": 14,
+                  "line_height_px": 19.6,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "Updates"
+                }
+              }
+            }
           }
         }
       ]

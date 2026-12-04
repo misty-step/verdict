@@ -70,16 +70,16 @@ test("migrations seed three lists with three lenses each, and seeding again is i
   const c = client();
   const { lists } = (await c.get("/api/lists")).json;
   assert.deepEqual(lists.map((l) => [l.id, l.itemCount, l.lenses.map((x) => x.id)]), [
-    ["companies", 9, ["aesthetic", "product", "work"]],
+    ["companies", 10, ["aesthetic", "product", "work"]],
     ["names", 32, ["product-name", "systems-tool", "memorable"]],
-    ["references", 18, ["editorial", "density", "warmth"]],
+    ["references", 19, ["editorial", "density", "warmth"]],
   ]);
   const companies = (await c.get("/api/lists/companies")).json.items.map((i) => i.title);
-  for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery"]) assert.ok(companies.includes(name), name);
+  for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery", "Superlogical"]) assert.ok(companies.includes(name), name);
   assert.equal((await c.get("/api/lists/companies/lenses/work/pair")).json.lens.question, "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?");
   const again = await c.post("/api/seed");
   assert.equal(again.status, 200);
-  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [9, 32, 18]);
+  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [10, 32, 19]);
   const check = spawnSync(process.execPath, [join(repo, "scripts", "seed.mjs"), "check"], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
   assert.equal(readFileSync(join(repo, "seed", "seed.sql"), "utf8"), readFileSync(join(repo, "migrations", "0002_seed.sql"), "utf8"));
@@ -146,7 +146,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   const before = c.sql("SELECT * FROM votes");
 
   const items = (await c.get("/api/lists/companies")).json.items;
-  assert.equal(items.length, 9);
+  assert.equal(items.length, 10, "nine 0003 kits plus Superlogical's (0007)");
   for (const it of items) {
     const kit = it.meta.brand_kit;
     assert.ok(kit, `${it.id} has a brand kit`);
@@ -177,7 +177,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005 + 0006 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0006 databases", async () => {
+test("migrations 0005..0007 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0007 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -193,16 +193,19 @@ test("migrations 0005 + 0006 upgrade existing 0001..0004 D1 databases AND match 
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql"]);
 
-  // (b) Fresh D1 applying 0001..0006 from scratch.
+  // (b) Fresh D1 applying 0001..0007 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
+    "0007_add_superlogical.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005+0006", upgraded], ["fresh 0001..0006", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0007", upgraded], ["fresh 0001..0007", fresh]]) {
+    const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
+    assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
     const meta = JSON.parse(row.meta);
     assert.equal(meta.group, "Frontier Labs", `${label}: existing meta keys preserved`);
@@ -334,7 +337,7 @@ test("the leaderboard updates per lens with Elo, W-L-T, confidence band and note
   const board = (await c.get(`${LENS}/leaderboard`)).json;
   assert.equal(board.model, "elo");
   assert.equal(board.judgments, 4);
-  assert.equal(board.rows.length, 9);
+  assert.equal(board.rows.length, 10);
   const top = board.rows[0];
   assert.ok(top.rating > 1500);
   assert.equal(top.wins, 1);
@@ -408,7 +411,7 @@ test("exports: votes.jsonl, eval-trial/v1 and elo/v1 download with the right sha
   const deck = (await c.get(`${LENS}/export/elo.json`)).json;
   assert.equal(deck.schema, "supercortex.elo/v1");
   assert.equal(deck.votes.length, 1);
-  assert.equal(deck.items.length, 9);
+  assert.equal(deck.items.length, 10);
 });
 
 test("the app shell serves every client route; assets 404 cleanly; fonts are immutable", async () => {
