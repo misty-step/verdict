@@ -4,8 +4,8 @@ Verdict (Supreme Verdict) turns any list into a fast, quiet run of *this or that
 immutable vote log. It handles companies, names, aesthetic references, Design Arena proposals, headlines and more,
 judged under as many lenses as you like.
 
-v0.1 runs on **Cloudflare Workers + D1** at `https://verdict.mistystep.io/`, behind Cloudflare Access, and locally on
-Node with no Cloudflare account.
+v0.4 adds blind one-variable duels and paired science to the list workspace. It runs on **Cloudflare Workers + D1**
+with a public landing at `/` and an Access-protected workspace at `/app`. Both work on Node locally.
 
 ## Active Folio
 
@@ -26,7 +26,7 @@ node --test scripts/folio.test.mjs      # the compiler's own tests (Node >= 22, 
 
 ## Run it locally
 
-Node ≥ 22.13 (uses the built-in `node:sqlite`). No install is needed to run or unit-test the app.
+Node ≥ 22.13 supplies the local database through `node:sqlite`. Install the development dependencies to run the browser tests or Wrangler.
 
 ```sh
 npm run dev                             # node src/dev-server.mjs → http://127.0.0.1:8787, judge "local-judge"
@@ -37,7 +37,7 @@ The dev server runs the Worker's own request handler (`src/app.mjs`) on Node's H
 `node:sqlite` (`src/d1-sqlite.mjs`) and `migrations/*.sql` applied in order, exactly as `wrangler d1 migrations apply`
 does. The three seed lists arrive with migration `0002_seed.sql`; the companies' brand kits with `0003_company_brand_kits.sql`;
 previews captured after 0002 shipped with `0004_reference_previews.sql`; whole items added later (Superlogical) with
-their own upsert migration, `0007_add_superlogical.sql`.
+their own upsert migration, `0007_add_superlogical.sql`. Migration `0008_duels_and_science.sql` adds three demo duels and an append-only duel vote log.
 
 To run on the real Workers runtime (workerd + local D1) instead: `npm install`, `cp .dev.vars.example .dev.vars`,
 `npm run cf:migrate:local`, `npm run cf:dev`.
@@ -45,18 +45,18 @@ To run on the real Workers runtime (workerd + local D1) instead: `npm install`, 
 ## Test
 
 ```sh
-node scripts/folio.mjs check && node --test scripts/folio.test.mjs src/*.test.mjs   # or: npm test
+node scripts/folio.mjs check && npm test
 node scripts/seed.mjs check                                                          # seed SQL matches seed/lists.json
 npm install && DISPLAY=:0 node scripts/verify-browser.mjs                            # headed Chrome walkthrough
-DISPLAY=:0 node scripts/verify-brand-kits.mjs [--out dir]                            # brand-kit dossier proof, all 9 companies
+DISPLAY=:0 node scripts/verify-brand-kits.mjs [--out dir]                            # brand-kit dossier proof, all 10 companies
 DISPLAY=:0 node scripts/record-walkthrough.mjs [--out dir]                           # record a .webm + .mp4 walkthrough
 ```
 
 `src/brand-kit-gate.test.mjs` is the anti-bare-text gate (see *Visual proof* below). `src/*.test.mjs` also covers Elo
 determinism and the K schedule, undo-as-retraction replay, adaptive pairing rules and its
 50 ms budget, Markdown/JSON import, the three export formats, and every API route through the real handler, including
-the database triggers that keep the vote log append-only. When a `supercortex` checkout sits at
-`/home/user/supercortex-ref`, the tests also load exports with its real `tools/elo` and `tools/eval-pipe`.
+the database triggers that keep the vote logs append-only. Set `SUPERCORTEX_REF` to a full reference checkout for
+additional export compatibility checks. If `EVOKE_STAGE_DIR` is set, tests can also use its bundled Elo reference.
 
 `scripts/verify-browser.mjs` drives the system Chrome (via `playwright-core`) at 1440×900 and 390×844 in light and
 dark, plus reduced motion, against a fresh in-memory server. It judges left, right and tie, stages a note, undoes,
@@ -83,7 +83,7 @@ exports. **Lists & Import** switches list and lens, and imports pasted or upload
 
 ## API
 
-Every route except `/healthz` needs an identity (see *Deploy*). Writes must be same-origin JSON.
+The landing and demo routes listed under *Deploy* are public. Workspace APIs require an Access identity in production. Writes use same-origin JSON.
 
 | Route | What it does |
 | :--- | :--- |
@@ -100,6 +100,34 @@ Every route except `/healthz` needs an identity (see *Deploy*). Writes must be s
 | `GET /api/lists/:list/lenses/:lens/export/elo.json` | A `supercortex.elo/v1` deck (`tools/elo` `replay()` reproduces it) |
 | `POST /api/seed` | Re-runs the idempotent seed (`INSERT OR IGNORE`) |
 
+
+## Blind duels and science
+
+| Route | Request or result |
+| :--- | :--- |
+| `POST /api/duels` | `{title, lane, varied_factor, base_sha?, arm_a_manifest, arm_b_manifest}` |
+| `GET /api/duels` · `GET /api/duels/:id` | Blinded slots, the visible comparison, and the current judge's vote. Settled duels include full arm manifests. |
+| `POST /api/duels/:id/vote` | `{winner_slot: "A" | "B" | "tie", rationale?, judge_model?, judge_family?}` |
+| `POST /api/duels/:id/settle` | The creator sends `{}` to close an open duel with votes and reveal the arms. |
+| `GET /api/science` | Elo leaderboards per lane and varied factor, and paired comparisons per ordered control/treatment contrast. |
+| `GET /api/public/showcase` | Fixed demo duel and statistics from a seeded experiment. |
+
+Use `human` or `frontier_agent` for `lane`. Both manifests must provide `builder_family`, a `factors` object of
+named string values, and a plain-text `payload: {title, body}`. Optional `builder_model` and `builder_id` provide
+builder provenance. Factor keys must match and only the value of `varied_factor` may differ. The submitted first arm
+is the control. The API assigns visible slots at random. Judges never receive raw factor values while a duel is open.
+
+Each judge has one vote per duel. The Frontier lane requires the exact seat IDs `claude-fable-5-2` (`anthropic`),
+`gpt-6.2-astra` (`openai`) or `gemini-4-carbon-high` (`google`). Both builder families must differ from the judging
+seat's family. Local mode lets you preview those seat choices. Each receipt carries a SHA-256 digest binding the vote
+record to the authenticated judge identity.
+
+Science uses settled duels. Elo replays each vote in database append order at K=32, with match counts and rating
+standard errors. The paired test takes the majority preference as one outcome per duel. Ties and split judgments
+count in paired n and the win-rate denominator. The exact two-sided McNemar p-value uses the decisive paired outcomes.
+The badge switches from **Directional · n < 15** to **Powered** at 15 pairs. It reports the sample threshold and
+does not assert statistical significance.
+
 ## Deploy to `verdict.mistystep.io`
 
 Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep.io`.
@@ -108,17 +136,22 @@ Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep
 npm install
 npx wrangler login
 npx wrangler d1 create verdict           # paste the printed database_id into wrangler.toml
-npm run cf:migrate                       # applies every pending migrations/*.sql (0001_init.sql … 0007_add_superlogical.sql) to the remote D1
+npm run cf:migrate                       # applies every pending migrations/*.sql (0001_init.sql … 0008_duels_and_science.sql) to the remote D1
 npx wrangler deploy --var RELEASE:$(git rev-parse --short HEAD)
 curl -s https://verdict.mistystep.io/healthz
 ```
 
-**Put Cloudflare Access in front before you share the URL.** Create a self-hosted Access application for
-`verdict.mistystep.io` with an allow policy for the owner. `wrangler.toml` already disables the `workers.dev` and
-preview URLs, so the custom domain is the only way in, and production refuses API calls that carry no Access
-identity. To make the identity unforgeable, set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.toml` (the Access
-team domain and the application's AUD tag). Verdict then accepts only a valid signed `Cf-Access-Jwt-Assertion`. To
-keep `/healthz` reachable by monitors, add an Access *Bypass* policy for that path.
+Set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` from the Access application's settings. Protected requests require a valid
+signed `Cf-Access-Jwt-Assertion`. The workspace will return 401 if either setting is missing. For Frontier judging,
+set `FRONTIER_JUDGES` as a Worker secret containing a JSON object mapping authenticated email identities to exact
+model IDs. Each Frontier seat needs a dedicated Access identity.
+
+Configure the Cloudflare Access application to allow the workspace users, and bypass Access for the exact public paths
+`/`, `/healthz`, `/index.md`, `/llms.txt`, and `/api/public/showcase`, plus `/brand/*`, `/fonts/*`, and the
+public landing files `/landing.html`, `/landing.css`, `/landing.js`, `/landing-theme.js`,
+`/landing-components.css` and `/landing-components.js`. Keep `/app`, its subpaths, legacy workspace routes and
+all other `/api/*` paths protected. The Worker independently checks this boundary.
+
 
 ## Seed lists
 

@@ -4,7 +4,7 @@
 //   node src/dev-server.mjs [--port 8787] [--host 127.0.0.1] [--db .dev-data/verdict.sqlite | :memory:]
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle } from "./app.mjs";
 import { D1Database, applyMigrations } from "./d1-sqlite.mjs";
@@ -35,9 +35,8 @@ const TYPES = {
 export const assetsFromDir = (dir) => ({
   async fetch(input) {
     const url = new URL(typeof input === "string" ? input : input.url);
-    const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
-    const file = join(dir, rel);
-    if (!file.startsWith(dir)) return new Response("Not found", { status: 404 });
+    const file = resolve(dir, `.${decodeURIComponent(url.pathname)}`);
+    if (!file.startsWith(dir + sep)) return new Response("Not found", { status: 404 });
     let body;
     try {
       if (!statSync(file).isFile()) throw new Error("not a file");

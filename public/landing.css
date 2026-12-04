@@ -1,0 +1,102 @@
+@font-face { font-family: "Instrument Serif"; src: url("/fonts/instrument-serif-latin-400-normal.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-display: swap; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: clip; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: var(--type-body); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+::selection { color: var(--on-primary); background: var(--primary); }
+a { color: var(--primary); text-decoration-thickness: 1px; text-underline-offset: .2em; }
+.landing-skip { position: absolute; z-index: 1; background: var(--surface); padding: 12px; translate: 0 -120%; }
+.landing-skip:focus { translate: 0; }
+.landing-wrap { width: min(100% - 48px, 1240px); margin-inline: auto; }
+.landing-bar { border-bottom: 1px solid var(--border); }
+.landing-nav { display: flex; gap: var(--space-lg); align-items: center; min-height: 74px; }
+.landing-lockup {
+  display: inline-flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; font: var(--type-title);
+}
+.mark-dark, html[data-theme="dark"] .mark-light { display: none; }
+html[data-theme="dark"] .mark-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .mark-light { display: none; }
+  html:not([data-theme]) .mark-dark { display: block; }
+}
+.landing-links, .landing-footer nav { display: flex; align-items: center; gap: var(--space-lg); }
+.landing-links { margin-left: auto; }
+.landing-links a, .landing-footer a {
+  display: inline-flex; align-items: center; min-height: 44px; font: var(--type-label);
+  color: var(--muted); text-decoration: none;
+}
+.landing-links a:hover, .landing-footer a:hover { color: var(--primary); text-decoration: underline; }
+.landing-theme select {
+  min-height: 44px; max-width: 100%; padding: 0 8px; border: 1px solid var(--muted);
+  border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: var(--type-label);
+}
+.landing-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr); align-items: center;
+  gap: clamp(32px, 5vw, 80px); padding-block: clamp(48px, 5.2vw, 80px);
+}
+.landing-intro > .vx-kicker { color: var(--primary); }
+h1, h2 { font-family: var(--font-display); font-weight: 400; text-wrap: balance; }
+h1 {
+  margin: 14px 0 20px; font-size: clamp(3rem, 7.4vw, 104px); line-height: .94; letter-spacing: -.015em;
+  max-width: 10ch;
+}
+.landing-stop { color: var(--primary); }
+.landing-lede { color: var(--muted); margin: 0 0 var(--space-lg); max-width: 33ch; font-size: 19px; }
+.landing-lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 32px 0 0; }
+.landing-lanes > div { border-top: 1px solid var(--border); padding-top: 10px; }
+.landing-lanes dt { font-weight: 500; }
+.landing-lanes dd { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.landing-demo { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.landing-demo-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 14px 24px; border-bottom: 1px solid var(--border);
+}
+.landing-demo-head h2 { margin: 0; font: var(--type-title); }
+.landing-demo-body { min-height: 308px; padding: 24px; background: var(--canvas); }
+.landing-question { margin: 10px 0 16px; font: var(--type-title); }
+.landing-demo .vx-arm { min-height: 156px; padding: 16px; }
+.landing-demo .vx-arm h3 { font-size: 25px; }
+.landing-demo .vx-arm-body { font-size: 14px; }
+.landing-demo .vx-actions { margin-top: 16px; }
+.landing-feedback { margin: 10px 0 0; font: var(--type-label); color: var(--muted); }
+.landing-evidence { border-block: 1px solid var(--border); background: var(--surface); }
+.landing-science { padding-block: 40px 56px; }
+.landing-section-head { display: grid; grid-template-columns: 1.28fr 1fr; gap: 24px; align-items: end; margin-bottom: 24px; }
+.landing-section-head h2 { margin: 0; font-size: clamp(2.25rem, 4.6vw, 60px); line-height: 1; letter-spacing: -.01em; }
+.landing-section-head p { margin: 0; max-width: 43ch; color: var(--muted); }
+.landing-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 80px; font: var(--type-title); }
+.landing-footer > span { display: flex; align-items: baseline; gap: 8px; }
+@media (max-width: 959px) {
+  .landing-hero { grid-template-columns: minmax(0, 1fr); }
+  .landing-section-head { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 599px) {
+  .landing-wrap { width: calc(100% - 24px); }
+  .landing-nav { min-height: 60px; gap: 12px; justify-content: space-between; }
+  .landing-lockup { font-size: 24px; gap: 4px; }
+  .landing-lockup img { width: 26px; height: 26px; }
+  .landing-links { gap: 12px; }
+  .landing-links a { font-size: 13px; }
+  .landing-hero { padding-block: 24px; gap: 24px; }
+  h1 { max-width: none; margin-block: 10px 14px; }
+  .landing-lede { font-size: 16px; margin-bottom: 16px; }
+  .landing-lanes { margin-top: 16px; }
+  .landing-demo-head, .landing-demo-body { padding: 12px; }
+  .landing-question { margin-block: 8px 12px; }
+  .landing-demo .vx-arm { padding: 12px; min-height: 0; }
+  .landing-demo .vx-arm h3 { font-size: 21px; }
+  .landing-demo .vx-actions { margin-top: 12px; }
+  .landing-footer { flex-wrap: wrap; padding-block: 14px; }
+  .landing-footer nav { gap: 12px; }
+}
+@media (max-width: 359px) {
+  .landing-nav, .landing-links { gap: 7px; }
+  .landing-lockup { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

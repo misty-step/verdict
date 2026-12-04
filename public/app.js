@@ -1,3 +1,5 @@
+import { showDuels, showScience } from "./duels.js";
+
 // Verdict web app. Dependency-free ES module; every value it shows comes from the JSON API (src/app.mjs).
 // User data is only ever set as text (never innerHTML), and the page loads nothing but its own origin.
 
@@ -19,6 +21,24 @@ function h(tag, attrs = {}, ...children) {
   }
   for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
+}
+
+// Captured swatches, type and rating intervals use CSSOM rules under the strict style CSP.
+const presentationSheet = new CSSStyleSheet();
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, presentationSheet];
+const presentationRules = new Map();
+
+function presentation(properties) {
+  const key = JSON.stringify(properties);
+  if (!presentationRules.has(key)) {
+    const name = `presentation-${presentationRules.size}`;
+    const index = presentationSheet.insertRule(`.${name} {}`, presentationSheet.cssRules.length);
+    for (const [property, value] of Object.entries(properties)) {
+      presentationSheet.cssRules[index].style.setProperty(property, value);
+    }
+    presentationRules.set(key, name);
+  }
+  return presentationRules.get(key);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -121,7 +141,8 @@ function parseUrlParams(search, hash) {
 function parse(pathname, search = location.search, hash = location.hash) {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const extra = parseUrlParams(search, hash);
-  if (parts[0] === "lists") return { view: "lists" };
+  if (parts[0] === "app" && ["duels", "science"].includes(parts[1])) return { view: parts[1] };
+  if (parts[0] === "lists" || parts[1] === "lists") return { view: "lists" };
   if (parts[0] === "leaderboard") return { view: "leaderboard", list: parts[1] ?? extra.list, lens: parts[2] ?? extra.lens };
   if (parts[0] === "judge") return { view: "judge", list: parts[1] ?? extra.list, lens: parts[2] ?? extra.lens };
   return { view: "judge", list: extra.list, lens: extra.lens };
@@ -137,6 +158,9 @@ function navigate(path, { replace = false, motion = null } = {}) {
   route({ motion });
 }
 
+const duelSelection = { lane: "human", ids: {} };
+const experimentView = () => ["duels", "science"].includes(state.view);
+
 async function route({ motion = null } = {}) {
   closeMenu();
   state.navGen += 1;
@@ -150,17 +174,22 @@ async function route({ motion = null } = {}) {
   state.listId = list?.id ?? null;
   state.lensId = lens?.id ?? null;
   remember();
-  if (r.view !== "lists" && list && lens) {
+  if (!experimentView() && r.view !== "lists" && list && lens && (location.pathname !== "/app" || location.search || location.hash)) {
     const canonical = r.view === "leaderboard" ? boardPath(list.id, lens.id) : judgePath(list.id, lens.id);
     if (location.pathname !== canonical || location.search) {
       history.replaceState({}, "", canonical);
     }
   }
-  if (!list && r.view !== "lists") { history.replaceState({}, "", "/lists"); state.view = "lists"; }
+  if (!list && !experimentView() && r.view !== "lists") { history.replaceState({}, "", "/lists"); state.view = "lists"; }
   renderBar();
   if (state.view === "judge") await showJudge({ motion, fresh: previousView !== "judge" });
   else if (state.view === "leaderboard") await showLeaderboard();
-  else await showLists();
+  else if (experimentView()) {
+    const panel = h("div", { class: "vx-workspace" });
+    main.replaceChildren(panel);
+    if (state.view === "duels") await showDuels(panel, api, state.session, duelSelection);
+    else await showScience(panel, api);
+  } else await showLists();
 }
 
 // ---- Top bar & All-Lists Switcher ----
@@ -176,7 +205,7 @@ function renderListSwitcher() {
   const bar = $("#list-switcher-bar");
   const container = $("#list-switcher");
   if (!bar || !container) return;
-  if (!state.lists.length) {
+  if (!state.lists.length || experimentView()) {
     bar.hidden = true;
     container.replaceChildren();
     return;
@@ -208,11 +237,11 @@ function renderListSwitcher() {
 function renderBar() {
   const list = currentList();
   const lens = currentLens();
-  $("#crumb-list").textContent = list ? list.title : "";
-  document.title = list ? `${state.view === "leaderboard" ? "Leaderboard" : state.view === "lists" ? "Lists" : "Judging"} · ${list.title} · Verdict` : "Verdict";
+  $("#crumb-list").textContent = experimentView() ? (state.view === "duels" ? "Blind duels" : "Science") : list?.title ?? "";
+  document.title = experimentView() ? `${$("#crumb-list").textContent} · Verdict` : list ? `${state.view === "leaderboard" ? "Leaderboard" : state.view === "lists" ? "Lists" : "Judging"} · ${list.title} · Verdict` : "Verdict";
   const picker = $("#lens-picker");
   const select = $("#lens-select");
-  picker.hidden = !list || !list.lenses.length;
+  picker.hidden = experimentView() || !list || !list.lenses.length;
   if (list) {
     select.replaceChildren(...list.lenses.map((l) => h("option", { value: l.id, selected: l.id === lens?.id }, l.title)));
     select.value = lens?.id ?? "";
@@ -227,7 +256,6 @@ function renderBar() {
     if (v === state.view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  if (list && lens) $(".brand").setAttribute("href", judgePath(list.id, lens.id));
   renderListSwitcher();
 }
 
@@ -246,26 +274,6 @@ function switchLens(lensId) {
 function onLensChange(e) {
   switchLens(e.target.value);
 }
-
-// ---- Theme ----
-
-// The toggle always flips what you see. Landing back on the system's own theme drops the override, so Verdict
-// follows prefers-color-scheme again (DSN-5).
-const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
-const systemTheme = () => (systemDark.matches ? "dark" : "light");
-const effectiveTheme = () => document.documentElement.dataset.theme ?? systemTheme();
-
-function applyTheme(theme) {
-  if (theme === systemTheme()) theme = "system";
-  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
-  store.set("theme", theme === "system" ? null : theme);
-  const label = `Switch to ${effectiveTheme() === "dark" ? "light" : "dark"} theme`;
-  $("#theme-toggle").setAttribute("aria-label", label);
-  $("#theme-toggle").title = `${label}${theme === "system" ? " (now following the system)" : ""}`;
-  $("#menu-theme").textContent = label;
-}
-const cycleTheme = () => applyTheme(effectiveTheme() === "dark" ? "light" : "dark");
 
 // ---- Menu (phone) ----
 
@@ -437,7 +445,7 @@ function renderEmpty(message) {
   state.pair = null;
   els.stage.className = "stage";
   els.view.classList.remove("has-dossiers");
-  els.stage.replaceChildren(h("div", { class: "empty-state", style: "grid-column: 1 / -1" },
+  els.stage.replaceChildren(h("div", { class: "empty-state empty-stage" },
     h("p", {}, message),
     h("a", { class: "button primary", href: "/lists#import", "data-link": true }, "Import")));
 }
@@ -487,7 +495,7 @@ function swatchEl(color, title) {
   const hex = color.hex;
   const hexLabel = h("span", { class: "swatch-hex" }, hex);
   const btn = h("button", {
-    class: "swatch", type: "button", style: `--swatch: ${hex}`,
+    class: `swatch ${presentation({ "--swatch": hex })}`, type: "button",
     title: `${roleLabel(color.role)} ${hex}${color.usage ? ` · ${color.usage}` : ""} · click to copy`,
     "aria-label": `${title} ${roleLabel(color.role)} ${hex}. Copy hex.`,
   },
@@ -518,13 +526,15 @@ function specimenRow(label, face, cap) {
   const size = Math.round(face.size_px * 10) / 10;
   const lh = face.line_height_px ? `/${Math.round(face.line_height_px * 10) / 10}` : "";
   const shown = Math.min(face.size_px, cap);
-  const sample = h("span", { class: "spec-sample" }, (face.sample || "The quick brown fox jumps over the lazy dog").trim());
-  sample.style.fontFamily = face.stack || `"${face.family}"`;
-  sample.style.fontWeight = String(face.weight);
-  sample.style.fontSize = `${shown}px`;
+  const properties = {
+    "font-family": face.stack || `"${face.family}"`,
+    "font-weight": String(face.weight),
+    "font-size": `${shown}px`,
+  };
   const ls = /^(-?[\d.]+)px$/.exec(face.letter_spacing ?? "");
-  if (ls) sample.style.letterSpacing = `${(Number(ls[1]) * shown / face.size_px).toFixed(2)}px`;
-  if (face.text_transform && face.text_transform !== "none") sample.style.textTransform = face.text_transform;
+  if (ls) properties["letter-spacing"] = `${(Number(ls[1]) * shown / face.size_px).toFixed(2)}px`;
+  if (face.text_transform && face.text_transform !== "none") properties["text-transform"] = face.text_transform;
+  const sample = h("span", { class: `spec-sample ${presentation(properties)}` }, (face.sample || "The quick brown fox jumps over the lazy dog").trim());
   const stackLine = face.stack ? h("span", { class: "spec-stack", title: face.stack }, face.stack) : null;
   return h("div", { class: "spec-row" },
     h("dt", {},
@@ -1167,7 +1177,7 @@ async function showLeaderboard() {
   const hi = Math.max(...data.rows.map((r) => r.high));
   const span = Math.max(1, hi - lo);
   const pct = (x) => `${(((x - lo) / span) * 100).toFixed(2)}%`;
-  const rows = data.rows.map((r, i) => h("tr", { style: `animation-delay: ${Math.min(i, 12) * 12}ms` },
+  const rows = data.rows.map((r) => h("tr", {},
     h("td", { class: "col-rank" }, r.rank),
     h("td", { class: "col-item" },
       h("div", { class: "item-line" },
@@ -1183,8 +1193,8 @@ async function showLeaderboard() {
         h("span", { class: "num" }, r.rating.toFixed(1)),
         h("div", { class: "band", role: "img", "aria-label": `95% interval ${Math.round(r.low)} to ${Math.round(r.high)}, ${r.band}` },
           h("span", { class: "band-axis" }),
-          h("span", { class: "band-range", style: `left: ${pct(r.low)}; width: calc(${pct(r.high)} - ${pct(r.low)})` }),
-          h("span", { class: `band-dot ${r.band}`, style: `left: ${pct(r.rating)}` })),
+          h("span", { class: `band-range ${presentation({ left: pct(r.low), width: `calc(${pct(r.high)} - ${pct(r.low)})` })}` }),
+          h("span", { class: `band-dot ${r.band} ${presentation({ left: pct(r.rating) })}` })),
         h("span", { class: `band-label ${r.band}` }, r.band))),
     h("td", { class: "col-record" }, `${r.wins}–${r.losses}–${r.ties}`)));
   body.replaceChildren(h("table", { class: "board" },
@@ -1376,7 +1386,7 @@ function importForm() {
   form.addEventListener("submit", (e) => { e.preventDefault(); section = ""; runPreview(); });
   return h("section", { class: "import-section", id: "import", "aria-labelledby": "import-title" },
     h("h2", { class: "section-title", id: "import-title" }, "Import a list"),
-    h("p", { class: "page-sub", style: "margin-bottom: 24px" }, "You'll see every detected item, and can leave any out, before anything is added."),
+    h("p", { class: "page-sub import-intro" }, "You'll see every detected item, and can leave any out, before anything is added."),
     form);
 }
 
@@ -1404,12 +1414,8 @@ function wire() {
     if (location.hash && location.hash !== "#import") route();
   });
   $("#lens-select").addEventListener("change", onLensChange);
-  $("#theme-toggle").addEventListener("click", cycleTheme);
-  $("#menu-theme").addEventListener("click", cycleTheme);
   $("#menu-toggle").addEventListener("click", toggleMenu);
   phone.addEventListener("change", () => closeMenu());
-  applyTheme(document.documentElement.dataset.theme ?? "system");
-  systemDark.addEventListener("change", () => applyTheme(document.documentElement.dataset.theme ?? "system"));
   for (const k of document.querySelectorAll("#keys-sheet kbd")) if (["←", "→", "↓"].includes(k.textContent)) k.replaceWith(keyCap(k.textContent));
 }
 

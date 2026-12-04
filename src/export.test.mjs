@@ -3,11 +3,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 
-const EVAL_PIPE = "/home/user/supercortex-ref/tools/eval-pipe/src/schema.mjs";
-const ELO = "/home/user/supercortex-ref/tools/elo/lib.mjs";
+const reference = process.env.SUPERCORTEX_REF;
+const EVAL_PIPE = reference && resolve(reference, "tools/eval-pipe/src/schema.mjs");
+const ELO = reference ? resolve(reference, "tools/elo/lib.mjs")
+  : process.env.EVOKE_STAGE_DIR && resolve(process.env.EVOKE_STAGE_DIR, "legacy-ref/elo/lib.mjs");
 
 const at = (n) => `2026-12-03T10:00:${String(n).padStart(2, "0")}.000Z`;
 // Global seqs (as in D1) with gaps, because other lists share the table.
@@ -61,7 +63,7 @@ test("eval-trial/v1: two rows per live judgment, valid, with per-judge trial num
   assert.equal(new Set(identities).size, rows.length, "no duplicate trial identities");
   assert.equal(evalTrialRows(records, { list: "companies", lens: "craft", judge: "agent", commit: "x" }).length, 2);
 
-  if (!existsSync(EVAL_PIPE)) return t.skip("supercortex eval-pipe not present");
+  if (!EVAL_PIPE || !existsSync(EVAL_PIPE)) return t.diagnostic("External eval-pipe validation requires a full reference checkout");
   const { validateReport } = await import(EVAL_PIPE);
   const report = validateReport(jsonl(rows));
   assert.equal(report.ok, true, JSON.stringify(report.errors));
@@ -85,7 +87,7 @@ test("elo/v1 decks carry the live judgments in order with ratings a constant-K r
   const pooled = eloDeck(records, { list: "companies", lens: "craft", title: "t", k: 32, items: listItems, activeIds: new Set(), judge: null, now: at(9) });
   assert.ok(pooled.items.some((i) => i.id === "warp"), "a judged item outside the active set still appears");
 
-  if (!existsSync(ELO)) return t.skip("supercortex tools/elo not present");
+  if (!ELO || !existsSync(ELO)) return t.diagnostic("External Elo validation requires a reference checkout");
   const elo = await import(ELO);
   const path = join(mkdtempSync(join(tmpdir(), "verdict-deck-")), "deck.json");
   writeFileSync(path, JSON.stringify(pooled));

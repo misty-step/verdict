@@ -138,11 +138,11 @@ test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen
   assert.doesNotMatch(read("0002_seed.sql") + read("0003_company_brand_kits.sql"), /superlogical/i, "late items never leak into frozen migrations");
 });
 
-test("after migrations 0001..0007, the live database passes the gate too", async () => {
+test("after migrations 0001..0008, the live database passes the gate too", async () => {
   const c = client();
   assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql",
   ]);
   for (const list of (await c.get("/api/lists")).json.lists) {
     const detail = (await c.get(`/api/lists/${list.id}`)).json;

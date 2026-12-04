@@ -3,6 +3,9 @@
 //
 // env: DB (D1 binding), ASSETS (static assets fetcher), ENVIRONMENT, RELEASE, REQUIRE_ACCESS ("true" in production).
 import { verifyAccessJwt } from "./access.mjs";
+import {
+  createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, voteOnDuel,
+} from "./duels.mjs";
 import { leaderboard, liveVotes, progress, selectPair } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
@@ -12,7 +15,7 @@ import {
 
 export const CSP = [
   "default-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self'",
   "script-src 'self'",
   "img-src 'self' data:",
   "media-src 'self'",
@@ -58,18 +61,15 @@ const download = (body, filename, type) =>
     headers: { "Content-Type": `${type}; charset=utf-8`, "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "no-store" },
   });
 
-/**
- * The judge. With ACCESS_TEAM_DOMAIN + ACCESS_AUD configured, only a verified Access JWT counts. Otherwise the
- * Access email header is used when present, else `local-judge` (refused when REQUIRE_ACCESS is "true").
- */
+/** Production admits only a verified Access JWT. The email header is a local testing convenience. */
 export async function judgeFor(request, env) {
   if (env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD) {
     const email = await verifyAccessJwt(request.headers.get(ACCESS_JWT_HEADER), { team: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD, fetchImpl: env.ACCESS_FETCH ?? fetch });
     return email ? email.trim().toLowerCase().slice(0, 320) : null;
   }
+  if (String(env.REQUIRE_ACCESS ?? "false") === "true") return null;
   const email = request.headers.get(ACCESS_HEADER)?.trim().toLowerCase();
   if (email) return email.slice(0, 320);
-  if (String(env.REQUIRE_ACCESS ?? "false") === "true") return null;
   return LOCAL_JUDGE;
 }
 
@@ -167,7 +167,22 @@ async function api(request, env, url, judge) {
   if (method !== "GET" && method !== "HEAD") assertSameOrigin(request, url);
 
   if (path === "/api/session" && method === "GET") {
-    return json({ judge, environment: env.ENVIRONMENT ?? "local", release: env.RELEASE ?? "dev" });
+    return json({ judge, environment: env.ENVIRONMENT ?? "local", release: env.RELEASE ?? "dev",
+      frontier_seat: frontierSeat(env, judge), frontier_preview: frontierPreview(env) });
+  }
+  if (path === "/api/science" && method === "GET") return json(await science(db));
+  if (path === "/api/duels" && method === "GET") return json({ duels: await listDuels(db, judge, env) });
+  if (path === "/api/duels" && method === "POST") return json(await createDuel(db, await readJson(request), judge), 201);
+  if (parts[0] === "duels" && parts[1]) {
+    const [, id, action] = parts;
+    if (parts.length === 2 && method === "GET") return json(await getDuel(db, id, judge, env));
+    if (parts.length === 3 && method === "POST") {
+      if (action === "vote") return json(await voteOnDuel(db, id, await readJson(request), judge, env), 201);
+      if (action === "settle") {
+        await readJson(request);
+        return json(await settleDuel(db, id, judge, env));
+      }
+    }
   }
   if (path === "/api/seed" && method === "POST") {
     await readJson(request);
@@ -289,30 +304,37 @@ async function healthz(env) {
   return json(body, d1 === "ok" ? 200 : 503);
 }
 
-const ASSET = /\.[a-z0-9]{2,6}$/i;
+const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt))$/;
+const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists)?)?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
 
-async function asset(request, env, url) {
-  const isFile = ASSET.test(url.pathname);
-  const target = isFile ? request : new Request(new URL("/index.html", url), request);
+async function asset(request, env, url, isPublic, https) {
+  let path = url.pathname;
+  if (path === "/") path = "/landing.html";
+  else if (WORKSPACE.test(path)) path = "/index.html";
+  const target = path === url.pathname ? request : new Request(new URL(path, url), request);
   const res = await env.ASSETS.fetch(target);
-  if (res.status === 404) return json({ error: "Not found." }, 404);
-  const cache = url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/media/") ? "public, max-age=31536000, immutable"
-    : url.pathname.startsWith("/brand-kits/") ? "public, max-age=86400" : "no-cache";
-  return withHeaders(res, { "Cache-Control": cache });
+  if (res.status === 404) return withHeaders(json({ error: "Not found." }, 404), {}, { https });
+  const cache = !isPublic ? "private, no-store" : path.startsWith("/fonts/") ? "public, max-age=31536000, immutable" : "no-cache";
+  const extra = { "Cache-Control": cache };
+  if (path === "/index.md") extra["Content-Type"] = "text/markdown; charset=utf-8";
+  return withHeaders(res, extra, { https });
 }
 
 export async function handle(request, env) {
   const url = new URL(request.url);
   const https = url.protocol === "https:";
   try {
-    if (url.pathname === "/healthz") return withHeaders(await healthz(env), {}, { https });
+    const read = request.method === "GET" || request.method === "HEAD";
+    if (read && url.pathname === "/healthz") return withHeaders(await healthz(env), {}, { https });
+    if (read && url.pathname === "/api/public/showcase") return withHeaders(json(await showcase(env.DB)), {}, { https });
+    const isPublic = read && (url.pathname === "/" || PUBLIC_ASSET.test(url.pathname));
+    const judge = isPublic ? null : await judgeFor(request, env);
+    if (!isPublic && !judge) return withHeaders(json({ error: "Sign in through Cloudflare Access to use Verdict." }, 401), {}, { https });
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-      const judge = await judgeFor(request, env);
-      if (!judge) return withHeaders(json({ error: "Sign in through Cloudflare Access to use Verdict." }, 401), {}, { https });
       return withHeaders(await api(request, env, url, judge), {}, { https });
     }
-    if (request.method !== "GET" && request.method !== "HEAD") return withHeaders(json({ error: "Method not allowed." }, 405, { Allow: "GET, HEAD" }), {}, { https });
-    return withHeaders(await asset(request, env, url), {}, { https });
+    if (!read) return withHeaders(json({ error: "Method not allowed." }, 405, { Allow: "GET, HEAD" }), {}, { https });
+    return await asset(request, env, url, isPublic, https);
   } catch (err) {
     const status = err instanceof HttpError || err instanceof StoreError ? err.status : err instanceof ImportError ? 400 : 500;
     if (status === 500) console.error("verdict: unhandled error", err);
