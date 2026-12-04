@@ -122,12 +122,13 @@ export async function showDuels(panel, api, session, selection) {
     }
 
     feedback.tabIndex = -1;
-    comparison.replaceChildren(
+    comparison.replaceChildren(...[
       node("div", { class: "vx-duel-meta" },
         node("p", { class: "vx-kicker" }, `Varying ${duel.varied_factor}`),
         node("span", { class: "vx-badge" }, duel.status === "open" ? "Open · blind" : duel.status === "settled" ? "Settled · revealed" : "Cancelled")),
       node("h2", { id: "duel-question", tabindex: "-1" }, duel.title),
       cards, controls, feedback,
-      duel.base_sha ? node("p", { class: "vx-kicker" }, `Base ${duel.base_sha}`) : null);
+      duel.base_sha ? node("p", { class: "vx-kicker" }, `Base ${duel.base_sha}`) : null,
+    ].filter(Boolean));
   }
 }

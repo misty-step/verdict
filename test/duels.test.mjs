@@ -238,6 +238,10 @@ test("the public preview leaves votes untouched and the workspace opens a blind 
   assert.equal(server.env.DB.sqlite.prepare("SELECT count(*) AS n FROM duel_votes WHERE duel_id = ?").get(demos.human).n, 0);
 
   await page.goto(server.url + "/app/duels");
+  const settledDuel = await page.request.get(server.url + "/api/duels/demo-release-note");
+  assert.equal((await settledDuel.json()).base_sha, null);
+  await page.getByLabel("Duel", { exact: true }).selectOption("demo-release-note");
+  assert.doesNotMatch(await page.locator(".vx-comparison").innerHTML(), /\bnull\b/);
   await page.getByLabel("Duel", { exact: true }).selectOption(demos.human);
   await page.getByRole("button", { name: "Vote A" }).click();
   await page.getByText("Your vote is recorded · Arm A").waitFor();
