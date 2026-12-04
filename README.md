@@ -36,7 +36,8 @@ node src/dev-server.mjs --db :memory:   # throwaway database
 The dev server runs the Worker's own request handler (`src/app.mjs`) on Node's HTTP server, with D1 emulated on
 `node:sqlite` (`src/d1-sqlite.mjs`) and `migrations/*.sql` applied in order, exactly as `wrangler d1 migrations apply`
 does. The three seed lists arrive with migration `0002_seed.sql`; the companies' brand kits with `0003_company_brand_kits.sql`;
-previews captured after 0002 shipped with `0004_reference_previews.sql`.
+previews captured after 0002 shipped with `0004_reference_previews.sql`; whole items added later (Superlogical) with
+their own upsert migration, `0007_add_superlogical.sql`.
 
 To run on the real Workers runtime (workerd + local D1) instead: `npm install`, `cp .dev.vars.example .dev.vars`,
 `npm run cf:migrate:local`, `npm run cf:dev`.
@@ -107,7 +108,7 @@ Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep
 npm install
 npx wrangler login
 npx wrangler d1 create verdict           # paste the printed database_id into wrangler.toml
-npm run cf:migrate                       # applies 0001_init.sql, 0002_seed.sql and 0003_company_brand_kits.sql to the remote D1
+npm run cf:migrate                       # applies every pending migrations/*.sql (0001_init.sql … 0007_add_superlogical.sql) to the remote D1
 npx wrangler deploy --var RELEASE:$(git rev-parse --short HEAD)
 curl -s https://verdict.mistystep.io/healthz
 ```
@@ -124,12 +125,13 @@ keep `/healthz` reachable by monitors, add an Access *Bypass* policy for that pa
 `seed/lists.json` is curated from supercortex `taste/` only: **Admired companies** (9, from `companies.md`, with Frontier
 Labs split into Anthropic, OpenAI and Google DeepMind), **Misty Step naming atlas** (32 unclaimed standouts from
 `names.md`, each with its origin vein) and **Aesthetic references** (all 18 from `references/index.json`, with their
-captured previews in `public/media/references/`). Each list has three lenses.
+captured previews in `public/media/references/`). Each list has three lenses. Superlogical was added by hand to both
+Admired companies (10th) and Aesthetic references (19th) on 2026-12-04; see `LATE_ITEMS` below.
 
 ```sh
 node scripts/seed.mjs extract [path/to/supercortex/taste]   # regenerate seed/lists.json and the previews
 node scripts/seed.mjs kits                                  # public/brand-kits/*/kit.json → meta.brand_kit (rerun after extract)
-node scripts/seed.mjs build                                 # → seed/seed.sql, migrations/0002_seed.sql and 0003_company_brand_kits.sql
+node scripts/seed.mjs build                                 # → seed/seed.sql and migrations/0002…0007 (generated; never edit by hand)
 ```
 
 ### Company brand kits
@@ -138,7 +140,7 @@ Each company carries `meta.brand_kit`, captured from its real public site into `
 `hero-desktop.webp` and `mid-desktop.webp` (1440×900), `hero-mobile.webp` (390×844), `motion.mp4` (6 s scroll and
 hover clip, H.264 yuv420p +faststart, 960 px wide, ≤ 1 MB) and `kit.json` (computed colour swatches with usage roles,
 and an h1/h2/body/code typography specimen). `0002_seed.sql` never changes after deploy; the kits land through
-`0003_company_brand_kits.sql`, which `json_set`s only `meta.brand_kit` on the nine company items and never touches votes.
+`0003_company_brand_kits.sql`, which `json_set`s only `meta.brand_kit` on the nine original company items and never touches votes.
 
 ```sh
 DISPLAY=:0 node scripts/capture-brand-kits.mjs              # capture companies without a complete kit (resumable)
@@ -152,7 +154,7 @@ files are replaced only after its new capture fully succeeds, so a failed run ne
 
 ### Brand-kit dossiers
 
-An item with a complete `meta.brand_kit` (all nine companies today, and any imported item that carries one) is judged
+An item with a complete `meta.brand_kit` (all ten companies today, and any imported item that carries one) is judged
 on a side-by-side visual dossier instead of a text card:
 
 - **Media switcher:** `Hero` (desktop screenshot), `Motion` (the clip: `<video muted loop playsinline controls
@@ -188,6 +190,14 @@ mobile screenshots, a motion clip, at least two `#rrggbb` swatches with roles, d
 *xAI Grok* in *Aesthetic references* had no preview upstream. It was captured from `https://x.ai/` on 2026-12-03,
 which now redirects to `spacexsi.com` (one visit, no challenge). It is attached by `0004_reference_previews.sql`, so
 the shipped `0002_seed.sql` never changes (`LATE_PREVIEWS` in `src/seed.mjs`).
+
+*Superlogical* (`https://www.superlogical.com/`) joined both Admired companies and Aesthetic references after 0002 and
+0003 shipped. Its kit was captured live on 2026-12-04 (`node scripts/capture-brand-kits.mjs --only superlogical`, headed
+Chrome, HTTP 200, no fallback); the page fits one desktop viewport, so the motion clip records its rotating headline
+rather than a scroll. `LATE_ITEMS` in `src/seed.mjs` keeps such items out of the frozen 0002/0003 renderings and
+generates `0007_add_superlogical.sql`: one `INSERT … ON CONFLICT (list_id, id) DO UPDATE` per list carrying the full
+meta (brand kit, plus a 960×600 preview derived from the hero for the references list). Re-applying it converges on one
+row per list and keeps an existing row's position, `retired` flag and votes.
 
 ## v0.1 and the Folio
 

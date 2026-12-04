@@ -2,12 +2,17 @@
 // Seed lists for Verdict.
 //   node scripts/seed.mjs extract [taste-dir]   read supercortex taste/ → seed/lists.json + reference previews
 //   node scripts/seed.mjs kits                  public/brand-kits/<slug>/kit.json → meta.brand_kit in seed/lists.json
+//                                               (companies, plus LATE_ITEMS in other lists, which also get a preview)
 //   node scripts/seed.mjs build                 seed/lists.json → seed/seed.sql + migrations/0002_seed.sql
 //                                               + migrations/0003_company_brand_kits.sql
 //                                               + migrations/0004_reference_previews.sql
+//                                               + migrations/0005_lens_questions.sql
+//                                               + migrations/0006_anthropic_hero_capture.sql
+//                                               + one migration per LATE_ITEMS group (0007_add_superlogical.sql)
 //                                               (refuses when an aesthetic list holds a bare-text item)
 //   node scripts/seed.mjs check                 exit 1 if the SQL files drift from seed/lists.json
 // Only taste/companies.md, taste/names.md and taste/references/ are read. Nothing else from supercortex is seeded.
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -177,7 +182,17 @@ function brandKit(slug) {
   };
 }
 
-function kits() {
+/** A 960×600 WebP list preview (the size every reference preview uses), derived from a captured kit's desktop hero. */
+function previewFromKit(slug, id) {
+  const name = `${id}.webp`;
+  const out = join(root, "public", "media", "references", name);
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", join(KITS, slug, KIT_MEDIA.hero_desktop),
+    "-vf", "scale=960:600:flags=lanczos", "-c:v", "libwebp", "-quality", "82", "-compression_level", "6", out]);
+  return `/media/references/${name}`;
+}
+
+async function kits() {
+  const { LATE_ITEMS } = await import("../src/seed.mjs");
   const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
   const companies = seed.lists.find((l) => l.id === "companies");
   for (const item of companies.items) {
@@ -185,12 +200,20 @@ function kits() {
     if (kit) item.meta = { ...item.meta, brand_kit: kit };
     console.log(`${item.id}: ${kit ? `brand kit (${kit.colors.length} colours)` : "no complete brand kit; unchanged"}`);
   }
+  // Late items in other lists that share a company's capture (e.g. references/superlogical): kit plus list preview.
+  for (const late of LATE_ITEMS.filter((l) => l.list !== "companies" && l.kit)) {
+    const item = seed.lists.find((l) => l.id === late.list)?.items.find((it) => it.id === late.item);
+    const kit = item && brandKit(late.kit);
+    if (kit) item.meta = { ...item.meta, preview: previewFromKit(late.kit, item.id), brand_kit: kit };
+    console.log(`${late.list}/${late.item}: ${kit ? `brand kit (${kit.colors.length} colours) + preview` : "no complete brand kit; unchanged"}`);
+  }
   writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");
 }
 
 async function build() {
   const {
-    renderSeedSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderAnthropicHeroCaptureSql, seedVisualProofProblems,
+    renderSeedSql, renderBrandKitSql, renderLatePreviewSql, renderLensQuestionsSql, renderAnthropicHeroCaptureSql, renderLateItemsSql,
+    seedVisualProofProblems, LATE_ITEMS,
   } = await import("../src/seed.mjs");
   const seed = JSON.parse(readFileSync(SEED_JSON, "utf8"));
   const bare = seedVisualProofProblems(seed);
@@ -204,6 +227,7 @@ async function build() {
     [PREVIEW_SQL, renderLatePreviewSql(seed)],
     [LENS_SQL, renderLensQuestionsSql(seed)],
     [ANTHROPIC_KIT_SQL, renderAnthropicHeroCaptureSql(seed)],
+    ...[...new Set(LATE_ITEMS.map((l) => l.migration))].map((m) => [join(root, "migrations", m), renderLateItemsSql(m, seed)]),
   ];
 }
 
@@ -215,7 +239,7 @@ if (cmd === "extract") {
   writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");
   for (const l of seed.lists) console.log(`${l.id}: ${l.items.length} items, ${l.lenses.length} lenses`);
 } else if (cmd === "kits") {
-  kits();
+  await kits();
 } else if (cmd === "build") {
   const out = await build();
   for (const [f, sql] of out) writeFileSync(f, sql);
