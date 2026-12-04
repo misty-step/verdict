@@ -1,15 +1,15 @@
 {
   "name": "verdict",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "Verdict turns any list into a fast, quiet run of this-or-that choices and ranks it from an immutable vote log.",
+  "description": "Verdict ranks lists and measures blind one-variable duels from immutable vote logs.",
   "type": "module",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
     "dev": "node src/dev-server.mjs",
-    "test": "node --test scripts/folio.test.mjs src/*.test.mjs",
+    "test": "node --test scripts/folio.test.mjs src/*.test.mjs test/*.test.mjs",
     "check": "node scripts/folio.mjs check",
     "seed:build": "node scripts/seed.mjs build",
     "verify:browser": "node scripts/verify-browser.mjs",

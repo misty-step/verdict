@@ -7,27 +7,23 @@
 @font-face { font-family: "IBM Plex Mono"; src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
 
 :root {
-  --canvas: #F6F5F2;
-  --surface: #FFFFFF;
-  --ink: #171717;
-  --muted: #62605A;
-  --hairline: #E2DFD8;
-  --accent: #1E3A8A;
-  --on-accent: #FFFFFF;
-  --accent-wash: #E9EDF7;
-  --focus: #1E3A8A;
-  --note: #8A5210;
-  --danger: #A3261B;
-  --scrim: rgba(23, 23, 23, 0.32);
-  --hover-edge: #C9C5BC;
+  --hairline: var(--border);
+  --accent: var(--primary);
+  --on-accent: var(--on-primary);
+  --accent-wash: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  --focus: var(--primary);
+  --note: var(--muted);
+  --danger: var(--ink);
+  --scrim: rgb(0 0 0 / 45%);
+  --hover-edge: var(--muted);
 
-  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-  --sans: "IBM Plex Sans", system-ui, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --serif: var(--font-display);
+  --sans: var(--font-body);
+  --mono: var(--font-mono);
 
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px; --s9: 96px;
-  --r-control: 6px;
-  --r-card: 8px;
+  --r-control: var(--radius-control);
+  --r-card: var(--radius-card);
   --fast: 120ms;
   --base: 200ms;
   --slow: 280ms;
@@ -42,25 +38,10 @@
   --switcher-h: 44px;
   --chrome-h: calc(var(--bar-h) + var(--switcher-h));
 
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --canvas: #101114; --surface: #18191D; --ink: #ECEAE4; --muted: #A09D95; --hairline: #2B2C31;
-    --accent: #9DB1EE; --on-accent: #101114; --accent-wash: #1C2335; --focus: #9DB1EE;
-    --note: #D8A25A; --danger: #F08A7E; --scrim: rgba(0, 0, 0, 0.56); --hover-edge: #44464D;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --canvas: #101114; --surface: #18191D; --ink: #ECEAE4; --muted: #A09D95; --hairline: #2B2C31;
-  --accent: #9DB1EE; --on-accent: #101114; --accent-wash: #1C2335; --focus: #9DB1EE;
-  --note: #D8A25A; --danger: #F08A7E; --scrim: rgba(0, 0, 0, 0.56); --hover-edge: #44464D;
-  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: clip; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -72,7 +53,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  overflow-x: hidden;
   transition: background-color var(--base) var(--ease-out), color var(--base) var(--ease-out);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -864,4 +844,44 @@ video.lightbox-node { width: 100%; }
 @media (max-width: 359.98px) {
   .lens-picker select { max-width: 42vw; }
   .thumb-bar button { font-size: 14px; }
+}
+
+.empty-stage { grid-column: 1 / -1; }
+.import-intro { margin-bottom: 24px; }
+.theme-toggle select, .workspace-theme-menu select, .vx-picker select {
+  min-height: 44px; max-width: 100%; padding: 0 8px;
+  border: 1px solid var(--muted); border-radius: var(--radius-control);
+  background: var(--surface); color: var(--ink); font: var(--type-label);
+}
+.workspace-theme-menu { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; }
+.vx-workspace { width: min(100% - var(--margin) * 2, 1120px); margin-inline: auto; padding-block: 48px; }
+.vx-workspace-head { margin: 0 0 24px; }
+.vx-workspace-head h1 {
+  margin: 0 0 8px; font: 400 clamp(2.75rem, 5vw, 72px)/1 var(--font-display); letter-spacing: -.01em;
+}
+.vx-workspace-head p, .vx-workspace-note { margin: 0; color: var(--muted); }
+.vx-workspace-note { margin-block: 14px; }
+.vx-workspace-note:empty { display: none; }
+.vx-lanes { margin-bottom: 24px; }
+.vx-duel-detail { min-width: 0; }
+.vx-picker {
+  display: grid; grid-template-columns: minmax(0, 1fr); width: fit-content; max-width: 100%; gap: 4px;
+  font: var(--type-label); color: var(--muted);
+}
+.vx-picker select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.vx-comparison { padding-top: 24px; }
+.vx-duel-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.vx-comparison h2 { margin: 8px 0 16px; font: 400 clamp(1.75rem, 4vw, 42px)/1.1 var(--font-title); }
+.vx-comparison .vx-actions { margin-top: 16px; }
+.vx-seat { flex-basis: 100%; }
+.vx-settle { margin-inline-start: auto; }
+@media (min-width: 760px) and (max-width: 1020px) {
+  .bar, .bar-tools, .primary-nav { gap: 12px; }
+  .bar { padding-inline: 16px; }
+  .lens-picker select { max-width: 180px; }
+}
+@media (max-width: 599px) {
+  .vx-workspace { padding-block: 28px; }
+  .vx-workspace .vx-arm { padding: 12px; }
+  .vx-workspace .vx-arm-body { font-size: 15px; }
 }

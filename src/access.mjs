@@ -1,7 +1,7 @@
 // Cloudflare Access identity. With ACCESS_TEAM_DOMAIN and ACCESS_AUD set, the judge comes only from a verified
 // Cf-Access-Jwt-Assertion (RS256, checked against the team's published certs, audience, issuer and expiry), so a
 // forged Cf-Access-Authenticated-User-Email header is worthless even if a request somehow skips Access.
-// Without them, the Access email header is trusted as-is (Access must then front every route; see README).
+// Production requires both settings. The unsigned test identity is handled separately by the local app.
 
 const CERT_TTL_MS = 60 * 60 * 1000;
 const certCache = new Map();
@@ -37,7 +37,7 @@ export async function verifyAccessJwt(token, { team, aud, now = Date.now(), fetc
     if (!audiences.includes(aud)) return null;
     if (payload.iss !== `https://${team}`) return null;
     const t = Math.floor(now / 1000);
-    if (typeof payload.exp !== "number" || payload.exp < t) return null;
+    if (typeof payload.exp !== "number" || payload.exp <= t) return null;
     if (typeof payload.nbf === "number" && payload.nbf > t + 60) return null;
     return typeof payload.email === "string" && payload.email ? payload.email : null;
   } catch {

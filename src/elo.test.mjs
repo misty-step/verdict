@@ -2,12 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   BASE_RATING, K_INITIAL, K_SETTLED, confidenceBand, expectedScore, kFor, latestLiveVote, leaderboard, liveVotes, makeRng,
   pairKey, progress, replayElo, selectPair, standardErrors,
 } from "./elo.mjs";
 
-const SUPERCORTEX_ELO = "/home/user/supercortex-ref/tools/elo/lib.mjs";
+const SUPERCORTEX_ELO = process.env.SUPERCORTEX_REF
+  ? resolve(process.env.SUPERCORTEX_REF, "tools/elo/lib.mjs")
+  : process.env.EVOKE_STAGE_DIR && resolve(process.env.EVOKE_STAGE_DIR, "legacy-ref/elo/lib.mjs");
 
 let seq = 0;
 const vote = (left, right, outcome, extra = {}) => ({ seq: ++seq, kind: "vote", lens: "craft", judge: "owner", left, right, outcome, at: `2026-12-03T00:00:${String(seq % 60).padStart(2, "0")}.000Z`, ...extra });
@@ -273,7 +276,7 @@ test("constant-K replay matches supercortex.elo/v1 replay() to within 1e-9 ([RAN
   const ours = replayElo(log, { k: 32 }).ratings;
   for (const [id, rating] of reference(log, 32)) assert.ok(Math.abs(ours.get(id).rating - rating) < 1e-9, id);
 
-  if (!existsSync(SUPERCORTEX_ELO)) return t.skip("supercortex tools/elo not present");
+  if (!SUPERCORTEX_ELO || !existsSync(SUPERCORTEX_ELO)) return t.diagnostic("External Elo parity requires a reference checkout");
   const elo = await import(SUPERCORTEX_ELO);
   const ids = [...new Set(log.flatMap((v) => [v.left, v.right]))];
   const deck = { schema: "supercortex.elo/v1", deck: "parity", title: "parity", k: 32, createdAt: "", updatedAt: "", items: ids.map((id) => ({ id, title: id, meta: {}, rating: 1500, wins: 0, losses: 0, ties: 0, matches: 0, addedAt: "2026-12-03T00:00:00.000Z" })), votes: [] };

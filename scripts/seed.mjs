@@ -233,7 +233,9 @@ async function build() {
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === "extract") {
-  const taste = resolve(arg ?? "/home/user/supercortex-ref/taste");
+  const source = arg ?? (process.env.SUPERCORTEX_REF && join(process.env.SUPERCORTEX_REF, "taste"));
+  if (!source) throw new Error("Supply a taste directory or set SUPERCORTEX_REF.");
+  const taste = resolve(source);
   const seed = { version: 1, createdAt: CREATED_AT, lists: [companies(taste), names(taste), references(taste)] };
   mkdirSync(join(root, "seed"), { recursive: true });
   writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");

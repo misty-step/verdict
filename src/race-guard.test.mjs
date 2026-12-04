@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { startServer } from "./dev-server.mjs";
 
-const COMPANY_IDS = new Set(["flexport", "peregrine", "palantir", "anthropic", "openai", "google-deepmind", "warp", "factory", "chai-discovery"]);
+const COMPANY_IDS = new Set(["flexport", "peregrine", "palantir", "anthropic", "openai", "google-deepmind", "warp", "factory", "chai-discovery", "superlogical"]);
 
 function deferred() {
   let resolve;
@@ -42,7 +42,7 @@ test("stale in-flight vote response from List A never clobbers List B after swit
     await route.fulfill({ response });
   });
 
-  await page.goto(srv.url, { waitUntil: "networkidle" });
+  await page.goto(`${srv.url}/app`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
   await page.waitForTimeout(180); // let halfVisible lock open
 
@@ -120,7 +120,7 @@ test("stale in-flight pair and leaderboard fetches never clobber a newly selecte
     await route.fulfill({ response });
   });
 
-  await page.goto(srv.url, { waitUntil: "networkidle" });
+  await page.goto(`${srv.url}/app`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
 
   await page.click('[data-lens-tab="work"]');

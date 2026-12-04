@@ -1,0 +1,7 @@
+# Verdict
+
+> Blind one-variable A/B comparisons with human and Frontier agent judges, Elo replay and exact paired statistics.
+
+- [Overview](/index.md)
+- [Read-only showcase](/api/public/showcase)
+- [Workspace](/app)

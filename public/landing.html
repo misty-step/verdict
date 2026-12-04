@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-brand="misty-step">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F4F5F6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10141C" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Verdict is a workspace for blind human and Frontier agent A/B comparisons, with live Elo and exact paired statistics.">
+  <title>Verdict · Blind comparisons</title>
+  <link rel="icon" href="/brand/logo-mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/brand/tokens.css">
+  <link rel="stylesheet" href="/landing-components.css">
+  <link rel="stylesheet" href="/landing.css">
+  <script src="/landing-theme.js"></script>
+  <script type="module" src="/landing.js"></script>
+</head>
+<body>
+  <a class="landing-skip" href="#main">Skip to content</a>
+  <header class="landing-bar">
+    <div class="landing-wrap landing-nav">
+      <a class="landing-lockup" href="/" aria-label="Verdict home">
+        <img src="/brand/logo-mark-light.svg" alt="" width="32" height="32" class="mark-light">
+        <img src="/brand/logo-mark-dark.svg" alt="" width="32" height="32" class="mark-dark">
+        Verdict
+      </a>
+      <nav class="landing-links" aria-label="On this page">
+        <a href="#demo">Blind demo</a>
+        <a href="#science">Science</a>
+      </nav>
+      <label class="landing-theme">
+        <span class="vx-sr-only">Theme</span>
+        <select data-theme-select aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main id="main">
+    <div class="landing-wrap landing-hero">
+      <div class="landing-intro">
+        <p class="vx-kicker">Blind A/B comparisons</p>
+        <h1>Judge the work<span class="landing-stop">.</span></h1>
+        <p class="landing-lede">Change one variable. Compare the results blind. See how each choice holds up across duels.</p>
+        <a class="vx-button vx-primary" href="/app">Open workspace <span aria-hidden="true">→</span></a>
+        <dl class="landing-lanes">
+          <div><dt>Human</dt><dd>People judge anonymous work against a shared question.</dd></div>
+          <div><dt>Frontier agent</dt><dd>A Frontier model judges work from two arms outside its family.</dd></div>
+        </dl>
+      </div>
+      <section id="demo" class="landing-demo" aria-labelledby="demo-heading">
+        <header class="landing-demo-head">
+          <h2 id="demo-heading">Try a blind duel</h2>
+          <span class="vx-badge">Read-only demo</span>
+        </header>
+        <div id="showcase-duel" class="landing-demo-body" aria-busy="true">
+          <p role="status">Loading the demo duel…</p>
+        </div>
+      </section>
+    </div>
+    <div class="landing-evidence">
+      <section id="science" class="landing-wrap landing-science" aria-labelledby="science-heading">
+        <div class="landing-section-head">
+          <h2 id="science-heading">The science behind the vote<span class="landing-stop">.</span></h2>
+          <p>Elo replays the vote log. Exact McNemar tests each change using one paired outcome per settled duel.</p>
+        </div>
+        <div id="showcase-science" aria-busy="true"><p role="status">Loading the example results…</p></div>
+      </section>
+    </div>
+  </main>
+  <footer class="landing-wrap landing-footer">
+    <span>Verdict <span class="vx-kicker">v0.4</span></span>
+    <nav aria-label="Project resources">
+      <a href="/index.md">Markdown</a>
+      <a href="/llms.txt">LLMs</a>
+      <a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">Source ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

@@ -48,7 +48,7 @@ test("every response carries the strict CSP and security headers", async () => {
   for (const path of ["/healthz", "/api/lists", "/", "/judge/companies/aesthetic", "/app.css", "/fonts/ibm-plex-sans-latin-400-normal.woff2", "/nope.png"]) {
     const res = await c.get(path);
     assert.equal(res.headers.get("Content-Security-Policy"), CSP, path);
-    assert.match(CSP, /^default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; frame-ancestors 'none'/);
+    assert.match(CSP, /^default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; frame-ancestors 'none'/);
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff", path);
     assert.equal(res.headers.get("Referrer-Policy"), "no-referrer", path);
   }
@@ -62,7 +62,7 @@ test("the judge is the Cloudflare Access identity, else local-judge; production 
   const denied = await prod.get("/api/lists");
   assert.equal(denied.status, 401);
   assert.match(denied.json.error, /Cloudflare Access/);
-  assert.equal((await prod.get("/api/lists", { judge: "owner@example.com" })).status, 200);
+  assert.equal((await prod.get("/api/lists", { judge: "owner@example.com" })).status, 401);
   assert.equal((await prod.get("/healthz")).status, 200);
 });
 
@@ -124,7 +124,7 @@ test("v0.3: all lists expose sharpened distinct ranking questions, fallback work
 
 test("v0.3: app shell and client expose all-lists switcher, progressive disclosure drawer, and carousel controls", async () => {
   const c = client();
-  const html = (await c.get("/")).text;
+  const html = (await c.get("/app")).text;
   assert.match(html, /id="list-switcher-bar"/);
   assert.match(html, /id="list-switcher"/);
   const js = (await c.get("/app.js")).text;
@@ -177,7 +177,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0007 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0007 databases", async () => {
+test("migrations 0005..0008 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0008 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -193,17 +193,17 @@ test("migrations 0005..0007 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql"]);
 
-  // (b) Fresh D1 applying 0001..0007 from scratch.
+  // (b) Fresh D1 applying 0001..0008 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0007", upgraded], ["fresh 0001..0007", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0008", upgraded], ["fresh 0001..0008", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
@@ -416,7 +416,7 @@ test("exports: votes.jsonl, eval-trial/v1 and elo/v1 download with the right sha
 
 test("the app shell serves every client route; assets 404 cleanly; fonts are immutable", async () => {
   const c = client();
-  for (const path of ["/", "/judge/names/memorable", "/leaderboard/references/warmth", "/lists"]) {
+  for (const path of ["/app", "/judge/names/memorable", "/leaderboard/references/warmth", "/lists"]) {
     const res = await c.get(path);
     assert.equal(res.status, 200, path);
     assert.match(res.text, /<title>Verdict<\/title>/);
@@ -436,7 +436,7 @@ test("the app shell serves every client route; assets 404 cleanly; fonts are imm
 test("with Access JWT verification configured, only a valid signed token names the judge", async () => {
   const { clearAccessCache } = await import("./access.mjs");
   clearAccessCache();
-  const team = "mistystep.cloudflareaccess.com";
+  const team = "verdict-test.cloudflareaccess.com";
   const aud = "verdict-aud-tag";
   const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const jwk = { ...(await crypto.subtle.exportKey("jwk", publicKey)), kid: "k1" };
@@ -449,13 +449,13 @@ test("with Access JWT verification configured, only a valid signed token names t
     return `${body}.${Buffer.from(sig).toString("base64url")}`;
   };
   const now = Math.floor(Date.now() / 1000);
-  const good = { aud: [aud], iss: `https://${team}`, email: "Owner@MistyStep.io", exp: now + 600, iat: now };
+  const good = { aud: [aud], iss: `https://${team}`, email: "Owner@Example.test", exp: now + 600, iat: now };
   const c = client({ REQUIRE_ACCESS: "true", ACCESS_TEAM_DOMAIN: team, ACCESS_AUD: aud, ACCESS_FETCH: fetchImpl });
   const as = async (token, extra = {}) => c.get("/api/session", { headers: { ...(token ? { "Cf-Access-Jwt-Assertion": token } : {}), ...extra } });
 
   const ok = await as(await sign(good));
   assert.equal(ok.status, 200);
-  assert.equal(ok.json.judge, "owner@mistystep.io");
+  assert.equal(ok.json.judge, "owner@example.test");
   assert.equal((await as(null, { [ACCESS_HEADER]: "forged@evil.example" })).status, 401, "the bare email header is not enough");
   assert.equal((await as(await sign({ ...good, aud: ["someone-else"] }))).status, 401, "wrong audience");
   assert.equal((await as(await sign({ ...good, iss: "https://evil.cloudflareaccess.com" }))).status, 401, "wrong issuer");

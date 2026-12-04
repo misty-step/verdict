@@ -132,9 +132,9 @@ async function run(browser, combo) {
 
   try {
     // ---- Judging screen ----
-    await page.goto(base + "/");
+    await page.goto(base + "/app");
     await page.waitForSelector("#stage .card");
-    check(combo.name, "opens on judging: Admired companies, Aesthetic craft", page.url().endsWith("/judge/companies/aesthetic"), page.url());
+    check(combo.name, "opens on judging: Admired companies, Aesthetic craft", page.url().endsWith("/app"), page.url());
     const question = await page.textContent("#question");
     check(combo.name, "sharpened lens question shown", question === "Which company's aesthetic craft — typography, visual restraint, motion, and surface polish — would you rather study?", question);
     const switcherTabs = await page.$$eval("#list-switcher .list-tab", (els) => els.map((e) => e.dataset.listTab));
@@ -203,7 +203,7 @@ async function run(browser, combo) {
     const staged = await page.textContent("#staged-note");
     check(combo.name, "note: staged under the question; typing a/l/t/u/n never fired a shortcut", staged === "Note: the type does the work at last" && (await voteCount(base)) === before && (await pairKey(page)) === pair, staged);
     const noteColor = await page.$eval("#staged-note", (e) => getComputedStyle(e).color);
-    check(combo.name, "note: shown in the note (ochre) colour", noteColor === (combo.scheme === "dark" ? "rgb(216, 162, 90)" : "rgb(138, 82, 16)"), noteColor);
+    check(combo.name, "note: shown in the canonical muted colour", noteColor === (combo.scheme === "dark" ? "rgb(168, 162, 158)" : "rgb(68, 64, 60)"), noteColor);
     await page.waitForTimeout(150);
     await judge(page, combo, "right");
     after = await nextPair(page, pair);
@@ -270,7 +270,7 @@ async function run(browser, combo) {
     await page.waitForURL("**/judge/names/**");
     await page.waitForSelector("#stage .card");
     check(combo.name, "top list switcher: effortless switch to Misty Step naming atlas", (await page.textContent("#crumb-list")) === "Misty Step naming atlas");
-    await page.goto(`${base}/?list=references&lens=density`);
+    await page.goto(`${base}/app?list=references&lens=density`);
     await page.waitForURL("**/judge/references/density");
     check(combo.name, "URL query state (?list=references&lens=density) routes cleanly", (await page.textContent("#crumb-list")) === "Aesthetic references" && /density/i.test(await page.textContent("#question")));
     await page.goto(`${base}/judge/companies/aesthetic`);
@@ -316,7 +316,7 @@ async function run(browser, combo) {
     await page.waitForSelector(".board tbody tr");
     const rows = await page.$$eval(".board tbody tr", (trs) => trs.map((tr) => ({ title: tr.querySelector(".item-name").textContent, rating: Number(tr.querySelector(".num").textContent), band: tr.querySelector(".band-label").textContent, notes: [...tr.querySelectorAll(".item-notes li")].map((l) => l.textContent) })));
     const ratingFont = await page.$eval(".board .num", (e) => getComputedStyle(e).fontFamily);
-    check(combo.name, "leaderboard: 9 companies with Elo ratings that moved", rows.length === 9 && rows[0].rating > 1500 && rows.at(-1).rating < 1500 && rows.every((r, i) => i === 0 || rows[i - 1].rating >= r.rating), rows.map((r) => `${r.title} ${r.rating}`).join(", "));
+    check(combo.name, "leaderboard: 10 companies with Elo ratings that moved", rows.length === 10 && rows[0].rating > 1500 && rows.at(-1).rating < 1500 && rows.every((r, i) => i === 0 || rows[i - 1].rating >= r.rating), rows.map((r) => `${r.title} ${r.rating}`).join(", "));
     check(combo.name, "leaderboard: ratings in IBM Plex Mono with confidence bands", ratingFont.startsWith('"IBM Plex Mono"') && rows.every((r) => ["uncalibrated", "settling", "settled"].includes(r.band)));
     check(combo.name, "leaderboard: the note shows on its items", rows.some((r) => r.notes.includes("the type does the work at last")));
     const summary = await page.innerText(".meta-line");
@@ -340,7 +340,7 @@ async function run(browser, combo) {
       const trial = (await dl("Export eval-trial/v1")).trim().split("\n").map(JSON.parse);
       check(combo.name, "export eval-trial/v1: two rows per live judgment", trial.length === 2 * liveAesthetic && trial.every((r) => r.schema === "eval-trial/v1"), `${trial.length} rows`);
       const deck = JSON.parse(await dl("Export elo/v1"));
-      check(combo.name, "export elo/v1: a supercortex.elo/v1 deck", deck.schema === "supercortex.elo/v1" && deck.votes.length === liveAesthetic && deck.items.length === 9);
+      check(combo.name, "export elo/v1: a supercortex.elo/v1 deck", deck.schema === "supercortex.elo/v1" && deck.votes.length === liveAesthetic && deck.items.length === 10);
     }
     await page.selectOption("#lens-select", "product");
     await page.waitForURL("**/leaderboard/companies/product");
@@ -368,24 +368,22 @@ async function run(browser, combo) {
     await page.waitForSelector("#stage .card");
     check(combo.name, "import: judging the new list with its own question", (await page.textContent("#question")) === "Which face would you rather set a product in?");
 
-    // ---- Theme toggle: every press visibly flips; flipping back follows the system again ----
+    // ---- Explicit themes and return to System ----
     const themeOf = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim());
-    const toggle = async () => {
-      if (combo.touch) {
-        if (await page.isHidden("#menu-sheet")) await page.tap("#menu-toggle");
-        await page.tap("#menu-theme");
-      }
-      else await page.click("#theme-toggle");
-      await page.waitForTimeout(350);
+    const selectTheme = async (value) => {
+      if (combo.touch && await page.isHidden("#menu-sheet")) await page.tap("#menu-toggle");
+      await page.selectOption(combo.touch ? "#menu-theme" : "#theme-toggle", value);
+      await page.waitForTimeout(300);
     };
     const start = await themeOf();
-    await toggle();
+    const opposite = combo.scheme === "dark" ? "light" : "dark";
+    await selectTheme(opposite);
     const flipped = await themeOf();
     const override = await page.evaluate(() => [document.documentElement.dataset.theme ?? null, localStorage.getItem("verdict.theme")]);
-    const opposite = combo.scheme === "dark" ? "light" : "dark";
     check(combo.name, "theme toggle flips the theme on the first press and remembers it", flipped !== start && override[0] === opposite && override[1] === opposite, `${start} → ${flipped} ${JSON.stringify(override)}`);
     await shot(page, combo, "8-theme-flipped");
-    await toggle();
+    await selectTheme("system");
+    if (combo.touch) await page.tap("#menu-toggle");
     const back = await themeOf();
     const cleared = await page.evaluate(() => [document.documentElement.dataset.theme ?? null, localStorage.getItem("verdict.theme")]);
     check(combo.name, "flipping back returns to following the system theme", back === start && cleared[0] === null && cleared[1] === null, `${back} ${JSON.stringify(cleared)}`);
@@ -443,7 +441,7 @@ async function reducedMotion(browser) {
   const server = await startServer({ port: 0, dbPath: ":memory:" });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const page = await context.newPage();
-  await page.goto(server.url + "/");
+  await page.goto(server.url + "/app");
   await page.waitForSelector("#stage .card");
   await page.waitForTimeout(200);
   const anim = await page.$eval("#stage .card", (e) => getComputedStyle(e).animationName);

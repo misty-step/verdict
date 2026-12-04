@@ -1,4 +1,4 @@
-# Verdict on Cloudflare Workers + D1, served at https://verdict.mistystep.io/ behind Cloudflare Access.
+# Verdict on Cloudflare Workers + D1, with a public landing and an Access-protected workspace.
 # First deploy: see README "Deploy". `database_id` must be replaced with the id printed by `wrangler d1 create verdict`.
 name = "verdict"
 main = "worker/index.mjs"
@@ -28,13 +28,12 @@ migrations_dir = "migrations"
 
 [vars]
 ENVIRONMENT = "production"
-RELEASE = "v0.1.0"
-# API requests without the Cf-Access-Authenticated-User-Email header are refused (401). /healthz stays open.
+RELEASE = "v0.4.0"
+# Private routes require a verified Access assertion. Configure the team domain and audience before deployment.
 REQUIRE_ACCESS = "true"
-# Recommended: verify the signed Cf-Access-Jwt-Assertion instead of trusting the email header. Set both, from the
-# Access application's settings (team domain, and its Application Audience (AUD) tag):
 # ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com"
 # ACCESS_AUD = "<application audience tag>"
+# Set FRONTIER_JUDGES as a secret JSON mapping of authenticated identities to exact Frontier model IDs.
 
 [observability]
 enabled = true

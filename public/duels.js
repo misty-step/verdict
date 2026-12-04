@@ -1,0 +1,133 @@
+import { armCards, laneName, node, scienceTables } from "./landing-components.js";
+
+const lanes = ["human", "frontier_agent"];
+const workspaceTitle = (title, description) => node("header", { class: "vx-workspace-head" },
+  node("h1", {}, title), node("p", {}, description));
+
+export async function showScience(panel, api) {
+  const title = workspaceTitle("Science", "Elo replays the votes. Paired results use the majority preference from each settled duel.");
+  panel.replaceChildren(title, node("p", { role: "status" }, "Loading results…"));
+  try {
+    panel.replaceChildren(title, scienceTables(await api("/api/science")),
+      node("p", { class: "vx-workspace-note" }, "Ties include split decisions. The power badge uses the number of paired duels. SE is the Elo standard error."));
+  } catch (error) {
+    panel.replaceChildren(title, node("p", { role: "alert" }, error.message));
+  }
+}
+
+export async function showDuels(panel, api, session, selection) {
+  const title = workspaceTitle("Blind duels", "Compare two outcomes with one factor changed.");
+  panel.replaceChildren(title, node("p", { role: "status" }, "Loading duels…"));
+  let duels;
+  try {
+    ({ duels } = await api("/api/duels"));
+  } catch (error) {
+    panel.replaceChildren(title, node("p", { role: "alert" }, error.message));
+    return;
+  }
+  const laneBar = node("div", { class: "vx-actions vx-lanes", role: "group", "aria-label": "Judging lane" });
+  const detail = node("div", { class: "vx-duel-detail" });
+  const tabs = lanes.map((lane) => {
+    const button = node("button", { class: "vx-button", type: "button" }, laneName(lane));
+    button.addEventListener("click", () => {
+      selection.lane = lane;
+      renderLane();
+    });
+    return button;
+  });
+  laneBar.append(...tabs);
+  panel.replaceChildren(title, laneBar, detail);
+  renderLane();
+
+  function renderLane() {
+    const lane = selection.lane;
+    tabs.forEach((tab, index) => tab.setAttribute("aria-pressed", String(lane === lanes[index])));
+    const available = duels.filter((duel) => duel.lane === lane);
+    if (!available.length) {
+      detail.replaceChildren(node("p", {}, "No duels in this lane."));
+      return;
+    }
+    const picker = node("select", { id: "duel-picker", "aria-label": "Duel" }, available.map((duel) =>
+      node("option", { value: duel.id }, `${duel.title} · ${duel.status}`)));
+    picker.value = available.some((duel) => duel.id === selection.ids[lane]) ? selection.ids[lane] : available[0].id;
+    const comparison = node("section", { class: "vx-comparison", "aria-labelledby": "duel-question" });
+    const chooseDuel = () => {
+      selection.ids[lane] = picker.value;
+      renderDuel(comparison, available.find((duel) => duel.id === picker.value));
+    };
+    picker.addEventListener("change", chooseDuel);
+    detail.replaceChildren(node("label", { class: "vx-picker" }, "Duel", picker), comparison);
+    chooseDuel();
+  }
+
+  function renderDuel(comparison, duel) {
+    const feedback = node("p", { class: "vx-workspace-note", role: "status" });
+    const controls = node("div", { class: "vx-actions" });
+    const seatFamilies = session.frontier_preview;
+    const seats = seatFamilies ? node("select", { "aria-label": "Frontier judge model" },
+      Object.keys(seatFamilies).map((model) => node("option", { value: model }, model))) : null;
+    const frontier = duel.lane === "frontier_agent";
+    const canVote = frontier ? seats || session.frontier_seat : !session.frontier_seat;
+    const cards = armCards(duel.arms);
+    const highlight = (slot) => {
+      for (const card of cards.children) card.classList.toggle("vx-chosen", card.dataset.slot === slot || slot === "tie");
+    };
+    const locked = () => controls.querySelectorAll("button, select").forEach((el) => { el.disabled = true; });
+    const run = async (action, failedButton) => {
+      locked();
+      try {
+        await action();
+      } catch (error) {
+        controls.querySelectorAll("button, select").forEach((el) => { el.disabled = false; });
+        if (failedButton.isConnected) failedButton.focus();
+        feedback.textContent = error.message;
+      }
+    };
+    highlight(duel.my_vote);
+
+    if (duel.status === "open" && !duel.my_vote && canVote) {
+      if (frontier && seats) controls.append(node("label", { class: "vx-picker vx-seat" }, "Local judge seat", seats));
+      for (const slot of ["A", "B", "tie"]) {
+        const button = node("button", { class: "vx-button", type: "button" }, slot === "tie" ? "Tie" : `Vote ${slot}`);
+        button.addEventListener("click", () => run(async () => {
+          const seat = !frontier ? {} : seats ? { judge_model: seats.value, judge_family: seatFamilies[seats.value] } : session.frontier_seat;
+          await api(`/api/duels/${encodeURIComponent(duel.id)}/vote`, { method: "POST", body: { winner_slot: slot, ...seat } });
+          duel.my_vote = slot;
+          renderDuel(comparison, duel);
+          comparison.querySelector(".vx-workspace-note").focus();
+        }, button));
+        controls.append(button);
+      }
+    } else if (duel.my_vote) {
+      feedback.textContent = `Your vote is recorded · ${duel.my_vote === "tie" ? "Tie" : `Arm ${duel.my_vote}`}`;
+    } else if (duel.status === "open") {
+      feedback.textContent = frontier ? "Voting requires an assigned Frontier judging seat." : "Voting requires a human Access identity.";
+    }
+
+    if (duel.can_settle) {
+      const button = node("button", { class: "vx-button vx-settle", type: "button" }, "Settle & reveal");
+      button.addEventListener("click", () => run(async () => {
+        if (!confirm("Settle this duel and reveal both builders? This closes voting.")) {
+          controls.querySelectorAll("button, select").forEach((el) => { el.disabled = false; });
+          return;
+        }
+        const updated = await api(`/api/duels/${encodeURIComponent(duel.id)}/settle`, { method: "POST", body: {} });
+        Object.assign(duel, updated);
+        if (comparison.isConnected) {
+          renderLane();
+          detail.querySelector("#duel-question")?.focus();
+        }
+      }, button));
+      controls.append(button);
+    }
+
+    feedback.tabIndex = -1;
+    comparison.replaceChildren(
+      node("div", { class: "vx-duel-meta" },
+        node("p", { class: "vx-kicker" }, `Varying ${duel.varied_factor}`),
+        node("span", { class: "vx-badge" }, duel.status === "open" ? "Open · blind" : duel.status === "settled" ? "Settled · revealed" : "Cancelled")),
+      node("h2", { id: "duel-question", tabindex: "-1" }, duel.title),
+      cards, controls, feedback,
+      duel.base_sha ? node("p", { class: "vx-kicker" }, `Base ${duel.base_sha}`) : null);
+  }
+}
