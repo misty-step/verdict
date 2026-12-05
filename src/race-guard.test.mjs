@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { startServer } from "./dev-server.mjs";
+import { SEED_LISTS } from "./seed.mjs";
 
-const COMPANY_IDS = new Set(["flexport", "peregrine", "palantir", "anthropic", "openai", "google-deepmind", "warp", "factory", "chai-discovery", "superlogical"]);
+const COMPANY_IDS = new Set(SEED_LISTS.lists.find((l) => l.id === "companies").items.map((item) => item.id));
 
 function deferred() {
   let resolve;

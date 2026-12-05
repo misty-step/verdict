@@ -1,0 +1,120 @@
+{
+  "slug": "slopcannon",
+  "title": "Slopcannon",
+  "captured_at": "2026-12-05T02:26:13.223Z",
+  "source": {
+    "url": "https://slop.cc",
+    "final_url": "https://slop.cc/",
+    "status": 200,
+    "brand_url": "https://slop.cc",
+    "seed_url": "https://slop.cc",
+    "used_fallback": false,
+    "page_title": "SLOPCANNON — AI Music Video Workstation"
+  },
+  "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty. The second desktop still shows the illustrated footer.",
+  "theme": "dark",
+  "assets": {
+    "hero_desktop": "/brand-kits/slopcannon/hero-desktop.webp",
+    "mid_desktop": "/brand-kits/slopcannon/mid-desktop.webp",
+    "hero_mobile": "/brand-kits/slopcannon/hero-mobile.webp",
+    "motion": "/brand-kits/slopcannon/motion.mp4"
+  },
+  "viewports": {
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    },
+    "mid_scroll_y": 2134,
+    "motion": {
+      "seconds": 6,
+      "width": 960,
+      "codec": "h264",
+      "pix_fmt": "yuv420p"
+    }
+  },
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#0b0b0a",
+      "usage": "page background"
+    },
+    {
+      "role": "surface",
+      "hex": "#191d19",
+      "usage": "panel / section fill (section)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#a7aea7",
+      "usage": "primary text (p), 8.7:1 on background"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#f5f6f2",
+      "usage": "secondary / muted text (h2), 18.1:1 on background"
+    },
+    {
+      "role": "accent",
+      "hex": "#b6ff38",
+      "usage": "button / CTA fill"
+    },
+    {
+      "role": "border",
+      "hex": "#303630",
+      "usage": "hairline / divider"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "selector": "h1",
+      "family": "Instrument Sans",
+      "stack": "\"Instrument Sans\", system-ui, sans-serif",
+      "weight": 600,
+      "style": "normal",
+      "size_px": 73.44,
+      "line_height_px": 76.38,
+      "line_height": 1.04,
+      "letter_spacing": "-3.672px",
+      "text_transform": "none",
+      "color": "#f5f6f2",
+      "sample": "The easiest way to make music videos."
+    },
+    "h2": {
+      "selector": "h2",
+      "family": "Instrument Sans",
+      "stack": "\"Instrument Sans\", system-ui, sans-serif",
+      "weight": 500,
+      "style": "normal",
+      "size_px": 42,
+      "line_height_px": 48.3,
+      "line_height": 1.15,
+      "letter_spacing": "-1.47px",
+      "text_transform": "none",
+      "color": "#f5f6f2",
+      "sample": "From idea to video"
+    },
+    "body": {
+      "selector": "li (most running text)",
+      "family": "Instrument Sans",
+      "stack": "\"Instrument Sans\", system-ui, sans-serif",
+      "weight": 400,
+      "style": "normal",
+      "size_px": 14,
+      "line_height_px": 21,
+      "line_height": 1.5,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "color": "#f5f6f2",
+      "sample": "01 Upload your audio Your song or audio file is required. Add a few words about "
+    },
+    "code": null
+  },
+  "fonts_loaded": [
+    "Instrument Sans 400 700",
+    "Geist Mono 400 600"
+  ]
+}

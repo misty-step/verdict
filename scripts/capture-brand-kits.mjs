@@ -47,6 +47,7 @@ const BRAND_SITES = {
   factory: "https://factory.ai/",
   "chai-discovery": "https://www.chaidiscovery.com/",
   superlogical: "https://www.superlogical.com/",
+  slopcannon: "https://slop.cc",
 };
 
 const CHALLENGE_TITLE = /just a moment|attention required|access denied|verify(ing)? you are (a )?human|are you a robot|security check|captcha|request blocked|pardon our interruption/i;
@@ -195,6 +196,33 @@ async function scrollToMid(page) {
     el.scrollTo({ top: target, behavior: "instant" });
     return Math.round(target);
   });
+}
+
+async function scrollToFooter(page, duration) {
+  return page.locator("footer").evaluate(async (footer, duration) => {
+    let container = footer.parentElement;
+    while (container && !(container.scrollHeight > container.clientHeight && /auto|scroll/.test(getComputedStyle(container).overflowY))) {
+      container = container.parentElement;
+    }
+    container ??= document.scrollingElement;
+    const bottom = container === document.scrollingElement
+      ? innerHeight
+      : container.getBoundingClientRect().top + container.clientTop + container.clientHeight;
+    const start = container.scrollTop;
+    const end = start + footer.getBoundingClientRect().bottom - bottom;
+    const started = performance.now();
+    await new Promise((resolve) => {
+      const step = (now) => {
+        const progress = Math.min(1, (now - started) / duration);
+        const eased = progress * progress * (3 - 2 * progress);
+        container.scrollTo({ top: start + (end - start) * eased, behavior: "instant" });
+        if (progress < 1) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
+    return Math.round(container.scrollTop);
+  }, duration);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -383,6 +411,7 @@ function extractTokens() {
 // ---------------------------------------------------------------------------------------------------------------
 async function captureOne(browser, item) {
   const slug = item.id;
+  const captureFooter = slug === "slopcannon";
   const t = Date.now();
   const mark = (label) => process.env.KIT_DEBUG && console.log(`  ${slug} ${((Date.now() - t) / 1000).toFixed(1)}s ${label}`);
   const brandUrl = BRAND_SITES[slug] ?? item.url;
@@ -418,14 +447,20 @@ async function captureOne(browser, item) {
       await page.mouse.move(DESKTOP.width * 0.62, DESKTOP.height * 0.55, { steps: 8 });
       // Deadline-based so a slow machine shortens the scroll instead of stretching the capture past its budget.
       const motionEnd = videoT0 + motionStart * 1000 + MOTION_SECONDS * 1000;
-      while (Date.now() < motionEnd - 250) {
-        await page.mouse.wheel(0, 26);
-        await page.waitForTimeout(45);
+      let footerY;
+      if (captureFooter) {
+        footerY = await scrollToFooter(page, 3_600);
+      } else {
+        while (Date.now() < motionEnd - 250) {
+          await page.mouse.wheel(0, 26);
+          await page.waitForTimeout(45);
+        }
       }
       if (Date.now() < motionEnd + 200) await page.waitForTimeout(motionEnd + 200 - Date.now());
 
       mark("motion");
-      const midY = await scrollToMid(page);
+      const midY = footerY ?? await scrollToMid(page);
+      if (captureFooter) await page.locator("footer img").evaluate((img) => img.decode());
       await page.waitForTimeout(900);
       await dismissConsent(page); // some banners only appear after the first scroll
       await page.screenshot({ path: join(work, "mid-desktop.png") });
@@ -477,6 +512,7 @@ async function captureOne(browser, item) {
     if (fallback) notes.push(`Brand root ${brandUrl} was gated (${r.nav.visits[0].gate}); captured the public seed URL instead. The challenge was not solved or bypassed.`);
     if (!r.tokens.typography.code) notes.push("No code/pre or monospace text on the captured page, so the code specimen is empty.");
     if (!r.tokens.typography.h1 || r.tokens.typography.h1.selector !== "h1") notes.push("No visible h1; the display specimen is the largest visible text.");
+    if (captureFooter) notes.push("The second desktop still shows the illustrated footer.");
     if (r.midY === 0) notes.push("The desktop page fits a single viewport (nothing to scroll), so the mid-page shot is the same view a moment later and the motion clip shows the page's own animation.");
     const kit = {
       slug,
