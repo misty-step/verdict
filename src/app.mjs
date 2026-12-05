@@ -395,6 +395,24 @@ async function api(request, env, url, judge) {
     const records = await getRecords(db, ctx.list.id);
     return download(votesJsonl(records, { list: ctx.list.id }), `${fileSafe(ctx.list.id)}.votes.jsonl`, "application/x-ndjson");
   }
+  if (parts.length === 5 && parts[2] === "items" && parts[4] === "promotion" && method === "POST") {
+    const itemId = parts[3];
+    if (!ctx.items.some((item) => item.id === itemId)) throw new HttpError(404, "Item not found in this list.");
+    const status = (await readJson(request))?.status;
+    if (![null, "evolve", "ship_ready", "hold"].includes(status)) {
+      throw new HttpError(400, "status must be evolve, ship_ready, hold, or null.");
+    }
+    if (status === null) {
+      await db.prepare("DELETE FROM item_promotions WHERE list_id = ? AND item_id = ?").bind(ctx.list.id, itemId).run();
+    } else {
+      await db.prepare(`INSERT INTO item_promotions (list_id, item_id, status, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (list_id, item_id) DO UPDATE SET
+          status = excluded.status, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+        .bind(ctx.list.id, itemId, status, new Date().toISOString(), judge).run();
+    }
+    return json({ ok: true, list_id: ctx.list.id, item_id: itemId, status });
+  }
   if (parts[2] !== "lenses" || !parts[3]) throw new HttpError(404, "Not found.");
   const lens = findLens(ctx, parts[3]);
   const action = parts.slice(4).join("/");
@@ -449,12 +467,14 @@ async function api(request, env, url, judge) {
     const items = lensItems(ctx, lens);
     const board = leaderboard(records, { items, lens: lens.id, judge: forJudge });
     if (action === "rank") {
+      const { results } = await db.prepare("SELECT item_id, status FROM item_promotions WHERE list_id = ?").bind(ctx.list.id).all();
+      const promotions = new Map(results.map(({ item_id, status }) => [item_id, status]));
       const byId = new Map(items.map((item) => [item.id, item]));
       board.rows = board.rows.map((row) => {
         const item = byId.get(row.id);
         const card = cardOf(item);
         const provenance = item.meta?.provenance;
-        return { ...row, matches: row.games, media: card.media ?? {},
+        return { ...row, promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
           ...(provenance ? { provenance } : {}), url: card.url };
       });
     }

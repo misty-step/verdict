@@ -1,4 +1,4 @@
-import { duelClip, duelScreenshot, motionVideo, proxyMediaUrl, syncVideoControls } from "./app-kit.js";
+import { duelClip, duelScreenshot, judgeMedia, motionVideo, proxyMediaUrl, syncVideoControls } from "./app-kit.js";
 import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const lanes = ["human", "frontier_agent"];
@@ -75,17 +75,55 @@ export async function showDuels(panel, api, session, selection) {
       Object.keys(seatFamilies).map((model) => node("option", { value: model }, model))) : null;
     const frontier = duel.lane === "frontier_agent";
     const canVote = frontier ? seats || session.frontier_seat : !session.frontier_seat;
-    const cards = armCards(duel.arms, (payload, label) => {
+    const zoomMedia = node("div", { class: "lightbox-media" });
+    const close = node("button", { class: "pill lightbox-close", type: "button" }, "Close");
+    const dialog = node("dialog", { class: "lightbox", "aria-label": "Candidate preview" }, close, zoomMedia);
+    close.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => zoomMedia.replaceChildren());
+    let mode = "hero";
+    const selectableModes = [
+      ["hero", "Desktop", true],
+      ["mobile", "Mobile", duel.arms.some(({ payload }) => duelScreenshot(payload, "mobile", false))],
+      ["still", "Still", duel.arms.some(({ payload }) => duelClip(payload) && duelScreenshot(payload, "hero"))],
+    ].filter(([, , available]) => available);
+    const viewport = node("div", { class: "viewport-switch", role: "group", "aria-label": "Preview viewport" });
+    const cards = armCards(duel.arms.map((arm) => ({ ...arm, label: arm.slot })), (payload, label) => {
       const screenshot = duelScreenshot(payload, "hero");
       const video = duelClip(payload);
       if (!screenshot && !video) return [node("h3", {}, payload.title), node("p", { class: "vx-arm-body" }, payload.copy ?? payload.body)];
       return [
         /^build result$/i.test(payload.title.trim()) ? null : node("h3", {}, payload.title),
-        screenshot ? node("img", { class: "duel-image", src: proxyMediaUrl(screenshot), alt: `${label} screenshot` }) : null,
-        video ? motionVideo(video, { label: `${label} walkthrough`, className: "duel-video" }) : null,
+        node("div", { class: "judge-preview", "data-preview": label }),
       ];
     });
-    syncVideoControls(cards);
+    function renderPreviews() {
+      cards.classList.toggle("is-mobile-preview", mode === "mobile");
+      for (const { slot, payload } of duel.arms) {
+        const target = cards.querySelector(`[data-preview="${slot}"]`);
+        if (!target) continue;
+        const clip = mode === "hero" ? duelClip(payload) : null;
+        const image = clip ? payload.media?.desktop ?? duelScreenshot(payload, "hero") : duelScreenshot(payload, mode);
+        target.querySelector("video")?.pause();
+        const preview = judgeMedia({ image, clip, label: slot, zoom: () => {
+          for (const video of cards.querySelectorAll("video")) video.pause();
+          zoomMedia.replaceChildren(clip ? motionVideo(clip, { poster: image, label: `${slot} walkthrough`, className: "lightbox-node" })
+            : node("img", { class: "lightbox-node", src: proxyMediaUrl(image), alt: `${slot} screenshot` }));
+          dialog.showModal();
+        } });
+        target.replaceChildren(...(preview ? [preview] : []));
+      }
+      syncVideoControls(cards);
+    }
+    for (const [id, label] of selectableModes) {
+      const button = node("button", { type: "button", class: "viewport-choice", "aria-pressed": String(id === mode) }, label);
+      button.addEventListener("click", () => {
+        mode = id;
+        for (const peer of viewport.children) peer.setAttribute("aria-pressed", String(peer === button));
+        renderPreviews();
+      });
+      viewport.append(button);
+    }
+    renderPreviews();
     const highlight = (slot) => {
       for (const card of cards.children) card.classList.toggle("vx-chosen", card.dataset.slot === slot || slot === "tie");
     };
@@ -149,7 +187,7 @@ export async function showDuels(panel, api, session, selection) {
         node("p", { class: "vx-kicker" }, `Varying ${duel.varied_factor}`),
         node("span", { class: "vx-badge" }, duel.status === "open" ? "Open · blind" : duel.status === "settled" ? "Settled · revealed" : "Cancelled")),
       node("h2", { id: "duel-question", tabindex: "-1" }, duel.title),
-      cards, controls, feedback,
+      selectableModes.length > 1 ? viewport : null, cards, controls, feedback, dialog,
       duel.base_sha ? node("p", { class: "vx-kicker" }, `Base ${duel.base_sha}`) : null,
     ].filter(Boolean));
   }

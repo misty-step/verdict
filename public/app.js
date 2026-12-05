@@ -2,7 +2,7 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, api, chevronDownIcon, darkPreviews, duelClip, duelScreenshot, enc, expandIcon, externalIcon, h, keyCap, liveLink, mediaNode, mediaTabs, metadataRows, proxyMediaUrl,
+  $, announce, api, chevronDownIcon, darkPreviews, duelClip, duelScreenshot, enc, expandIcon, externalIcon, h, keyCap, judgeMedia, liveLink, mediaNode, mediaTabs, metadataRows, proxyMediaUrl,
   motionVideo, nextIcon, playIcon, plural, presentation, prevIcon, reduceMotion, siteHost, specimenRow, store, swatchEl, syncVideoControls, toggleSyncedVideos,
 } from "./app-kit.js";
 
@@ -170,9 +170,10 @@ const currentGuard = (view) => {
 
 function renderBar() {
   const deck = currentDeck();
+  document.body.classList.toggle("focused-judge", state.view === "judge");
   const next = state.decks.find((d) => awaitingRound(d) && d.canJudge !== false) ?? state.decks[0];
   const titles = { decks: "Deck Queue", judge: "Judge", rank: "Rank", analyze: "Analyze", duels: "Blind duels", new: "New deck" };
-  document.title = `${titles[state.view] ?? "Verdict"}${deck && ["judge", "rank"].includes(state.view) ? ` · ${deck.collection} · ${deck.title}` : ""} · Verdict`;
+  document.title = `${titles[state.view] ?? "Verdict"}${deck && ["judge", "rank"].includes(state.view) ? ` · ${deck.collection === deck.title ? deck.title : `${deck.collection} · ${deck.title}`}` : ""} · Verdict`;
   for (const a of document.querySelectorAll("#verbs [data-view]")) {
     const v = a.dataset.view;
     if (v === "judge") a.setAttribute("href", state.duelId && state.view !== "duels" ? duelPath(state.duelId) : state.view === "decks" ? next?.href ?? "/app/new" : deck?.href ?? "/app/new");
@@ -208,7 +209,7 @@ function renderDeckStrip() {
       "aria-current": active ? "page" : null,
       title: d.question,
     },
-      h("span", { class: "deck-tab-collection" }, d.collection),
+      d.collection === d.title ? null : h("span", { class: "deck-tab-collection" }, d.collection),
       h("span", { class: "deck-tab-name" }, d.duel ? d.question : d.title),
       h("span", { class: "deck-tab-count", "aria-hidden": "true" }, waiting ? String(d.duel ? 1 : d.progress.round.target - d.progress.round.judged) : "✓"));
   }));
@@ -287,11 +288,11 @@ async function showDeckQueue() {
 
 let els = null;
 const CHOICES = {
-  "clear-left": { label: "Clear Left", number: "1", keys: "1 Shift+ArrowLeft Shift+A", outcome: "left", conviction: "clear" },
-  "edge-left": { label: "Edge Left", number: "2", keys: "2 ArrowLeft A", outcome: "left", conviction: "edge" },
+  "clear-left": { label: "Clear A", number: "1", keys: "1 Shift+ArrowLeft Shift+A", outcome: "left", conviction: "clear" },
+  "edge-left": { label: "Edge A", number: "2", keys: "2 ArrowLeft A", outcome: "left", conviction: "edge" },
   "both-weak": { label: "Both Weak", number: "3", keys: "3 ArrowDown W", outcome: "tie", conviction: "both_weak" },
-  "edge-right": { label: "Edge Right", number: "4", keys: "4 ArrowRight B", outcome: "right", conviction: "edge" },
-  "clear-right": { label: "Clear Right", number: "5", keys: "5 Shift+ArrowRight Shift+B", outcome: "right", conviction: "clear" },
+  "edge-right": { label: "Edge B", number: "4", keys: "4 ArrowRight B", outcome: "right", conviction: "edge" },
+  "clear-right": { label: "Clear B", number: "5", keys: "5 Shift+ArrowRight Shift+B", outcome: "right", conviction: "clear" },
   tie: { label: "Tie (Equal)", number: "t", keys: "T", outcome: "tie", conviction: "clear" },
 };
 
@@ -309,7 +310,7 @@ function buildJudge() {
     if (e.key === "Escape") { e.preventDefault(); showNote(false, true); }
   });
 
-  const viewportButtons = [["hero", "Desktop", "D"], ["mobile", "Mobile", "M"]].map(([mode, label, key]) =>
+  const viewportButtons = [["hero", "Desktop", "D"], ["mobile", "Mobile", "M"], ["still", "Still", null]].map(([mode, label, key]) =>
     h("button", { class: "viewport-choice", type: "button", "data-mode": mode, "aria-keyshortcuts": key,
       "aria-pressed": String(state.viewport === mode), onclick: () => setViewport(mode) }, label));
   const viewport = h("div", { class: "viewport-switch", hidden: true, role: "group", "aria-label": "Preview viewport" }, ...viewportButtons);
@@ -334,6 +335,7 @@ function buildJudge() {
   const view = h("section", { class: "judge", "aria-labelledby": "question" },
     h("header", { class: "prompt" },
       h("div", { class: "judge-context" },
+        h("a", { class: "judge-back", href: "/app", "data-link": true }, "← Decks"),
         h("p", { class: "eyebrow", id: "deck-kicker" }),
         h("div", { id: "judge-options" })),
       h("h1", { class: "question", id: "question" }),
@@ -343,7 +345,7 @@ function buildJudge() {
           h("span", { class: "progress-line", id: "progress-line" })),
         h("div", { class: "judge-media-controls" }, viewport, play, zoom)),
       h("p", { class: "error-line", id: "error-line", role: "alert", hidden: true })),
-    h("div", { class: "stage", id: "stage", role: "group", "aria-labelledby": "question" }),
+    h("div", { class: "stage", id: "stage", "data-judge-stage": true, role: "group", "aria-labelledby": "question" }),
     h("footer", { class: "choice-bar", id: "legend", role: "toolbar", "aria-label": "Vote" },
       conviction, extras, tasteBar,
       h("p", { class: "legend-ack", id: "legend-ack", "aria-hidden": "true" })));
@@ -365,15 +367,14 @@ async function showJudge() {
   els.legend.hidden = true;
   resetTaste();
   els.question.textContent = deck?.question ?? "Blind comparison";
-  els.kicker.textContent = deck?.collection ?? "Twincast";
+  els.kicker.hidden = deck?.title === deck?.question;
+  els.kicker.textContent = deck?.title ?? "";
   renderProgress();
   els.stage.replaceChildren(h("div", { class: "stage-loading", "aria-hidden": "true" }, h("span"), h("span")));
   if (state.duelId) return showDuelJudge(state.duelId, guard);
   if (!deck) return renderEmpty("Choose a deck to start judging.");
-  if (deck.initiative) {
-    els.view.classList.add("duel-judge");
-    els.options.append(h("a", { class: "pill quiet", href: deck.rank_href, "data-link": true }, "View Rank →"));
-  }
+  if (deck.initiative) els.view.classList.add("duel-judge");
+  els.options.append(h("a", { class: "pill quiet", href: deck.rank_href ?? rankPath(deck.list, deck.lens), "data-link": true }, "View Rank"));
   const list = currentList();
   if (list?.lenses.length > 1) {
     const select = h("select", { "aria-label": "Judging lens", class: "judge-select" },
@@ -396,7 +397,9 @@ async function showDuelJudge(id, guard) {
     if (!guard()) return;
     state.duel = duel;
     els.question.textContent = duel.title;
+    els.kicker.hidden = false;
     els.kicker.textContent = `Twincast · ${duel.varied_factor.replace(/_/g, " ")}`;
+    els.options.append(h("a", { class: "pill quiet", href: duelPath(id, "rank"), "data-link": true }, "View Rank"));
     const judged = Boolean(duel.my_vote);
     state.progress = { round: { judged: Number(judged), target: 1, complete: judged, label: judged ? "Vote recorded" : "Blind comparison" } };
     renderProgress();
@@ -519,45 +522,32 @@ function dossierEl(item, side) {
   const tabs = mediaTabs(kit);
   let current = "hero";
   const frame = h("div", { class: "media-frame", "data-tab": current });
-  const cache = new Map();
   const tabButtons = tabs.map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, "aria-pressed": String(t.id === current) }, t.label));
   const dotButtons = tabs.map((t, idx) => h("button", { class: "carousel-dot", type: "button", "data-tab": t.id, "aria-label": `Show ${t.label} (${idx + 1} of ${tabs.length})` }));
 
-  // The looping Motion clip plays right on the card face, picture-in-picture, while a still fills the frame.
-  const pip = kit.media.motion
-    ? h("button", { class: "motion-pip", type: "button", "aria-label": `Play ${item.title} motion full size`, onclick: (e) => { e.stopPropagation(); show("motion"); } },
-      motionVideo(kit.media.motion, { poster: kit.media.hero, label: `${item.title} motion loop`, controls: false, autoplay: true, className: "pip-video" }),
-      h("span", { class: "pip-label" }, playIcon(), "Motion"))
-    : null;
-  if (pip) pip.querySelector("video").tabIndex = -1;
-
   const show = (tab) => {
     current = tab;
-    const view = tabs.find((t) => t.id === tab);
     frame.dataset.tab = tab;
     for (const b of tabButtons) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
     for (const d of dotButtons) d.toggleAttribute("aria-current", d.dataset.tab === tab);
-    for (const v of frame.querySelectorAll(".media-video")) v.pause();
-    let node = cache.get(tab);
-    if (!node) { node = mediaNode(kit, view, item.title); cache.set(tab, node); }
-    const content = tab === "motion" ? node : h("button", {
-      class: "media-open", type: "button", "aria-label": `Expand ${item.title} ${view.alt}`,
-      onclick: (e) => { e.stopPropagation(); openComparison(tab); },
-    }, node);
-    frame.replaceChildren(content);
-    if (pip) pip.hidden = tab === "motion";
-    if (tab === "motion" && !reduceMotion.matches) node.play?.().catch(() => {});
+    const { image, clip, label } = candidateMedia(item, side, tab);
+    frame.querySelector("video")?.pause();
+    frame.replaceChildren(judgeMedia({ image, clip, label, zoom: () => openComparison(tab) }));
+  };
+  const selectTab = (tab) => {
+    if (tab === "hero" || tab === "mobile") setViewport(tab);
+    else show(tab);
   };
   const step = (delta) => {
     const idx = tabs.findIndex((t) => t.id === current);
-    show(tabs[(idx + delta + tabs.length) % tabs.length].id);
+    selectTab(tabs[(idx + delta + tabs.length) % tabs.length].id);
   };
-  tabButtons.forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); show(b.dataset.tab); }));
-  dotButtons.forEach((d) => d.addEventListener("click", (e) => { e.stopPropagation(); show(d.dataset.tab); }));
+  for (const button of [...tabButtons, ...dotButtons]) {
+    button.addEventListener("click", () => selectTab(button.dataset.tab));
+  }
 
   const face = h("div", { class: "entry-face", "aria-label": `${item.title} screenshots and motion`, role: "group" },
     frame,
-    pip,
     h("div", { class: "face-tabs media-tabs", role: "group", "aria-label": `${item.title} views` }, ...tabButtons),
     h("div", { class: "face-tools" },
       h("button", { class: "icon-button carousel-step carousel-prev", type: "button", "aria-label": `Previous ${item.title} view`, onclick: (e) => { e.stopPropagation(); step(-1); } }, prevIcon()),
@@ -593,15 +583,14 @@ function dossierEl(item, side) {
     face,
     h("div", { class: "entry-meta" },
       h("div", { class: "entry-id" },
-        h("span", { class: "entry-side", "aria-hidden": "true" }, side === "left" ? "Left" : "Right"),
+        h("span", { class: "entry-side", "aria-hidden": "true" }, side === "left" ? "A" : "B"),
         h("h2", { class: "card-title", id: titleId }, item.title),
         liveLink(kit.site, siteHost(kit.site)))),
     drawer.toggle,
     drawer.panel);
   article.drawer = drawer;
-  article.showViewport = (mode) => show(tabs.some((tab) => tab.id === mode) ? mode : "hero");
+  article.showViewport = show;
   frame.addEventListener("error", (e) => { if (e.target instanceof HTMLImageElement) e.target.classList.add("failed"); }, true);
-  show(current);
   return article;
 }
 
@@ -626,7 +615,7 @@ function cardEl(item, side) {
     face,
     h("div", { class: "entry-meta" },
       h("div", { class: "entry-id" },
-        h("span", { class: "entry-side", "aria-hidden": "true" }, side === "left" ? "Left" : "Right"),
+        h("span", { class: "entry-side", "aria-hidden": "true" }, side === "left" ? "A" : "B"),
         h("h2", { class: "card-title", id: titleId }, item.title),
         item.url ? liveLink(item.url, item.domain ?? siteHost(item.url)) : item.origin ? h("span", { class: "card-source" }, item.origin) : null)),
     item.body ? h("p", { class: "card-body" }, item.body) : null,
@@ -675,7 +664,11 @@ export function openLightbox(item, tab) {
 }
 
 function screenshot(item, mode, fallback = true) {
-  if (item.brandKit) return item.brandKit.media[mode] || (fallback ? item.brandKit.media.hero : null);
+  if (item.brandKit) {
+    const key = mode === "still" ? "hero" : mode;
+    return item.brandKit.media[key] || (fallback ? item.brandKit.media.hero : null);
+  }
+  if (mode === "still" && item.media?.desktop_dark) return item.media.desktop_dark;
   if (!state.duelId && item.media?.preview_url) {
     const { preview_url, ...media } = item.media;
     return duelScreenshot({ ...item, media }, mode, fallback);
@@ -683,25 +676,30 @@ function screenshot(item, mode, fallback = true) {
   return duelScreenshot(item, mode, fallback);
 }
 
-function comparisonImages(mode = state.viewport) {
+function candidateMedia(item, side, mode) {
+  const clip = mode === "hero" || mode === "motion" ? item.brandKit?.media.motion ?? duelClip(item) : null;
+  const image = clip ? item.brandKit?.media.hero ?? item.media?.desktop ?? screenshot(item, "hero") : screenshot(item, mode);
+  return { image, clip, label: side === "left" ? "A" : "B" };
+}
+
+function comparisonMedia(mode = state.viewport) {
   if (!state.pair) return [];
-  return Object.entries(state.pair).flatMap(([side, item]) => {
-    const src = screenshot(item, mode);
-    return src ? [{ src, side }] : [];
-  });
+  return Object.entries(state.pair).map(([side, item]) => candidateMedia(item, side, mode))
+    .filter(({ image, clip }) => image || clip);
 }
 
 function openComparison(mode = state.viewport) {
-  const images = comparisonImages(mode);
-  if (!images.length) return;
+  const entries = comparisonMedia(mode);
+  if (!entries.length) return;
   const lb = lightbox ?? buildLightbox();
   lb.tabs.hidden = true;
   lb.tabs.replaceChildren();
-  lb.media.replaceChildren(...images.map(({ src, side }) =>
-    h("figure", {}, h("figcaption", {}, `${side === "left" ? "Left" : "Right"}`),
-      h("img", { class: "lightbox-node", src: proxyMediaUrl(src), alt: `${side} screenshot`, decoding: "async" }))));
-  lb.media.dataset.tab = images.length === 2 ? "comparison" : "hero";
-  lb.caption.textContent = "Screenshot comparison";
+  lb.media.replaceChildren(...entries.map(({ image, clip, label }) =>
+    h("figure", {}, h("figcaption", {}, label),
+      clip ? motionVideo(clip, { poster: image, label: `${label} walkthrough`, className: "lightbox-node" })
+        : h("img", { class: "lightbox-node", src: proxyMediaUrl(image), alt: `${label} screenshot`, decoding: "async" }))));
+  lb.media.dataset.tab = entries.length === 2 ? "comparison" : "hero";
+  lb.caption.textContent = "Preview comparison";
   if (!lb.dialog.open) {
     for (const video of els.stage.querySelectorAll("video")) video.pause();
     lb.dialog.showModal();
@@ -710,9 +708,13 @@ function openComparison(mode = state.viewport) {
 }
 
 function setViewport(mode) {
-  if (!state.pair || (mode === "mobile" && els.viewport.hidden)) return;
+  if (!state.pair || els.viewportButtons.find((button) => button.dataset.mode === mode)?.hidden) return;
   state.viewport = mode;
+  els.stage.classList.toggle("is-mobile-preview", mode === "mobile");
   for (const card of els.stage.children) card.showViewport?.(mode);
+  if (state.duelId || currentDeck()?.initiative) syncVideoControls(els.stage);
+  els.play.hidden = !els.stage.querySelector("video");
+  els.zoom.hidden = !comparisonMedia().length;
   for (const button of els.viewportButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
 }
 
@@ -724,26 +726,22 @@ function duelCard(arm, side) {
   const titleId = `card-title-${side}`;
   const links = arm.links ?? (arm.media?.preview_url && !state.duelId
     ? [{ href: arm.media.preview_url, label: "Open preview" }] : []);
-  const imageSrc = proxyMediaUrl(screenshot(arm, state.viewport));
-  const image = imageSrc ? h("img", { src: imageSrc, alt: `${side === "left" ? "Left" : "Right"} screenshot`, decoding: "async" }) : null;
-  const clip = state.duelId ? duelClip(arm) : arm.media?.video;
-  const visual = Boolean(image || clip);
-  const sideName = side === "left" ? "Left" : "Right";
+  const { image, clip, label: sideName } = candidateMedia(arm, side, "hero");
+  const visual = Boolean(image || clip || screenshot(arm, "mobile", false));
+  const media = h("div", { class: "judge-preview" });
   const title = visual && /^build result$/i.test(arm.title.trim()) ? null : arm.title;
   const copy = visual ? "" : (arm.copy ?? arm.body);
   const card = h("article", { class: "card entry duel-card", "data-side": side, "data-item": arm.id, "aria-labelledby": title ? titleId : null, "aria-label": title ? null : sideName },
     h("div", { class: "entry-meta" }, h("div", { class: "entry-id" },
       h("span", { class: "entry-side" }, sideName),
       title ? h("h2", { class: "card-title", id: titleId }, title) : null)),
-    image ? h("button", { class: "duel-image", type: "button", "aria-label": `Zoom ${sideName.toLowerCase()} screenshot`,
-      onclick: () => openComparison() }, image) : null,
-    clip ? motionVideo(clip, { label: `${sideName} walkthrough`, poster: screenshot(arm, "hero"), className: "duel-video", preload: "auto" }) : null,
+    visual ? media : null,
     copy ? h("p", { class: "duel-copy" }, copy) : null,
     !visual && links.length ? h("div", { class: "duel-links" }, ...links.map((link) => liveLink(link.href, link.label))) : null);
-  if (image) card.showViewport = (mode) => {
-    const src = proxyMediaUrl(screenshot(arm, mode));
-    if (image.getAttribute("src") !== src) image.src = src;
-    image.classList.toggle("is-mobile", Boolean(mode === "mobile" && screenshot(arm, mode, false)));
+  if (visual) card.showViewport = (mode) => {
+    media.querySelector("video")?.pause();
+    const preview = judgeMedia({ ...candidateMedia(arm, side, mode), zoom: () => openComparison(mode) });
+    media.replaceChildren(...(preview ? [preview] : []));
   };
   return card;
 }
@@ -752,18 +750,22 @@ function duelCard(arm, side) {
 function showPair(pair, motion = "arrive", canVote = true) {
   state.pair = pair;
   resetTaste();
-  const visual = [pair.left, pair.right].some((item) => screenshot(item, state.viewport) || (state.duelId ? duelClip(item) : item.media?.video));
+  const candidates = [pair.left, pair.right];
+  const visual = candidates.some((item) => screenshot(item, "hero") || item.brandKit?.media.motion || duelClip(item));
   els.stage.className = `stage${visual ? " is-visual" : " is-text"}`;
   const render = (item, side) => {
     if (state.duelId || (item.media && Object.keys(item.media).length)) return duelCard(item, side);
     return item.brandKit ? dossierEl(item, side) : cardEl(item, side);
   };
   els.stage.replaceChildren(render(pair.left, "left"), render(pair.right, "right"));
-  if (state.duelId || currentDeck()?.initiative) syncVideoControls(els.stage);
-  els.viewport.hidden = ![pair.left, pair.right].some((item) => screenshot(item, "mobile", false));
-  els.play.hidden = !els.stage.querySelector("video");
-  els.zoom.hidden = !comparisonImages().length;
-  setViewport(els.viewport.hidden ? "hero" : state.viewport);
+  const hasMobile = candidates.some((item) => screenshot(item, "mobile", false));
+  const hasStill = comparisonMedia("hero").some(({ image, clip }) => image && clip)
+    || candidates.some((item) => item.media?.desktop_dark);
+  els.viewport.hidden = !hasMobile && !hasStill;
+  const [, mobile, still] = els.viewportButtons;
+  mobile.hidden = !hasMobile;
+  still.hidden = !hasStill;
+  setViewport((state.viewport === "mobile" && !hasMobile) || (state.viewport === "still" && !hasStill) ? "hero" : state.viewport);
   if (motion && !reduceMotion.matches) els.stage.classList.add(motion);
   state.shownAt = performance.now();
   state.locked = !canVote || Boolean(motion && !reduceMotion.matches);
@@ -784,7 +786,7 @@ function renderProgress() {
     els.progressBar.parentElement.hidden = false;
     els.progressBar.max = round.target;
     els.progressBar.value = Math.min(round.judged, round.target);
-    els.progress.textContent = `Round 1 · ${Math.min(round.judged, round.target)} / ${round.target} pairs`;
+    els.progress.textContent = `Round 1 · ${Math.min(round.judged, round.target)}/${round.target}`;
     return;
   }
   const target = duels?.length || state.progress?.pairs?.total || round?.target || 0;
@@ -1323,7 +1325,7 @@ function wire() {
   // Refresh theme-specific charts and desktop screenshots.
   const refreshTheme = () => {
     if (state.view === "analyze") route();
-    if (state.view === "judge" && state.duelId && state.pair) {
+    if (state.view === "judge" && state.pair) {
       setViewport(state.viewport);
       if (lightbox?.dialog.open) openComparison();
     }

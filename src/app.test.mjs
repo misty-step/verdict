@@ -300,9 +300,9 @@ test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the dr
   assert.match(js, /carousel-next/);
   assert.match(js, /carousel-dot/);
   assert.match(js, /renderDeckStrip/);
-  assert.match(js, /Clear Left/);
-  assert.match(js, /Clear Right/);
-  assert.match(js, /motion-pip/, "the Motion clip plays on the card face");
+  assert.match(js, /Clear A/);
+  assert.match(js, /Clear B/);
+  assert.match(js, /judgeMedia/, "the walkthrough plays on the card face");
   assert.doesNotMatch(js, /\bl: "right"|L: "right"/, "no letter collision: l never means right");
   assert.doesNotMatch(js, /startViewTransition/);
   for (const path of ["/app.js", "/app-kit.js", "/app-rank.js", "/app-analyze.js", "/duels.js"]) {
@@ -457,7 +457,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0014 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0014 databases", async () => {
+test("migrations 0005..0015 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0015 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -473,17 +473,17 @@ test("migrations 0005..0014 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql", "0015_promotion_status.sql"]);
 
-  // (b) Fresh D1 applying 0001..0014 from scratch.
+  // (b) Fresh D1 applying 0001..0015 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql", "0015_promotion_status.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0014", upgraded], ["fresh 0001..0014", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0015", upgraded], ["fresh 0001..0015", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();

@@ -1,5 +1,5 @@
 export const laneName = (lane) => lane === "human" ? "Human" : "Frontier agent";
-export const choiceLabel = (slot) => ({ A: "Choose Left", B: "Choose Right", tie: "Tie" })[slot];
+export const choiceLabel = (slot) => ({ A: "Choose A", B: "Choose B", tie: "Tie" })[slot];
 
 export function node(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);

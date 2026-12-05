@@ -170,6 +170,31 @@ export function motionVideo(src, { poster, label, controls = true, autoplay = fa
   return video;
 }
 
+export function judgeMedia({ image, clip, label, zoom }) {
+  if (!clip && !image) return null;
+  const video = clip ? motionVideo(clip, {
+    poster: image, label: `${label} walkthrough`, controls: false, autoplay: true, preload: "metadata", className: "judge-visual",
+  }) : null;
+  const play = video ? h("button", { type: "button", onclick: () => {
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  } }, "Play") : null;
+  if (video) {
+    const update = () => {
+      play.textContent = video.paused ? "Play" : "Pause";
+      play.setAttribute("aria-label", `${play.textContent} ${label} walkthrough`);
+    };
+    video.addEventListener("play", update);
+    video.addEventListener("pause", update);
+    update();
+  }
+  return h("div", { class: "judge-media" },
+    video ?? h("img", { class: "judge-visual", src: proxyMediaUrl(image), alt: `${label} screenshot`, decoding: "async" }),
+    h("div", { class: "judge-media-tools" }, play, h("button", {
+      type: "button", onclick: zoom, "aria-label": `Zoom ${label}`,
+    }, "Zoom")));
+}
+
 export function mediaNode(kit, { id, alt }, title) {
   const src = kit.media[id];
   if (id === "motion") return motionVideo(src, { poster: kit.media.hero, label: `${title} ${alt}`, autoplay: true });

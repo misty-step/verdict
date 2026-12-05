@@ -51,7 +51,7 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
   assert.ok(beforeIds.every((id) => COMPANY_IDS.has(id)), `initial cards are companies: ${beforeIds}`);
 
   // Cast a vote on Deck A (companies) — response is held in-flight.
-  await page.getByRole("button", { name: /Clear Left/ }).click();
+  await page.getByRole("button", { name: /Clear A/ }).click();
   await voteStarted.promise;
   assert.equal(voteStatus, 201, "Deck A vote succeeded on the server with HTTP 201");
 
@@ -82,7 +82,7 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
   assert.ok(listBCardsAfterRelease.every((id) => nameIds.has(id) && !COMPANY_IDS.has(id)));
 
   // List B must still accept votes cleanly (inFlight/locked not stuck by List A).
-  await page.getByRole("button", { name: /Clear Left/ }).click();
+  await page.getByRole("button", { name: /Clear A/ }).click();
   await page.waitForFunction(
     (prevKey) => {
       const cards = [...document.querySelectorAll("#stage .card")];
@@ -95,7 +95,7 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
   assert.deepEqual(errors, []);
 });
 
-test("stale in-flight pair and leaderboard fetches never clobber a newly selected view", async (t) => {
+test("stale in-flight pair and rank fetches never clobber a newly selected view", async (t) => {
   const srv = await startServer({ port: 0 });
   let browser;
   t.after(async () => {
@@ -148,7 +148,7 @@ test("stale in-flight pair and leaderboard fetches never clobber a newly selecte
   // 2. Stale leaderboard fetch race
   const boardStarted = deferred();
   const releaseBoard = deferred();
-  await page.route("**/api/lists/companies/lenses/aesthetic/leaderboard*", async (route) => {
+  await page.route("**/api/lists/companies/lenses/aesthetic/rank*", async (route) => {
     const response = await route.fetch();
     boardStarted.resolve();
     await releaseBoard.promise;

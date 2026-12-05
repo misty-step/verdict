@@ -117,33 +117,30 @@ async function run({ width, height, theme, record, first, second }) {
     assert.equal(await page.locator(".taste-chip, .taste-chips, #legend kbd").count(), 0);
     assert.equal(await input.isVisible(), false);
     await page.waitForFunction(() => {
-      const images = [...document.querySelectorAll(".duel-image img")];
-      const videos = [...document.querySelectorAll(".duel-video")];
-      return images.length === 2 && images.every((img) => img.naturalWidth > 0) &&
-        videos.length === 2 && videos.every((video) => video.readyState >= 2 && video.videoWidth > 0);
+      const videos = [...document.querySelectorAll("#stage video")];
+      return videos.length === 2 && videos.every((video) => video.readyState >= 2 && video.videoWidth > 0);
     });
     const dimensions = await stage.evaluate((element) => ({
-      screenshots: [...element.querySelectorAll("img")].map((image) => [image.naturalWidth, image.naturalHeight]),
       clips: [...element.querySelectorAll("video")].map((video) => [video.videoWidth, video.videoHeight]),
       sideBySide: new Set([...element.children].map((card) => card.offsetTop)).size === 1,
     }));
-    assert.equal(dimensions.sideBySide, true);
+    assert.equal(dimensions.sideBySide, false);
     assert.equal(await stage.locator(".duel-copy, .duel-links").count(), 0);
-    await press("Space");
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((v) => !v.paused && v.currentTime > 0.1));
+    if (await stage.locator("video").first().evaluate((v) => v.paused)) await press("Space");
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((v) => !v.paused && v.currentTime > 0.1));
     await press("Space");
     if (!phone) await shot(`calm-judge-desktop-${theme}.png`);
     await pause();
 
     await press("m");
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].every((img) => img.src.endsWith("hero-mobile.webp")));
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage img")].every((img) => img.src.endsWith("hero-mobile.webp")));
     await inspect(page);
     dimensions.mobileScreenshots = await stage.locator("img").evaluateAll((images) =>
       images.map((image) => [image.naturalWidth, image.naturalHeight]));
     if (phone) await shot(theme === "light" ? "calm-judge-mobile-390.png" : "calm-judge-mobile-390-dark.png");
     await pause();
     await press("d");
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].every((img) => img.src.endsWith("hero-desktop.webp")));
+    await page.waitForFunction(() => document.querySelectorAll("#stage video").length === 2);
     await inspect(page);
 
     for (let index = 1; index <= 5; index++) {
@@ -159,9 +156,11 @@ async function run({ width, height, theme, record, first, second }) {
     await pause();
     await press("?");
     assert.equal(await page.locator("#keys-sheet:popover-open").count(), 0);
-    await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
-    assert.equal(await page.locator("#keys-sheet:popover-open").count(), 1);
-    await press("Escape");
+    if (!phone) {
+      await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
+      assert.equal(await page.locator("#keys-sheet:popover-open").count(), 1);
+      await press("Escape");
+    }
 
     await press("z");
     assert.equal(await page.locator("#lightbox[open] figure").count(), 2);
@@ -170,25 +169,25 @@ async function run({ width, height, theme, record, first, second }) {
     await pause();
     await press("Escape");
     assert.equal(await page.locator("#lightbox[open]").count(), 0);
-    await stage.locator(".duel-image").first().click();
+    await stage.getByRole("button", { name: "Zoom A" }).click();
     assert.equal(await page.locator("#lightbox[open] figure").count(), 2);
     await press("Escape");
 
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((v) => v.readyState >= 2));
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((v) => v.readyState >= 2));
     await stage.locator("video").last().evaluate((v) => { v.currentTime = 1; });
     await press("Space");
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((v) => !v.paused && v.currentTime > 0.1));
-    maxVideoDrift = Math.max(maxVideoDrift, await page.locator(".duel-video").evaluateAll(([a, b]) => Math.abs(a.currentTime - b.currentTime)));
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((v) => !v.paused && v.currentTime > 0.1));
+    maxVideoDrift = Math.max(maxVideoDrift, await page.locator("#stage video").evaluateAll(([a, b]) => Math.abs(a.currentTime - b.currentTime)));
     assert.ok(maxVideoDrift <= 0.15, `video drift ${maxVideoDrift}s`);
     await pause();
     await press("Space");
-    assert.ok(await page.locator(".duel-video").evaluateAll((videos) => videos.every((video) => video.paused)));
+    assert.ok(await page.locator("#stage video").evaluateAll((videos) => videos.every((video) => video.paused)));
     const videos = stage.locator("video");
-    assert.ok(await videos.evaluateAll((clips) => clips.every((clip) => clip.controls && clip.loop && clip.muted && clip.playsInline)));
+    assert.ok(await videos.evaluateAll((clips) => clips.every((clip) => !clip.controls && clip.loop && clip.muted && clip.playsInline)));
     await videos.first().evaluate((video) => video.play());
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((video) => !video.paused));
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((video) => !video.paused));
     await videos.last().evaluate((video) => video.pause());
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((video) => video.paused));
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((video) => video.paused));
 
     await press("2");
     await press("n");
@@ -215,12 +214,12 @@ async function run({ width, height, theme, record, first, second }) {
     assert.equal(await page.evaluate(() => scrollY), scrollBefore);
     const [remaining, total] = initialProgress.match(/\d+/g).map(Number);
     assert.equal(await progress.textContent(), `${remaining - 1} / ${total} remaining`);
-    await page.getByText("Edge Left recorded", { exact: true }).waitFor();
+    await page.getByText("Edge A recorded", { exact: true }).waitFor();
     await pause();
     await inspect(page);
 
     const mouseVote = page.waitForResponse((response) => response.url().endsWith(`/api/duels/${second}/vote`));
-    await page.getByRole("button", { name: /Clear Right/ }).click();
+    await page.getByRole("button", { name: /Clear B/ }).click();
     assert.equal((await mouseVote).status(), 201);
     await page.locator("#verbs [data-view=analyze]").click();
     await page.getByText(note, { exact: true }).waitFor();
