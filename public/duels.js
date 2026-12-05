@@ -1,4 +1,4 @@
-import { duelClip, duelScreenshot, motionVideo, syncVideoControls } from "./app-kit.js";
+import { duelClip, duelScreenshot, motionVideo, proxyMediaUrl, syncVideoControls } from "./app-kit.js";
 import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const lanes = ["human", "frontier_agent"];
@@ -81,7 +81,7 @@ export async function showDuels(panel, api, session, selection) {
       if (!screenshot && !video) return [node("h3", {}, payload.title), node("p", { class: "vx-arm-body" }, payload.copy ?? payload.body)];
       return [
         /^build result$/i.test(payload.title.trim()) ? null : node("h3", {}, payload.title),
-        screenshot ? node("img", { class: "duel-image", src: screenshot, alt: `${label} screenshot` }) : null,
+        screenshot ? node("img", { class: "duel-image", src: proxyMediaUrl(screenshot), alt: `${label} screenshot` }) : null,
         video ? motionVideo(video, { label: `${label} walkthrough`, className: "duel-video" }) : null,
       ];
     });

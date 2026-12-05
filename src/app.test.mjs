@@ -84,6 +84,41 @@ test("the media proxy follows same-origin redirects and streams ranged images wi
   })) assert.equal(res.headers.get(name), value, name);
 });
 
+test("the media proxy dispatches to the bound Workers and keeps artifact redirects on the binding", async () => {
+  const evokedClip = "https://evoke.mistystep.io/v1/blobs/test.mp4";
+  const artifactVersionPath = "/a/test/v/00000000-0000-4000-8000-000000000001/media/hero.png";
+  const requests = [];
+  const c = client({
+    ARTIFACTS_SERVICE: {
+      async fetch(url, { redirect }) {
+        requests.push(["artifacts", url]);
+        assert.equal(redirect, "manual");
+        if (url === ARTIFACT_MEDIA) return new Response(null, { status: 302, headers: { Location: artifactVersionPath } });
+        return new Response("PNG", { headers: { "Content-Type": "image/png" } });
+      },
+    },
+    EVOKE_SERVICE: {
+      async fetch(url, { redirect }) {
+        requests.push(["evoke", url]);
+        assert.equal(redirect, "manual");
+        return new Response("clip", { headers: { "Content-Type": "video/mp4" } });
+      },
+    },
+  });
+
+  const image = await c.get(mediaPath(ARTIFACT_MEDIA));
+  assert.equal(image.status, 200);
+  assert.equal(image.text, "PNG");
+  const video = await c.get(mediaPath(evokedClip));
+  assert.equal(video.status, 200);
+  assert.equal(video.text, "clip");
+  assert.deepEqual(requests, [
+    ["artifacts", ARTIFACT_MEDIA],
+    ["artifacts", new URL(artifactVersionPath, ARTIFACT_MEDIA).href],
+    ["evoke", evokedClip],
+  ]);
+});
+
 test("the media proxy scopes bearer auth to Evoke and rejects login responses", async () => {
   const evoke = "https://evoke.mistystep.io/v1/blobs/test.mp4";
   const requests = [];
