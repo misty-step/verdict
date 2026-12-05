@@ -169,6 +169,78 @@ const fileSafe = (s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "-");
 const ARTIFACT_ORIGIN = "https://artifacts.mistystep.io";
 const EVOKE_ORIGIN = "https://evoke.mistystep.io";
 const MEDIA_REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const ARTIFACT_VERSION = /^[0-9a-f-]{36}$/;
+const ARTIFACT_MEDIA_TYPES = new Map([
+  ["png", "image/png"],
+  ["jpg", "image/jpeg"],
+  ["jpeg", "image/jpeg"],
+  ["webp", "image/webp"],
+  ["gif", "image/gif"],
+  ["avif", "image/avif"],
+  ["mp4", "video/mp4"],
+  ["webm", "video/webm"],
+]);
+
+function parseRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
+  if (!match || size === 0) return null;
+  const [, start, end] = match;
+  if (!start && !end) return null;
+  const offset = start ? Number(start) : Math.max(0, size - Number(end));
+  const last = start && end ? Math.min(Number(end), size - 1) : size - 1;
+  if (offset >= size || last < offset) return null;
+  return { offset, length: last - offset + 1 };
+}
+
+async function artifactMedia(bucket, pathname, rangeHeader, invalid) {
+  const versioned = /^\/a\/([a-z0-9][a-z0-9-]{0,62})\/v\/([0-9a-f-]{36})\/(.+)$/.exec(pathname);
+  const latest = /^\/a\/([a-z0-9][a-z0-9-]{0,62})\/(.+)$/.exec(pathname);
+  if (!latest) throw invalid;
+  const [, slug, latestPath] = latest;
+  const path = decodeURIComponent(versioned?.[3] ?? latestPath);
+  if (path.startsWith("/") || (!versioned && path.startsWith("v/"))) throw invalid;
+
+  const type = ARTIFACT_MEDIA_TYPES.get(/\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase());
+  const unsupported = new HttpError(415, "Unsupported artifact media type.");
+  if (!type) throw unsupported;
+
+  const missing = new HttpError(404, "Artifact media not found.");
+  let version = versioned?.[2];
+  if (!version) {
+    const manifest = await bucket.get(`latest/${slug}.json`);
+    if (!manifest) throw missing;
+    version = (await manifest.json())?.version;
+    if (typeof version !== "string" || !ARTIFACT_VERSION.test(version)) throw missing;
+  }
+
+  const key = `versions/${slug}/${version}/files/${path}`;
+  const headers = new Headers({
+    "Content-Type": type,
+    "Cache-Control": "private, max-age=300",
+    "Accept-Ranges": "bytes",
+  });
+  let range;
+  if (rangeHeader !== null) {
+    const metadata = await bucket.head(key);
+    if (!metadata) throw missing;
+    range = parseRange(rangeHeader, metadata.size);
+    if (!range) return json({ error: "Requested range is not satisfiable." }, 416, {
+      "Content-Range": `bytes */${metadata.size}`,
+      "Accept-Ranges": "bytes",
+    });
+  }
+
+  const object = range ? await bucket.get(key, { range }) : await bucket.get(key);
+  if (!object) throw missing;
+  const storedType = object.httpMetadata?.contentType?.split(";")[0].trim().toLowerCase();
+  if (storedType && storedType !== type) {
+    await object.body.cancel();
+    throw unsupported;
+  }
+  headers.set("Content-Length", range?.length ?? object.size);
+  if (range) headers.set("Content-Range", `bytes ${range.offset}-${range.offset + range.length - 1}/${object.size}`);
+  return new Response(object.body, { status: range ? 206 : 200, headers });
+}
 
 async function proxyMedia(request, env, raw) {
   const invalid = new HttpError(400, "Invalid media URL.");
@@ -186,8 +258,10 @@ async function proxyMedia(request, env, raw) {
   const evoke = origin === EVOKE_ORIGIN && pathname.startsWith("/v1/blobs/");
   if ((!artifact && !evoke) || username || password) throw invalid;
 
-  const headers = new Headers();
   const range = request.headers.get("Range");
+  if (artifact && env.ARTIFACTS_BUCKET) return artifactMedia(env.ARTIFACTS_BUCKET, pathname, range, invalid);
+
+  const headers = new Headers();
   if (range !== null) headers.set("Range", range);
   if (artifact && env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) {
     headers.set("CF-Access-Client-Id", env.CF_ACCESS_CLIENT_ID);
@@ -196,7 +270,7 @@ async function proxyMedia(request, env, raw) {
   if (evoke && env.EVOKE_API_TOKEN) headers.set("Authorization", `Bearer ${env.EVOKE_API_TOKEN}`);
 
   const unavailable = new HttpError(502, "Upstream media is unavailable.");
-  const service = artifact ? env.ARTIFACTS_SERVICE : env.EVOKE_SERVICE;
+  const service = evoke ? env.EVOKE_SERVICE : null;
   const fetchMedia = env.MEDIA_FETCH ?? (service ? (url, init) => service.fetch(url, init) : fetch);
   for (let hop = 0; hop <= 5; hop++) {
     let response;
