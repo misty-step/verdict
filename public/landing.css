@@ -435,6 +435,7 @@ body.landing kbd {
 .footer-wordmark span:nth-child(8) { transition-delay: 420ms; }
 .footer-period { color: #0b1a3d; }
 .footer-top {
+  position: relative; z-index: 1;
   margin-top: 36px; padding-top: 36px; border-top: 1px solid rgb(255 255 255 / 22%);
   display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.2fr; gap: 40px; align-items: start;
 }

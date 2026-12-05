@@ -12,6 +12,10 @@ routes = [
   { pattern = "verdict.mistystep.io", custom_domain = true },
 ]
 
+[build]
+command = "node scripts/prepare-gallery.mjs"
+watch_dir = "gallery"
+
 [assets]
 directory = "public"
 binding = "ASSETS"
@@ -37,3 +41,11 @@ REQUIRE_ACCESS = "true"
 
 [observability]
 enabled = true
+
+[observability.traces]
+enabled = true
+
+[[ratelimits]]
+name = "CLIENT_ERROR_LIMITER"
+namespace_id = "805011"
+simple = { limit = 30, period = 60 }

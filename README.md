@@ -18,14 +18,14 @@ with a public landing at `/` and an Access-protected cockpit at `/app`. Both wor
 | **Rank** | Live Elo with 95% intervals, counts for Both Weak, and a visual dossier for the selected entry. A Twincast shows your result under its blind labels. |
 | **Analyze** | SVG Sankey diagrams for deck votes and settled duels, plus paired statistics. |
 
-`/app` opens the unified Deck Queue with open Twincasts first. List decks ask **Which is better?** and use the first active lens. The Judge header offers any other lenses. A list round targets `ceil(1.5 × active entries)` judgments. Verdict calls the lead converged when every entry has at least three judgments and the leader’s 95% interval clears every other entry’s interval.
+`/app` opens the unified Deck Queue. Twincasts awaiting your vote appear first, followed by list decks with a round in progress. Voted Twincasts and completed list rounds follow. List decks ask **Which is better?** and use the first active lens. The Judge header offers any other lenses. A list round targets `ceil(1.5 × active entries)` judgments. Verdict calls the lead converged when every entry has at least three judgments and the leader’s 95% interval clears every other entry’s interval.
 
 Migration `0011_conviction_voting.sql` adds conviction to both immutable vote logs. Older votes retain full weight under the original Elo schedule. Apply the migration before deploying the Worker.
 
 ```sh
 node scripts/demo-votes.mjs http://127.0.0.1:8787     # local only: reproducible demo votes so Rank and Analyze have data
-DISPLAY=:0 node scripts/verify-v2.mjs http://127.0.0.1:8787 --out artifacts/v2
-# headed Chrome: screenshots, a 12–16 s H.264 walkthrough, and a hard fail on any console/CSP/HTTP error or overflow
+DISPLAY=:0 npm run verify:browser -- http://127.0.0.1:8787 --out artifacts/v2
+# headed Chrome, desktop and phone screenshots and 12–15 s H.264 walkthroughs
 ```
 
 ## Active Folio
@@ -34,13 +34,13 @@ Verdict is specified before it is built. The Folio is the source of truth, and c
 
 | File | What it holds |
 | :--- | :--- |
-| [`intent/`](intent/) | Atomic Intent Units: one promise per file, each with numbered acceptance criteria |
-| [`PRODUCT.md`](PRODUCT.md) | What Verdict promises, compiled from `intent/` (never edited by hand) |
+| [`folio/`](folio/) | Atomic Intent Units: one promise per file, each with numbered acceptance criteria |
+| [`PRODUCT.md`](PRODUCT.md) | What Verdict promises, compiled from `folio/` (never edited by hand) |
 | [`DESIGN.md`](DESIGN.md) + [`design/tokens.json`](design/tokens.json) | How it looks, moves and feels |
 | [`.chimera/factory.yaml`](.chimera/factory.yaml) | Which standing Misty Step delivery loops this repo inherits |
 
 ```sh
-node scripts/folio.mjs build            # recompile PRODUCT.md after editing intent/
+node scripts/folio.mjs build            # recompile PRODUCT.md after editing folio/
 node scripts/folio.mjs check            # exit 1 on drift, malformed units, dangling references or a broken token contract
 node --test scripts/folio.test.mjs      # the compiler's own tests (Node >= 22, no install)
 ```
@@ -68,7 +68,7 @@ To run on the real Workers runtime (workerd + local D1) instead: `npm install`, 
 ```sh
 node scripts/folio.mjs check && npm test
 node scripts/seed.mjs check                                                          # seed SQL matches seed/lists.json
-npm install && DISPLAY=:0 node scripts/verify-browser.mjs                            # headed Chrome walkthrough
+DISPLAY=:0 npm run verify:browser -- http://127.0.0.1:8787                           # headed Chrome and signed Access simulation
 DISPLAY=:0 node scripts/verify-brand-kits.mjs [--out dir]                            # brand-kit dossier proof, all 10 companies
 DISPLAY=:0 node scripts/record-walkthrough.mjs [--out dir]                           # record a .webm + .mp4 walkthrough
 ```
@@ -79,28 +79,23 @@ determinism and the K schedule, undo-as-retraction replay, adaptive pairing rule
 the database triggers that keep the vote logs append-only. Set `SUPERCORTEX_REF` to a full reference checkout for
 additional export compatibility checks. If `EVOKE_STAGE_DIR` is set, tests can also use its bundled Elo reference.
 
-`scripts/verify-browser.mjs` drives the system Chrome (via `playwright-core`) at 1440×900 and 390×844 in light and
-dark, plus reduced motion, against a fresh in-memory server. It judges left, right and tie, stages a note, undoes,
-skips, switches lenses and lists, checks the leaderboard and all three exports, imports a list, toggles the theme,
-sweeps 320–1920px for horizontal overflow, measures touch targets and fonts, and fails on any console error, CSP
-violation, 4xx/5xx or off-origin request. Screenshots and `report.json` go to `artifacts/browser/`.
+`npm run verify:browser` requires system Chrome, `ffmpeg`, `ffprobe`, and Playwright's recorder (`npx playwright-core install ffmpeg`). Start the local Worker and seed demo votes as shown above. The verifier checks 1440×900 and 390×844 in light, dark and system themes, including reduced motion. A signed Access fixture sends the assertion only to the app shell and API and checks that the public modules hydrate the Deck Queue. The verifier fails on console errors, CSP violations, HTTP errors or horizontal overflow. It writes screenshots, two MP4s and `browser-proof.json` to `artifacts/v2/` by default.
 
 ## Use it
 
 | Intent | Keyboard | Phone |
 | :--- | :--- | :--- |
-| Choose left (top on a phone) | `←` `a` `1` | Tap the card, or **Choose** on a dossier |
-| Choose right (bottom on a phone) | `→` `b` `2` `l` | Tap the card, or **Choose** on a dossier |
-| Tie | `t` `=` `↓` | **Tie** |
-| Undo the last judgment | `u` `z` | **Undo** |
+| Clear Left, Edge Left, Both Weak, Edge Right, Clear Right | `1`, `2`, `3`, `4`, `5` | Tap the conviction control |
+| Tie (Equal) | `t` | **Tie (Equal)** |
+| Undo the last list judgment | `u` | **Undo** |
 | Stage or edit a note for this pair | `n`, type, `Enter` (`Esc` discards) | **Note** |
-| Skip this pair (nothing is recorded) | `s` `Space` | **Skip** |
+| Skip this list pair | `s` | **Skip** |
+| Inspect the brand kits and notes | `i` | **Inspect brand kit & notes** |
 | Show the keys | `?` | — |
 
 Shortcuts never fire while a text field has focus or the lightbox is open, and nothing else can swallow them: the
 handler runs in the capture phase, so a focused video, media tab or swatch never seeks, plays or clicks instead. Undo appends a `retract` record and brings back the exact pair,
-sides and note. Lenses switch from the bar. **Leaderboard** shows Elo, W–L–T, a 95% band and notes per lens, with the
-exports. **Lists & Import** switches list and lens, and imports pasted or uploaded Markdown or JSON after a preview.
+sides and note. Select a deck in **Decks** and a lens in **Judge**. **Rank** shows the Elo board, 95% intervals, Both Weak counts, dossiers and exports. **Analyze** shows vote flows. **New deck** imports pasted or uploaded Markdown or JSON after a preview.
 
 ## API
 
@@ -108,7 +103,8 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 
 | Route | What it does |
 | :--- | :--- |
-| `GET /healthz` | `{"status":"ok","service":"verdict","environment":…,"release":…,"d1":"ok"}`, unauthenticated |
+| `GET /healthz` · `GET /api/health` | `{"status":"ok","service":"verdict","environment":…,"release":…,"d1":"ok"}`, unauthenticated |
+| `POST /api/client-error` | Validates and rate limits same-origin browser error reports. Accepts an error kind and an optional known source file and position. |
 | `GET /api/session` | The judge, environment and release |
 | `GET /api/decks` · `GET /api/flows` | Unified Deck Queue and vote flows |
 | `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
@@ -167,8 +163,8 @@ Needs a Cloudflare login with Workers and D1 on the account that owns `mistystep
 npm install
 npx wrangler login
 npx wrangler d1 create verdict           # paste the printed database_id into wrangler.toml
-npm run cf:migrate                       # applies every pending migrations/*.sql (0001_init.sql … 0008_duels_and_science.sql) to the remote D1
-npx wrangler deploy --var RELEASE:$(git rev-parse --short HEAD)
+npm run cf:migrate                       # applies every pending migration to remote D1
+npm run cf:deploy                        # reports the deployed Git commit in both health endpoints
 curl -s https://verdict.mistystep.io/healthz
 ```
 
@@ -177,11 +173,22 @@ signed `Cf-Access-Jwt-Assertion`. The workspace will return 401 if either settin
 set `FRONTIER_JUDGES` as a Worker secret containing a JSON object mapping authenticated email identities to exact
 model IDs. Each Frontier seat needs a dedicated Access identity.
 
-Configure the Cloudflare Access application to allow the workspace users, and bypass Access for the exact public paths
-`/`, `/healthz`, `/index.md`, `/llms.txt`, and `/api/public/showcase`, plus `/brand/*`, `/fonts/*`, and the
-public landing files `/landing.html`, `/landing.css`, `/landing.js`, `/landing-theme.js`,
-`/landing-components.css` and `/landing-components.js`. Keep `/app`, its subpaths, legacy workspace routes and
-all other `/api/*` paths protected. The Worker independently checks this boundary.
+Configure the Cloudflare Access application to allow workspace users. Exclude these public paths from the Access gate:
+`/`, `/healthz`, `/api/health`, `/api/public/showcase`, `/api/client-error`, `/index.md`, `/llms.txt`, `/favicon.svg`,
+`/app.css`, `/app.js`, the root `/app-*.js` modules, `/duels.js`, the root `/landing*.{html,css,js}` files,
+`/brand/*`, `/fonts/*`, `/media/landing/*`, and `/gallery` and `/gallery/*`. Keep `/app`, `/app/*`, the legacy workspace
+routes, `/brand-kits/*`, private media and the remaining `/api/*` routes protected. The Worker independently enforces
+the public routes and their permitted methods, including same-origin, bounded, rate-limited `POST /api/client-error`.
+
+Worker logs and traces are enabled. Set the optional `SENTRY_DSN` with `npx wrangler secret put SENTRY_DSN` to forward
+Worker 500s and browser errors. Events carry a fixed error category and known code location when available.
+
+## Misty Step Foundations
+
+`mirari.yaml` pins the shared package, and `.mirari/receipts/foundations/` records the evidence. Run `mirari pkg verify`,
+`mirari gallery check`, and `mirari gate` in this checkout. `gallery/manifest.json` binds the screenshots and videos to the
+captured revision. After updating the captures, run `mirari gallery render`. Wrangler stages the gallery at `/gallery/`
+with same-origin styles and fonts. The deployment canary binds health evidence to a specific environment and Git SHA.
 
 
 ## Seed lists

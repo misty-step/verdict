@@ -1,6 +1,6 @@
 # Atomic Intent Units
 
-`intent/` is the source of Verdict's product intent. `PRODUCT.md` is compiled from it and is never edited by hand.
+`folio/` is the source of Verdict's product intent. `PRODUCT.md` is compiled from it and is never edited by hand.
 To change what Verdict promises, edit one unit, run `node scripts/folio.mjs build`, and commit both.
 
 ## One unit, one promise
@@ -9,7 +9,7 @@ A unit is one file holding one coherent promise: what is true, why, and how anyo
 A unit small enough to change alone is the point. A change to pairing never touches the vote log's unit.
 
 ```text
-intent/NN-slug.md        # NN orders units in PRODUCT.md (00, 01, …); slug is free text
+folio/NN-slug.md        # NN orders units in PRODUCT.md (00, 01, …); slug is free text
 ```
 
 Each unit starts with front matter and nothing else in it:
@@ -21,7 +21,7 @@ title: Adaptive pairing
 ---
 ```
 
-- `id` is 2–8 capital letters, unique across `intent/`. It prefixes every acceptance ID in the unit.
+- `id` is 2–8 capital letters, unique across `folio/`. It prefixes every acceptance ID in the unit.
 - `title` is the section heading in `PRODUCT.md`.
 - The body is present-tense Markdown. Use `###` or deeper for headings; the compiler owns `#` and `##`.
 - Acceptance criteria are list items that open with the unit's IDs, numbered from 1 without gaps:
@@ -32,7 +32,7 @@ title: Adaptive pairing
 ## Compile and check
 
 ```sh
-node scripts/folio.mjs build   # rewrite PRODUCT.md from intent/
+node scripts/folio.mjs build   # rewrite PRODUCT.md from folio/
 node scripts/folio.mjs check   # exit 1 if PRODUCT.md is stale, a unit is malformed, or design/tokens.json breaks its contract
 ```
 

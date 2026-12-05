@@ -25,6 +25,8 @@ const coverOf = (item) => {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const DEFAULT_QUESTION = "Which is better?";
+const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
+  : deck.progress.round.target > 0 && !deck.progress.round.complete;
 
 export async function listDecks(db, judge, env) {
   const decks = [];
@@ -62,9 +64,8 @@ export async function listDecks(db, judge, env) {
       href: `/app/judge/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
     });
   }
-  decks.sort((a, b) => Number(a.progress.round.complete || !a.pairs) - Number(b.progress.round.complete || !b.pairs));
   const duels = await listOpenDuelDecks(db, judge, env);
-  return [...duels, ...decks];
+  return [...duels, ...decks].sort((a, b) => Number(awaitingRound(b)) - Number(awaitingRound(a)));
 }
 
 /**

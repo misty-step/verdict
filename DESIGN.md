@@ -1,6 +1,6 @@
 # Verdict — DESIGN
 
-> Active Folio, part 2 of 2: how Verdict looks, moves and feels. `PRODUCT.md` (compiled from `intent/`) says what it
+> Active Folio, part 2 of 2: how Verdict looks, moves and feels. `PRODUCT.md` (compiled from `folio/`) says what it
 > promises. Every value named here lives in [`design/tokens.json`](design/tokens.json); `node scripts/folio.mjs check`
 > enforces its contrast and touch-target contract. Section references such as `[JUDGE-2]` point into `PRODUCT.md`.
 
