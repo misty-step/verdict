@@ -1,3 +1,4 @@
+import { validateTaste } from "./taste.mjs";
 import { blindOrder, scanProvenance, sha256 } from "./science/blind.mjs";
 import { duelLeaderboard } from "./science/elo.mjs";
 import { pairedStats } from "./science/stats.mjs";
@@ -241,7 +242,7 @@ export async function getDuel(db, id, judge, env) {
 }
 
 export async function voteOnDuel(db, id, body, judge, env) {
-  if (!onlyKeys(body, ["winner_slot", "rationale", "judge_model", "judge_family", "conviction"])
+  if (!onlyKeys(body, ["winner_slot", "rationale", "judge_model", "judge_family", "conviction", "taste_note", "taste_tags"])
       || !["A", "B", "tie"].includes(body.winner_slot) || !validConviction(body.conviction, body.winner_slot === "tie")
       || (body.rationale !== undefined && (typeof body.rationale !== "string" || body.rationale.length > 2000))) {
     bad("Choose winner_slot A, B or tie. Rationale can be up to 2,000 characters.");
@@ -267,21 +268,24 @@ export async function voteOnDuel(db, id, body, judge, env) {
     bad("The human lane accepts human judgments only.");
   }
 
+  const { taste_note, taste_tags } = validateTaste(body);
   const winner_arm = winner_slot === "tie" ? "tie" : JSON.parse(row.blind_order)[winner_slot];
   const rationale = body.rationale?.trim() || null;
   const vote_id = crypto.randomUUID();
   const created_at = new Date().toISOString();
   const fields = [vote_id, id, lane, judge, judge_family, judge_model, winner_slot, winner_arm, rationale];
-  const signature = conviction === null ? ["verdict.duel-vote/v1", ...fields, created_at]
+  const signature = taste_note || taste_tags ? ["verdict.duel-vote/v3", ...fields, conviction, taste_note, taste_tags, created_at]
+    : conviction === null ? ["verdict.duel-vote/v1", ...fields, created_at]
     : ["verdict.duel-vote/v2", ...fields, conviction, created_at];
   const signature_sha256 = Array.from(await sha256(JSON.stringify(signature)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
   const result = await db.prepare(`INSERT OR IGNORE INTO duel_votes
-    (vote_id, duel_id, lane, judge_id, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, conviction)
-    SELECT ?, id, lane, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM duels WHERE id = ? AND status = 'open'`)
-    .bind(vote_id, judge, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, conviction, id).run();
+    (vote_id, duel_id, lane, judge_id, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, conviction, taste_note, taste_tags)
+    SELECT ?, id, lane, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM duels WHERE id = ? AND status = 'open'`)
+    .bind(vote_id, judge, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, conviction, taste_note, taste_tags && JSON.stringify(taste_tags), id).run();
   if (!result.meta.changes) throw new StoreError("This duel is closed or you already voted.", 409);
-  return { vote_id, winner_slot, signature_sha256, created_at, ...(conviction === null ? {} : { conviction }) };
+  return { vote_id, winner_slot, signature_sha256, created_at, ...(conviction === null ? {} : { conviction }),
+    ...(taste_note ? { taste_note } : {}), ...(taste_tags ? { taste_tags } : {}) };
 }
 
 export async function settleDuel(db, id, judge, env) {

@@ -126,7 +126,7 @@ async function judgeControls(page) {
   await page.locator(".conviction").waitFor();
   assert.deepEqual(await page.locator(".conviction button span").allTextContents(), buttons);
   await page.locator("#progress-bar").waitFor();
-  assert.match(await page.locator("#progress-line").textContent(), /Pair \d+ of \d+/);
+  assert.match(await page.locator("#progress-line").textContent(), /\d+ \/ \d+ (duels|pairs) remaining/);
 }
 
 const devices = [{}, { viewport: MOBILE, mobile: true }];
@@ -304,8 +304,9 @@ async function record(device) {
     await pause(850);
     const duelVote = page.waitForResponse((response) => /\/api\/duels\/.*\/vote$/.test(response.url()));
     await page.keyboard.press("2");
+    await page.keyboard.press("Enter");
     assert.equal((await duelVote).status(), 201);
-    await page.getByRole("heading", { name: "Round complete" }).waitFor();
+    await page.getByText("Edge Left recorded", { exact: false }).first().waitFor();
     await pause(700);
     await check();
     await page.locator('[data-deck-tab="companies/aesthetic"]').click();
@@ -319,6 +320,7 @@ async function record(device) {
     await page.locator(".disclosure-toggle").first().click();
     const listVote = page.waitForResponse((response) => /\/api\/lists\/.*\/votes$/.test(response.url()));
     await page.keyboard.press("3");
+    await page.keyboard.press("Enter");
     assert.equal((await listVote).status(), 201);
     await page.locator('#verbs [data-view="rank"]').click();
     await page.locator("table.board .weak-count").first().waitFor();

@@ -160,6 +160,26 @@ function binomialP(k, n) {
 
 const percent = (x) => `${Math.round(x * 100)}%`;
 
+const VERDICTS = { left: "Left win", right: "Right win", control: "Control win", treatment: "Treatment win",
+  tie: "Tie", both_weak: "Both weak" };
+
+function tastePanel(taste) {
+  const tags = taste.taste_tag_summary.filter(({ total }) => total);
+  const notes = taste.votes.filter((vote) => vote.taste_note).slice(0, 10);
+  return h("section", { class: "panel taste-panel", "aria-labelledby": "taste-title" },
+    h("div", { class: "panel-head" }, h("h2", { class: "panel-title", id: "taste-title" }, "Taste tag frequencies"),
+      h("a", { class: "pill small", href: "/api/export/taste.json", download: true }, "Export JSON")),
+    tags.length ? h("dl", { class: "taste-frequency" }, ...tags.map(({ tag, total, verdicts }) =>
+      h("div", {}, h("dt", {}, tag, h("span", { class: "taste-count" }, total)),
+        h("dd", {}, Object.entries(verdicts).map(([outcome, count]) => `${VERDICTS[outcome]} ${count}`).join(" · ")))))
+      : h("p", { class: "panel-sub" }, "No critique tags yet."),
+    h("h3", { class: "taste-notes-title" }, "Recent taste notes"),
+    notes.length ? h("ul", { class: "taste-notes" }, ...notes.map((vote) =>
+      h("li", {}, h("p", {}, vote.taste_note),
+        h("span", {}, [vote.title, VERDICTS[vote.conviction === "both_weak" ? "both_weak" : vote.outcome], ...vote.taste_tags ?? []].join(" · ")))))
+      : h("p", { class: "panel-sub" }, "No taste notes yet."));
+}
+
 export async function showAnalyze(main, { api, isCurrent }) {
   const filterState = { judge: "all", outcome: "side", focus: null };
   const page = h("section", { class: "page analyze", "aria-labelledby": "analyze-title" },
@@ -200,7 +220,7 @@ export async function showAnalyze(main, { api, isCurrent }) {
     h("p", { class: "panel-sub" }, "Settled duels only: open duels stay blind. Control and Treatment are revealed at settlement."),
     duelHost, duelTable);
 
-  page.lastChild.replaceWith(stats, deckPanel, duelPanel,
+  page.lastChild.replaceWith(tastePanel(flows.taste), stats, deckPanel, duelPanel,
     h("section", { class: "panel", "aria-label": "Paired statistics" },
       h("div", { class: "panel-head" }, h("h2", { class: "panel-title" }, "Paired statistics")),
       scienceTables(sci),

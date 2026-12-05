@@ -1,4 +1,5 @@
 // Export formats, as pure functions over log records. PRODUCT.md *The vote log* and *Interop and headless use*.
+import { TASTE_TAGS } from "./taste.mjs";
 import { liveVotes, replayElo } from "./elo.mjs";
 
 /**
@@ -17,7 +18,7 @@ export function votesJsonl(records, { list }) {
     if (r.conviction) rec.conviction = r.conviction;
     if (Number.isInteger(r.ms)) rec.ms = r.ms;
     if (r.note) rec.note = r.note;
-    return rec;
+    return { ...rec, ...tasteFields(r) };
   });
   return lines.map((l) => JSON.stringify(l)).join("\n") + (lines.length ? "\n" : "");
 }
@@ -80,7 +81,7 @@ export function eloDeck(records, { list, lens, title, k = 32, items, activeIds, 
     const [winner, loser] = leftWon ? [v.left, v.right] : [v.right, v.left];
     const before = leftWon ? { winner: t.before.left, loser: t.before.right } : { winner: t.before.right, loser: t.before.left };
     const after = leftWon ? { winner: t.after.left, loser: t.after.right } : { winner: t.after.right, loser: t.after.left };
-    return { seq: i + 1, at: v.at, winner, loser, tie, k, before, after, ...(v.note ? { note: v.note } : {}) };
+    return { seq: i + 1, at: v.at, winner, loser, tie, k, before, after, ...(v.note ? { note: v.note } : {}), ...tasteFields(v) };
   });
   const createdAt = items.reduce((min, it) => (it.createdAt < min ? it.createdAt : min), now);
   return {
@@ -95,5 +96,33 @@ export function eloDeck(records, { list, lens, title, k = 32, items, activeIds, 
       return { id: it.id, title: it.title, meta: it.meta ?? {}, rating: r.rating, wins: r.wins, losses: r.losses, ties: r.ties, matches: r.games, addedAt: it.createdAt };
     }),
     votes: deckVotes,
+    ...(votes.some((v) => v.taste_tags?.length) ? { taste_tag_summary: tasteTagSummary(votes) } : {}),
   };
+}
+
+export function tasteFields({ taste_note, taste_tags }) {
+  return {
+    ...(taste_note ? { taste_note } : {}),
+    ...(taste_tags?.length ? { taste_tags } : {}),
+  };
+}
+
+// A tag describes the whole comparison, so count the vote's verdict without guessing which candidate the chip describes.
+export function tasteTagSummary(votes) {
+  return TASTE_TAGS.map((tag) => {
+    const verdicts = {};
+    let total = 0;
+    for (const vote of votes) {
+      if (!vote.taste_tags?.includes(tag)) continue;
+      const verdict = vote.conviction === "both_weak" ? "both_weak" : vote.outcome;
+      verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
+      total += 1;
+    }
+    return { tag, total, verdicts };
+  }).sort((a, b) => b.total - a.total);
+}
+
+export function tasteExport(votes) {
+  votes.sort((a, b) => b.at.localeCompare(a.at));
+  return { schema: "verdict.taste/v1", votes, taste_tag_summary: tasteTagSummary(votes) };
 }

@@ -282,3 +282,32 @@ test("the public preview leaves votes untouched and the workspace opens a blind 
   await page.keyboard.press("ArrowRight");
   await page.getByText("Your vote is recorded · Arm B").waitFor();
 });
+
+test("duel taste feedback persists and stays private before settlement", async (t) => {
+  const { send, sql } = client(t);
+  const old = sql.prepare("SELECT taste_note, taste_tags FROM duel_votes WHERE vote_id = 'demo-vote-1'").get();
+  assert.equal(old.taste_note, null);
+  assert.equal(old.taste_tags, null);
+  const { value: duel } = await send("/api/duels", { body: input(), judge: "creator" });
+  const path = `/api/duels/${duel.id}`;
+  const taste_note = "The footer gives me a next step.";
+  const taste_tags = ["Better footer"];
+  const payload = { winner_slot: "B", conviction: "edge", taste_note: ` ${taste_note} `, taste_tags };
+  assert.equal((await send(`${path}/vote`, { body: { ...payload, taste_tags: [true] } })).status, 400);
+  const result = await send(`${path}/vote`, { body: payload, judge: "reader" });
+  assert.equal(result.status, 201);
+  assert.equal(result.value.taste_note, taste_note);
+  assert.deepEqual(result.value.taste_tags, taste_tags);
+  const row = sql.prepare("SELECT * FROM duel_votes WHERE duel_id = ?").get(duel.id);
+  assert.equal(row.taste_note, taste_note);
+  assert.equal(row.taste_tags, JSON.stringify(taste_tags));
+  assert.equal((await send("/api/flows", { judge: "creator" })).value.taste.votes.length, 0);
+  const own = (await send("/api/export/taste.json", { judge: "reader" })).value;
+  assert.equal(own.votes[0].outcome, "right");
+  assert.deepEqual(own.taste_tag_summary[0], { tag: "Better footer", total: 1, verdicts: { right: 1 } });
+  assert.deepEqual(own.votes[0].taste_tags, taste_tags);
+  assert.equal(own.votes[0].taste_note, taste_note);
+  assert.equal((await send(`${path}/settle`, { body: {}, judge: "creator" })).status, 200);
+  const settled = (await send("/api/export/taste.json", { judge: "another-reader" })).value;
+  assert.equal(settled.votes[0].outcome, row.winner_arm === "a" ? "control" : "treatment");
+});
