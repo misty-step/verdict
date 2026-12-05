@@ -196,7 +196,8 @@ async function proxyMedia(request, env, raw) {
   if (evoke && env.EVOKE_API_TOKEN) headers.set("Authorization", `Bearer ${env.EVOKE_API_TOKEN}`);
 
   const unavailable = new HttpError(502, "Upstream media is unavailable.");
-  const fetchMedia = env.MEDIA_FETCH ?? fetch;
+  const service = artifact ? env.ARTIFACTS_SERVICE : env.EVOKE_SERVICE;
+  const fetchMedia = env.MEDIA_FETCH ?? (service ? (url, init) => service.fetch(url, init) : fetch);
   for (let hop = 0; hop <= 5; hop++) {
     let response;
     try {
