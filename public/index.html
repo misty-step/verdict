@@ -38,6 +38,7 @@
     </nav>
     <div class="bar-tools">
       <span class="judge-chip" id="judge-chip" hidden></span>
+      <button type="button" class="pill keys-trigger" id="keys-trigger" popovertarget="keys-sheet" aria-label="Keyboard shortcuts" aria-keyshortcuts="?">?</button>
       <button type="button" class="theme-cycle" data-theme-cycle aria-label="Theme: Auto. Switch to Light." title="Theme: Auto">
         <svg class="icon-auto" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M12 3.75a8.25 8.25 0 0 1 0 16.5z" fill="currentColor" stroke="none"/></svg>
         <svg class="icon-light" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
@@ -50,8 +51,8 @@
   </nav>
   <main id="main" tabindex="-1"></main>
   <div class="visually-hidden" id="live" aria-live="polite" aria-atomic="true"></div>
-  <dialog class="sheet keys-sheet" id="keys-sheet" aria-labelledby="keys-title">
-    <h2 class="sheet-title" id="keys-title">Keys</h2>
+  <section class="sheet keys-sheet" id="keys-sheet" popover aria-labelledby="keys-title">
+    <h2 class="sheet-title" id="keys-title">Keyboard shortcuts</h2>
     <dl class="keys-list">
       <div><dt><kbd>1</kbd> <kbd>Shift+←</kbd> <kbd>A</kbd></dt><dd>Clear Left</dd></div>
       <div><dt><kbd>2</kbd> <kbd>←</kbd> <kbd>a</kbd></dt><dd>Edge Left</dd></div>
@@ -60,12 +61,15 @@
       <div><dt><kbd>5</kbd> <kbd>Shift+→</kbd> <kbd>B</kbd></dt><dd>Clear Right</dd></div>
       <div><dt><kbd>t</kbd></dt><dd>Tie (Equal)</dd></div>
       <div><dt><kbd>u</kbd></dt><dd>Undo your last vote in this deck</dd></div>
-      <div><dt><kbd>n</kbd></dt><dd>Add a one-line gut note; <kbd>Enter</kbd> stages it, <kbd>Esc</kbd> discards it</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Submit selected vote</dd></div>
+      <div><dt><kbd>N</kbd></dt><dd>Focus taste note</dd></div>
+      <div><dt><kbd>D</kbd> <kbd>M</kbd></dt><dd>Desktop / Mobile preview</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Play or pause both clips</dd></div>
+      <div><dt><kbd>Z</kbd></dt><dd>Zoom both screenshots</dd></div>
       <div><dt><kbd>s</kbd></dt><dd>Skip this pair without voting</dd></div>
       <div><dt><kbd>i</kbd></dt><dd>Open or close both inspection drawers</dd></div>
       <div><dt><kbd>?</kbd></dt><dd>Show these keys</dd></div>
     </dl>
-    <form method="dialog"><button class="pill" type="submit">Close</button></form>
-  </dialog>
+  </section>
 </body>
 </html>

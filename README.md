@@ -14,13 +14,13 @@ with a public landing at `/` and an Access-protected cockpit at `/app`. Both wor
 | **Entry** | One thing to judge: hero, dark/mid-page and mobile screenshots plus a looping H.264 Motion clip on the card face, and a live link (new tab, `noopener noreferrer`). |
 | **Deck** | One default question per list, plus one deck per open Twincast. |
 | **Vote** | An append-only judgment with clear, edge or both weak conviction. |
-| **Judge** | Use `1`–`5` for Clear Left, Edge Left, Both Weak, Edge Right and Clear Right. Use `t` for an equal tie. List decks also support `u` to undo, `n` to note, `s` to skip, and `i` to inspect. |
+| **Judge** | Use `1`–`5` to select conviction, then `Enter` to submit. A click submits immediately. Use `t` for an equal tie. Use `n` to focus the taste note. List decks also support `u` to undo, `s` to skip, and `i` to inspect. |
 | **Rank** | Live Elo with 95% intervals, counts for Both Weak, and a visual dossier for the selected entry. A Twincast shows your result under its blind labels. |
-| **Analyze** | SVG Sankey diagrams for deck votes and settled duels, plus paired statistics. |
+| **Analyze** | SVG Sankey diagrams for deck votes and settled duels, plus paired statistics and taste feedback. |
 
 `/app` opens the unified Deck Queue. Twincasts awaiting your vote appear first, followed by list decks with a round in progress. Voted Twincasts and completed list rounds follow. List decks ask **Which is better?** and use the first active lens. The Judge header offers any other lenses. A list round targets `ceil(1.5 × active entries)` judgments. Verdict calls the lead converged when every entry has at least three judgments and the leader’s 95% interval clears every other entry’s interval.
 
-Migration `0011_conviction_voting.sql` adds conviction to both immutable vote logs. Older votes retain full weight under the original Elo schedule. Apply the migration before deploying the Worker.
+Migration `0011_conviction_voting.sql` adds conviction to both immutable vote logs. Older votes retain full weight under the original Elo schedule. Migration `0012_taste_notes.sql` adds optional taste fields to both logs. Apply migrations before deploying the Worker.
 
 ```sh
 node scripts/demo-votes.mjs http://127.0.0.1:8787     # local only: reproducible demo votes so Rank and Analyze have data
@@ -81,21 +81,26 @@ additional export compatibility checks. If `EVOKE_STAGE_DIR` is set, tests can a
 
 `npm run verify:browser` requires system Chrome, `ffmpeg`, `ffprobe`, and Playwright's recorder (`npx playwright-core install ffmpeg`). Start the local Worker and seed demo votes as shown above. The verifier checks 1440×900 and 390×844 in light, dark and system themes, including reduced motion. A signed Access fixture sends the assertion only to the app shell and API and checks that the public modules hydrate the Deck Queue. The verifier fails on console errors, CSP violations, HTTP errors or horizontal overflow. It writes screenshots, two MP4s and `browser-proof.json` to `artifacts/v2/` by default.
 
+Run `node scripts/verify-judging.mjs --headed` for the Twincast keyboard, media, taste and queue walkthrough. It starts an isolated local server and writes proof to `/tmp/proof/`.
+
 ## Use it
 
 | Intent | Keyboard | Phone |
 | :--- | :--- | :--- |
-| Clear Left, Edge Left, Both Weak, Edge Right, Clear Right | `1`, `2`, `3`, `4`, `5` | Tap the conviction control |
+| Clear Left, Edge Left, Both Weak, Edge Right, Clear Right | `1`–`5`, then `Enter` | Tap the conviction control once |
 | Tie (Equal) | `t` | **Tie (Equal)** |
 | Undo the last list judgment | `u` | **Undo** |
-| Stage or edit a note for this pair | `n`, type, `Enter` (`Esc` discards) | **Note** |
+| Write an optional taste note | `n`, type, `Enter` to submit a selected vote or `Esc` to leave the field | Taste note input |
+| Switch both previews | `d` / `m` | **Desktop** / **Mobile** |
+| Play or pause both clips | `Space` | **Play / pause** |
+| Zoom both screenshots | `z`, `Esc` to close | Tap a screenshot |
 | Skip this list pair | `s` | **Skip** |
 | Inspect the brand kits and notes | `i` | **Inspect brand kit & notes** |
-| Show the keys | `?` | — |
+| Show keyboard shortcuts | `?` | **?** |
 
 Shortcuts never fire while a text field has focus or the lightbox is open, and nothing else can swallow them: the
 handler runs in the capture phase, so a focused video, media tab or swatch never seeks, plays or clicks instead. Undo appends a `retract` record and brings back the exact pair,
-sides and note. Select a deck in **Decks** and a lens in **Judge**. **Rank** shows the Elo board, 95% intervals, Both Weak counts, dossiers and exports. **Analyze** shows vote flows. **New deck** imports pasted or uploaded Markdown or JSON after a preview.
+sides and note. Select a deck in **Decks** and a lens in **Judge**. **Rank** shows the Elo board, 95% intervals, Both Weak counts, dossiers and exports. **Analyze** shows vote flows, taste tags by verdict, and recent notes. Open-duel feedback is visible to its judge until settlement. **New deck** imports pasted or uploaded Markdown or JSON after a preview.
 
 ## API
 
@@ -106,11 +111,12 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | `GET /healthz` · `GET /api/health` | `{"status":"ok","service":"verdict","environment":…,"release":…,"d1":"ok"}`, unauthenticated |
 | `POST /api/client-error` | Validates and rate limits same-origin browser error reports. Accepts an error kind and an optional known source file and position. |
 | `GET /api/session` | The judge, environment and release |
-| `GET /api/decks` · `GET /api/flows` | Unified Deck Queue and vote flows |
+| `GET /api/decks` · `GET /api/flows` | Unified Deck Queue and vote flows, including taste analysis |
+| `GET /api/export/taste.json` | Visible taste votes and tag frequencies by verdict |
 | `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
 | `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`; `preview: true` writes nothing; importing into an existing `list` syncs ([LIST-3]) |
 | `GET /api/lists/:list/lenses/:lens/pair` | The next pair (blind: no ratings) and progress; `?skip=a~b` asks for a different one |
-| `POST /api/lists/:list/lenses/:lens/votes` | `{left, right, outcome: left\|right\|tie\|both_weak, conviction?, note?, ms?}` → the vote and the next pair |
+| `POST /api/lists/:list/lenses/:lens/votes` | `{left, right, outcome: left\|right\|tie\|both_weak, conviction?, note?, ms?, taste_note?, taste_tags?}` → the vote and the next pair |
 | `POST /api/lists/:list/lenses/:lens/undo` | Retracts the judge's latest live vote in the lens and returns the restored pair |
 | `GET /api/lists/:list/lenses/:lens/leaderboard` | Elo leaderboard; `?judge=all` pools every judge |
 | `GET /api/lists/:list/votes.jsonl` | The whole log as `verdict.vote/v1` records |
@@ -125,10 +131,12 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | :--- | :--- |
 | `POST /api/duels` | `{title, lane, varied_factor, base_sha?, arm_a_manifest, arm_b_manifest}` |
 | `GET /api/duels` · `GET /api/duels/:id` | Blinded slots, the visible comparison, and the current judge's vote. Settled duels include full arm manifests. |
-| `POST /api/duels/:id/vote` | `{winner_slot: "A" \| "B" \| "tie", conviction?, rationale?, judge_model?, judge_family?}` |
+| `POST /api/duels/:id/vote` | `{winner_slot: "A" \| "B" \| "tie", conviction?, rationale?, judge_model?, judge_family?, taste_note?, taste_tags?}` |
 | `POST /api/duels/:id/settle` | The creator sends `{}` to close an open duel with votes and reveal the arms. |
 | `GET /api/science` | Elo leaderboards per lane and varied factor, and paired comparisons per ordered control/treatment contrast. |
 | `GET /api/public/showcase` | Fixed demo duel and statistics from a seeded experiment. |
+
+Both voting APIs accept a one-line `taste_note` up to 280 characters and `taste_tags` as an array of supported labels from `GET /api/session`. Tags summarize the verdict across the comparison.
 
 Use `human` or `frontier_agent` for `lane`. Both manifests must provide `builder_family`, a `factors` object of
 named string values, and a plain-text `payload: {title, body}`. Optional `builder_model` and `builder_id` provide

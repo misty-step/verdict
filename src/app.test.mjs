@@ -66,7 +66,7 @@ test("app shell styles, fonts and the recursive module graph load without an Acc
   }
   assert.ok(seen.has("/app.js"), "the shell loads the app entry module");
   for (const path of ["/app", "/app/", "/app/analyze", "/index.html", "/api", "/api/session", "/api/decks",
-    "/api/client-error", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/",
+    "/api/client-error", "/api/export/taste.json", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/",
     "/gallery/%2e%2e%2fbrand-kits/warp/kit.json"]) {
     assert.equal((await c.get(path)).status, 401, path);
   }
@@ -335,7 +335,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0011 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0011 databases", async () => {
+test("migrations 0005..0012 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0012 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -351,17 +351,17 @@ test("migrations 0005..0011 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql"]);
 
-  // (b) Fresh D1 applying 0001..0011 from scratch.
+  // (b) Fresh D1 applying 0001..0012 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0011", upgraded], ["fresh 0001..0011", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0012", upgraded], ["fresh 0001..0012", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
@@ -648,4 +648,37 @@ test("with Access JWT verification configured, only a valid signed token names t
 
   assert.equal(certFetches, 1, "certs are cached between requests");
   assert.equal((await c.get("/healthz")).status, 200, "/healthz needs no identity");
+});
+
+test("taste feedback round-trips through ranking votes, undo and JSON exports", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  const vote = { left: pair.left.id, right: pair.right.id, outcome: "left" };
+  for (const invalid of [{ taste_note: 42 }, { taste_note: "first\nsecond" }, { taste_note: "a".repeat(281) },
+    { taste_tags: '["Brand fit"]' }, { taste_tags: ["Unsupported"] }, { taste_tags: Array(7).fill("Brand fit") }]) {
+    assert.equal((await c.post(`${LENS}/votes`, { ...vote, ...invalid })).status, 400);
+  }
+  const legacy = await c.post(`${LENS}/votes`, { ...vote, note: "Original note" });
+  assert.equal(legacy.status, 201);
+  assert.equal(legacy.json.vote.note, "Original note");
+  assert.equal(legacy.json.vote.taste_note, undefined);
+  const taste_note = "The headline names the buyer.";
+  const taste_tags = ["Clearer offer", "Brand fit"];
+  const saved = await c.post(`${LENS}/votes`, { ...vote, taste_note: `  ${taste_note}  `, taste_tags: [...taste_tags, "Brand fit"] });
+  assert.equal(saved.status, 201);
+  assert.equal(saved.json.vote.taste_note, taste_note);
+  assert.deepEqual(saved.json.vote.taste_tags, taste_tags);
+  const rows = c.sql("SELECT taste_note, taste_tags FROM votes ORDER BY id");
+  assert.deepEqual(rows.map((r) => [r.taste_note, r.taste_tags]), [[null, null], [taste_note, JSON.stringify(taste_tags)]]);
+  const log = (await c.get("/api/lists/companies/votes.jsonl")).text.trim().split("\n").map(JSON.parse);
+  assert.equal(log.at(-1).taste_note, taste_note);
+  assert.deepEqual(log.at(-1).taste_tags, taste_tags);
+  const { votes, taste_tag_summary } = (await c.get(`${LENS}/export/elo.json`)).json;
+  assert.equal(votes.at(-1).taste_note, taste_note);
+  assert.deepEqual(votes.at(-1).taste_tags, taste_tags);
+  assert.deepEqual(taste_tag_summary[0], { tag: "Clearer offer", total: 1, verdicts: { left: 1 } });
+  assert.equal((await c.get("/api/export/taste.json")).json.votes[0].taste_note, taste_note);
+  const undone = await c.post(`${LENS}/undo`);
+  assert.equal(undone.json.retracted.taste_note, taste_note);
+  assert.deepEqual((await c.get("/api/export/taste.json")).json.votes, []);
 });

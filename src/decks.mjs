@@ -1,8 +1,9 @@
 // The Deck Queue projects one default lens per list and every open blind duel.
+import { tasteExport, tasteFields } from "./export.mjs";
 import { listOpenDuelDecks } from "./duels.mjs";
 import { isBothWeak, liveVotes, pairKey, progress, roundProgress } from "./elo.mjs";
 import { isAestheticList } from "./import.mjs";
-import { getList, getRecords, lensItems, listLists } from "./store.mjs";
+import { getList, getRecords, lensItems, listLists, tasteFromRow } from "./store.mjs";
 
 /** A judge is `frontier` when it is a Frontier seat or a service identity, else `human`. */
 export const judgeKind = (judge, frontierJudges = {}) =>
@@ -72,9 +73,10 @@ export async function listDecks(db, judge, env) {
  * Vote flows for the Analyze view: one row per live deck vote (judge kind → deck → side → winning entry) plus one
  * row per settled duel vote (lane → varied factor → control/treatment/tie). Open duels never appear: still blind.
  */
-export async function voteFlows(db, env) {
+export async function voteFlows(db, env, judge) {
   const frontier = frontierJudges(env);
   const votes = [];
+  const tasteVotes = [];
   for (const summary of await listLists(db)) {
     const ctx = await getList(db, summary.id);
     const titles = new Map(ctx.items.map((i) => [i.id, i.title]));
@@ -83,6 +85,13 @@ export async function voteFlows(db, env) {
       const lens = lenses.get(v.lens);
       if (!lens || lens.archived) continue;
       const winner = v.outcome === "tie" ? null : v.outcome === "left" ? v.left : v.right;
+      if (v.taste_note || v.taste_tags?.length) {
+        tasteVotes.push({
+          list: ctx.list.id, lens: lens.id, title: `${ctx.list.title} · ${lens.title}`,
+          left: v.left, right: v.right, outcome: v.outcome, conviction: v.conviction,
+          at: v.at, ...tasteFields(v),
+        });
+      }
       votes.push({
         deck: `${ctx.list.id}/${lens.id}`,
         deckTitle: `${ctx.list.title} · ${lens.title}`,
@@ -102,5 +111,18 @@ export async function voteFlows(db, env) {
     outcome: row.winner_arm === "a" ? "control" : row.winner_arm === "b" ? "treatment" : "tie",
     ...(isBothWeak(row) ? { conviction: "both_weak" } : {}),
   }));
-  return { votes, duels };
+  // A judge can see their own open-duel feedback, with only the original blind side attached.
+  const tasteRows = await db.prepare(`SELECT d.id, d.title, d.status, v.winner_slot, v.winner_arm, v.conviction,
+      v.created_at, v.taste_note, v.taste_tags
+    FROM duels d JOIN duel_votes v ON v.duel_id = d.id
+    WHERE (d.status = 'settled' OR v.judge_id = ?) AND (v.taste_note IS NOT NULL OR v.taste_tags IS NOT NULL)`)
+    .bind(judge ?? null).all();
+  for (const row of tasteRows.results) {
+    const outcome = row.winner_slot === "tie" ? "tie"
+      : row.status === "settled" ? (row.winner_arm === "a" ? "control" : "treatment")
+      : (row.winner_slot === "A" ? "left" : "right");
+    tasteVotes.push({ duel: row.id, title: row.title, at: row.created_at, outcome,
+      conviction: row.conviction, ...tasteFromRow(row) });
+  }
+  return { votes, duels, taste: tasteExport(tasteVotes) };
 }

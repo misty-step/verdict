@@ -45,6 +45,13 @@ function lensFromRow(r, listId = r.list_id) {
 }
 
 /** A log row as an engine record (src/elo.mjs). `seq` is the table's order of record. */
+export function tasteFromRow(row) {
+  return {
+    ...(row.taste_note == null ? {} : { taste_note: row.taste_note }),
+    ...(row.taste_tags == null ? {} : { taste_tags: JSON.parse(row.taste_tags) }),
+  };
+}
+
 export function recordFromRow(r) {
   return {
     seq: r.id,
@@ -56,6 +63,7 @@ export function recordFromRow(r) {
     outcome: r.outcome,
     ...(r.conviction == null ? {} : { conviction: r.conviction }),
     note: r.note,
+    ...tasteFromRow(r),
     ms: r.ms,
     retracts: r.retracts,
     at: r.created_at,
@@ -115,12 +123,12 @@ export async function getRecords(db, listId, lensId = null) {
   return (await stmt.all()).results.map(recordFromRow);
 }
 
-export async function appendVote(db, { listId, lensId, judge, left, right, outcome, conviction = null, note = null, ms = null, now = new Date() }) {
+export async function appendVote(db, { listId, lensId, judge, left, right, outcome, conviction = null, note = null, taste_note = null, taste_tags = null, ms = null, now = new Date() }) {
   const row = await db
     .prepare(
-      "INSERT INTO votes (list_id, lens_id, kind, left_id, right_id, outcome, conviction, note, judge, ms, created_at) VALUES (?, ?, 'vote', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+      "INSERT INTO votes (list_id, lens_id, kind, left_id, right_id, outcome, conviction, note, judge, ms, created_at, taste_note, taste_tags) VALUES (?, ?, 'vote', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
     )
-    .bind(listId, lensId, left, right, outcome, conviction, note, judge, ms, now.toISOString())
+    .bind(listId, lensId, left, right, outcome, conviction, note, judge, ms, now.toISOString(), taste_note, taste_tags && JSON.stringify(taste_tags))
     .first();
   return recordFromRow(row);
 }

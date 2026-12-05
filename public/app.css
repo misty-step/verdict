@@ -195,8 +195,6 @@ kbd svg { width: 12px; height: 12px; }
 .prompt-meta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--soft); }
 .progress-line { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .progress-pill { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 6px 9px; border-radius: 999px; background: var(--wash); color: var(--cobalt-ink); }
-.staged-note { font-style: italic; color: var(--ink); }
-.note-form input { width: min(640px, 100%); min-height: 42px; padding: 0 14px; border: 1px solid var(--cobalt); border-radius: 999px; background: var(--surface); }
 
 .stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; min-height: 320px; }
 .stage.arrive > .card { animation: arrive 380ms var(--ease) both; }
@@ -312,7 +310,6 @@ kbd svg { width: 12px; height: 12px; }
 .act-both-weak.choice { background: var(--well); }
 .act.choice:hover, .act.choice:focus-visible { background: var(--wash); border-color: var(--cobalt); color: var(--cobalt-ink); }
 .act.choice:active { transform: translateY(1px); }
-.act.note-btn.staged { color: var(--cobalt-ink); }
 .card.weak { opacity: .73; }
 .legend-ack {
   position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translate(-50%, 6px); white-space: nowrap; pointer-events: none;
@@ -536,4 +533,70 @@ kbd svg { width: 12px; height: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* Judge controls */
+.keys-trigger { min-height: 34px; min-width: 34px; padding: 0; font-family: var(--mono); }
+.keys-sheet { inset: 62px var(--gutter) auto auto; margin: 0; max-height: calc(100dvh - 74px); overflow: auto; box-shadow: 0 14px 36px #0002; }
+.keys-sheet .keys-list { margin-bottom: 0; }
+.keys-sheet .keys-list div { grid-template-columns: minmax(100px, auto) 1fr; }
+.judge .prompt { max-width: none; }
+.prompt-meta { justify-content: space-between; }
+.round-progress { gap: 4px; width: min(100%, 220px); }
+.round-progress progress { height: 2px; }
+.round-progress .progress-line { font: 400 12px/1.35 var(--mono); }
+.judge-media-controls, .viewport-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.viewport-switch { gap: 2px; border: 1px solid var(--hair); border-radius: 999px; padding: 2px; background: var(--well); }
+.viewport-choice, .media-action { min-height: 30px; border-radius: 999px; padding: 0 11px; font-size: 13px; }
+.viewport-choice[aria-pressed="true"] { background: var(--surface); color: var(--cobalt-ink); }
+.media-action svg { width: 14px; height: 14px; }
+.duel-image { cursor: zoom-in; aspect-ratio: 16 / 9; background: var(--well); border-radius: var(--r-sm); overflow: hidden; }
+.duel-image img { height: 100%; max-height: none; object-fit: cover; }
+.duel-image img.is-mobile { object-fit: contain; }
+.duel-video { aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: var(--well); }
+.lightbox-media[data-tab="comparison"] { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1px; }
+.lightbox-media figure { width: 100%; min-width: 0; }
+.lightbox-media figcaption { padding: 8px 12px; color: var(--ink); background: var(--surface); overflow-wrap: anywhere; }
+.lightbox-media figure img { display: block; max-height: calc(94svh - 110px); }
+.stage.arrive > .card, .stage.return > .card { animation: arrive 150ms ease-out both; }
+.stage.arrive > .card + .card { animation-delay: 0ms; }
+.card { transition: border-color 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out, transform 150ms ease-out; }
+.choice-bar { width: min(100%, 970px); }
+.taste-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--hair); }
+.taste-bar input { flex: 1 1 225px; min-width: 0; min-height: 36px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--surface); padding: 0 10px; font-size: 16px; }
+.taste-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.taste-chip { min-height: 32px; border-radius: 999px; padding: 3px 9px; border: 1px solid var(--hair); color: var(--soft); font-size: 13px; }
+.taste-chip:hover, .taste-chip[aria-pressed="true"], .act.choice[aria-pressed="true"], .act-tie[aria-pressed="true"] {
+  border-color: var(--cobalt); color: var(--cobalt-ink); background: var(--wash);
+}
+.taste-chip, .act, .viewport-choice { transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
+.submit-choice { min-height: 32px; color: var(--cobalt-ink); font-size: 13px; }
+.legend-ack { transition: opacity 150ms ease-out, transform 150ms ease-out; }
+.taste-panel { margin-bottom: 16px; }
+.taste-frequency { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.taste-frequency > div { padding: 10px 12px; border: 1px solid var(--hair); border-radius: var(--r-sm); }
+.taste-frequency dt { display: flex; justify-content: space-between; gap: 6px; font-weight: 500; }
+.taste-count { color: var(--cobalt-ink); font: 500 14px/1.65 var(--mono); }
+.taste-frequency dd, .taste-notes li span { color: var(--soft); font-size: 13px; }
+.taste-notes-title { margin-top: 16px; font: 400 22px/1.3 var(--serif); }
+.taste-notes li { padding: 8px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+
+@media (min-width: 760px) {
+  .judge .dossier .entry-face { max-height: min(34vh, 380px); }
+  .duel-card .entry-meta { padding-block: 12px; }
+  .duel-image { height: min(25vh, 240px); }
+  .duel-video { height: min(17vh, 165px); object-fit: cover; object-position: top; }
+}
+@media (max-width: 759.98px) {
+  .bar-tools { gap: 4px; }
+  .keys-sheet { inset-inline-end: 12px; }
+  .taste-chip { padding-inline: 8px; font-size: 12px; }
+  .judge .prompt-meta { gap: 8px; }
+  .duel-card .entry-meta { min-height: 76px; }
+  .duel-card .entry-id { display: grid; gap: 4px; }
+  .duel-card .card-title { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage.arrive > .card, .stage.return > .card { animation: none; }
+  .card, .taste-chip, .act, .viewport-choice, .legend-ack { transition: none; }
 }

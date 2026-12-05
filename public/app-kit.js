@@ -126,9 +126,9 @@ export function roleLabel(role) {
 }
 
 /** A muted, looping H.264 clip. Never keeps keyboard focus after a pointer interaction: keys belong to judging. */
-export function motionVideo(src, { poster, label, controls = true, autoplay = false, className = "media-video" } = {}) {
+export function motionVideo(src, { poster, label, controls = true, autoplay = false, preload = autoplay ? "auto" : "metadata", className = "media-video" } = {}) {
   const video = h("video", {
-    class: className, src, muted: true, loop: true, playsinline: true, controls, preload: autoplay ? "auto" : "metadata",
+    class: className, src, muted: true, loop: true, playsinline: true, controls, preload,
     poster, "aria-label": label, disablepictureinpicture: true, controlslist: "nodownload noremoteplayback",
   });
   video.muted = true; // the attribute alone does not mute a node created from script
@@ -216,3 +216,32 @@ export function liveLink(url, label, className = "site-link") {
 }
 
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function toggleSyncedVideos(stage) {
+  const videos = [...stage.querySelectorAll("video")].filter((video) => video.getClientRects().length > 0);
+  if (!videos.length) return;
+  if (videos.some((video) => !video.paused)) {
+    for (const video of videos) video.pause();
+    return;
+  }
+  const duration = (video) => video.duration || Infinity;
+  const leader = videos.reduce((shortest, video) => duration(video) < duration(shortest) ? video : shortest);
+  const start = leader.currentTime < duration(leader) - 0.1 ? leader.currentTime : 0;
+  for (const video of videos) {
+    video.currentTime = start;
+    video.play().catch(() => {});
+  }
+  if (videos.length < 2) return;
+
+  // Anchor the shared timeline to the shortest clip, including when it loops.
+  const followers = videos.filter((video) => video !== leader);
+  const playing = new AbortController();
+  const options = { signal: playing.signal };
+  for (const video of videos) video.addEventListener("pause", () => playing.abort(), options);
+  leader.addEventListener("timeupdate", () => {
+    if (!leader.isConnected) return playing.abort();
+    for (const video of followers) {
+      if (!video.seeking && Math.abs(video.currentTime - leader.currentTime) > 0.1) video.currentTime = leader.currentTime;
+    }
+  }, options);
+}

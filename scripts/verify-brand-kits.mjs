@@ -72,7 +72,7 @@ async function inspectDossier(page, side, combo) {
   for (const tab of ["mid", "mobile", "motion", "hero"]) {
     await tap(`${sel} .media-tab[data-tab=${tab}]`);
     if (tab === "motion") {
-      const ready = await page.waitForFunction((s) => { const v = document.querySelector(`${s} .media-frame video`); return v && v.readyState >= 2 && v.videoWidth > 0 ? { readyState: v.readyState, w: v.videoWidth, muted: v.muted, loop: v.loop, playsInline: v.playsInline, controls: v.controls, preload: v.getAttribute("preload"), src: v.currentSrc } : false; }, sel, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
+      const ready = await page.waitForFunction((s) => { const v = document.querySelector(`${s} .media-frame video`); return v && v.readyState >= 2 && v.videoWidth > 0 && !v.paused && v.currentTime > 0 ? { readyState: v.readyState, w: v.videoWidth, muted: v.muted, loop: v.loop, playsInline: v.playsInline, controls: v.controls, preload: v.getAttribute("preload"), src: v.currentSrc } : false; }, sel, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
       media.motion = ready;
     } else {
       const img = await page.waitForFunction((s) => { const i = document.querySelector(`${s} .media-frame img`); return i && i.complete && i.naturalWidth > 0 ? { w: i.naturalWidth, h: i.naturalHeight, src: i.currentSrc } : false; }, sel, { timeout: 8000 }).then((h) => h.jsonValue()).catch(() => null);
@@ -91,14 +91,14 @@ async function inspectDossier(page, side, combo) {
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   const specLabels = details.spec.map((s) => s.label);
   const expectedType = COMPANIES.get(id).typography;
-  const expectedLabels = ["Display", ...(expectedType.h2 ? ["Heading"] : []), "Body", ...(expectedType.code ? ["Mono"] : [])];
+  const expectedLabels = ["Display", ...(expectedType.h2 ? ["Heading"] : []), "Body", "Mono"];
   const ok = {
     hero: media.hero?.w === 1440, mid: media.mid?.w === 1440, mobile: media.mobile?.w === 390,
-    motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && media.motion.controls && media.motion.preload === "metadata"),
+    motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && media.motion.controls && media.motion.preload === "auto"),
     dots: details.dots === 4,
     palette: details.swatches.length >= 2 && details.swatches.every((s) => /^#[0-9a-f]{6}$/.test(s.hex) && s.bg === rgb(s.hex) && s.role),
     roles: ["Background", "Surface", "Ink"].every((r) => details.swatches.some((s) => s.role === r)),
-    type: expectedLabels.join() === specLabels.join() && details.spec.every((s) => s.meta && s.family),
+    type: expectedLabels.join() === specLabels.join() && details.spec.every((s) => s.label === "Mono" && !expectedType.code ? !s.family : s.meta && s.family),
     link: /^https:\/\//.test(details.link.href) && details.link.target === "_blank" && /noopener/.test(details.link.rel) && /noreferrer/.test(details.link.rel),
   };
   const bad = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
@@ -155,7 +155,7 @@ async function run(browser, combo) {
       }
       if (seen.size === COMPANIES.size) break;
       const pair = await pairKey(page);
-      if (combo.touch) await page.tap(".thumb-bar [data-action=skip]");
+      if (combo.touch) await page.tap("#legend [data-action=skip]");
       else await page.keyboard.press("s");
       await nextPair(page, pair);
     }
@@ -167,10 +167,10 @@ async function run(browser, combo) {
       let pair = await pairKey(page);
       await ensureDrawerOpen(page, "left", combo);
       await page.click("#stage .card[data-side=left] .media-tab[data-tab=motion]");
-      await page.waitForFunction(() => { const v = document.querySelector("#stage .card[data-side=left] video"); return v?.readyState >= 2 && v.currentTime > 1; }, null, { timeout: 8000 });
+      await page.waitForFunction(() => { const v = document.querySelector("#stage .card[data-side=left] .media-frame video"); return v?.readyState >= 2 && v.currentTime > 1; }, null, { timeout: 8000 });
       await page.screenshot({ path: join(SCREENS, combo.name === "desktop-light" ? "motion-tab.png" : `${combo.name}-motion-tab.png`) });
-      await page.focus("#stage .card[data-side=left] video");
-      const t0 = await page.$eval("#stage .card[data-side=left] video", (v) => v.currentTime);
+      await page.focus("#stage .card[data-side=left] .media-frame video");
+      const t0 = await page.$eval("#stage .card[data-side=left] .media-frame video", (v) => v.currentTime);
       await page.keyboard.press("ArrowLeft");
       const judged = pair;
       pair = await nextPair(page, judged);
@@ -199,9 +199,9 @@ async function run(browser, combo) {
       check(combo.name, "A chooses left", (await log(base)).at(-1).winner === restored.split("~")[0]);
 
       // ---- Click voting ----
-      await page.click("#stage .card[data-side=right] .choose");
+      await page.click("#legend [data-action=edge-right]");
       const after = await nextPair(page, pair);
-      check(combo.name, "clicking Choose on the right card votes right", (await log(base)).at(-1).winner === pair.split("~")[1]);
+      check(combo.name, "clicking Edge Right votes right", (await log(base)).at(-1).winner === pair.split("~")[1]);
 
       // ---- Swatch copy ----
       await ensureDrawerOpen(page, "left", combo);
@@ -229,14 +229,14 @@ async function run(browser, combo) {
       await nextPair(page, after);
       check(combo.name, "→ votes again once the lightbox is closed", (await log(base)).length === before + 1);
     } else {
-      // ---- Phone: tap voting through Choose and the thumb bar ----
+      // ---- Phone: tap voting through the conviction bar ----
       let pair = await pairKey(page);
-      await page.tap("#stage .card[data-side=right] .choose");
+      await page.tap("#legend [data-action=edge-right]");
       const next = await nextPair(page, pair);
-      check(combo.name, "tapping Choose on the second dossier votes right", (await log(base)).at(-1)?.winner === pair.split("~")[1]);
-      await page.tap(".thumb-bar [data-action=tie]");
+      check(combo.name, "tapping Edge Right votes right", (await log(base)).at(-1)?.winner === pair.split("~")[1]);
+      await page.tap("#legend [data-action=tie]");
       await nextPair(page, next);
-      check(combo.name, "Tie from the thumb bar", (await log(base)).at(-1)?.tie === true);
+      check(combo.name, "Tie from the conviction bar", (await log(base)).at(-1)?.tie === true);
       await ensureDrawerOpen(page, "left", combo);
       await page.tap("#stage .card[data-side=left] .media-expand");
       await page.waitForFunction(() => { const i = document.querySelector("#lightbox[open] img"); return i && i.complete && i.naturalWidth > 0; });
