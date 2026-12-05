@@ -338,7 +338,7 @@ export function visualProof(meta) {
  */
 export function isAestheticList(list, lenses = list?.lenses ?? []) {
   if (!list) return false;
-  if (list.visual === true) return true;
+  if (list.visual === true || (list.kind ?? list.meta?.kind) === "visual") return true;
   const names = [list.id, list.title, ...lenses.flatMap((l) => [l?.id, l?.title])];
   return names.some((s) => typeof s === "string" && /aesthetic/i.test(s));
 }

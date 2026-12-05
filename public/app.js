@@ -59,6 +59,7 @@ function resolveDeck(listId, lensId) {
     if (!lens || lens.id === primary.lens) return primary;
     return { ...primary, id: `${listId}/${lens.id}`, lens: lens.id, title: lens.title, question: lens.question, href: judgePath(listId, lens.id) };
   }
+  if (listId) return null;
   const last = store.get("deck");
   return decks.find((d) => d.id === last) ?? decks.find(awaitingRound) ?? decks[0] ?? null;
 }
@@ -243,17 +244,17 @@ function deckCard(d, index) {
   return h("article", { class: `deck-card${waiting ? "" : " is-done"}`, "data-deck": d.id },
     covers,
     h("div", { class: "deck-body" },
-      h("ul", { class: "deck-tags", "aria-label": "Tags" }, ...d.tags.map((t) => h("li", {}, t))),
+      h("ul", { class: "deck-tags", "aria-label": "Tags" }, ...(d.initiative ? [plural(d.entries, "candidate")] : d.tags).map((t) => h("li", {}, t))),
       h("h3", { class: "deck-question" },
-        h("a", { href: d.href, "data-link": true, class: "deck-link" }, d.question)),
-      d.duel ? null : h("p", { class: "deck-meta" }, d.collection),
+        h("a", { href: d.href, "data-link": true, class: "deck-link" }, d.initiative ? d.collection : d.question)),
+      d.duel ? null : h("p", { class: "deck-meta" }, d.initiative ? d.question : d.collection),
       h("div", { class: "deck-progress" },
         h("span", { class: "deck-progress-bar", role: "img", "aria-label": `${pct}% of pairs judged` },
           h("span", { class: `deck-progress-fill ${presentation({ width: `${pct}%` })}` })),
-        h("span", { class: "deck-progress-text" }, status)),
+        h("span", { class: "deck-progress-text" }, d.initiative && round.target ? `${status} · ${round.label}` : status)),
       h("div", { class: "deck-actions" },
         h("a", { class: `pill ${waiting && d.canJudge !== false ? "primary" : ""}`, href: d.href, "data-link": true }, d.duel && (!waiting || !d.canJudge) ? "View duel" : waiting ? "Judge" : "Open deck", h("span", { "aria-hidden": "true" }, " →")),
-        d.kind === "ranking" ? h("a", { class: "pill quiet", href: rankPath(d.list, d.lens), "data-link": true }, "Rank") : null)));
+        d.kind === "ranking" ? h("a", { class: "pill quiet", href: d.rank_href ?? rankPath(d.list, d.lens), "data-link": true }, "Rank") : null)));
 }
 
 async function showDeckQueue() {
@@ -276,7 +277,10 @@ async function showDeckQueue() {
       h("div", { class: "queue-actions" },
         next ? h("a", { class: "pill primary large", href: next.href, "data-link": true, "data-queue-next": true }, "Judge next deck", h("span", { "aria-hidden": "true" }, " →")) : null,
         h("a", { class: "pill", href: "/app/new", "data-link": true }, "New deck"))),
-    h("div", { class: "deck-grid" }, ...state.decks.map(deckCard))));
+    h("div", { class: "deck-grid" }, ...state.decks.filter((d) => d.kind === "ranking").map(deckCard)),
+    state.decks.some((d) => d.kind === "duel") ? h("section", { class: "queue-duels", "aria-labelledby": "queue-duels-title" },
+      h("h2", { id: "queue-duels-title" }, "Duels"),
+      h("div", { class: "deck-grid" }, ...state.decks.filter((d) => d.kind === "duel").map(deckCard))) : null));
 }
 
 // ---- Judge ----
@@ -309,7 +313,7 @@ function buildJudge() {
     h("button", { class: "viewport-choice", type: "button", "data-mode": mode, "aria-keyshortcuts": key,
       "aria-pressed": String(state.viewport === mode), onclick: () => setViewport(mode) }, label));
   const viewport = h("div", { class: "viewport-switch", hidden: true, role: "group", "aria-label": "Preview viewport" }, ...viewportButtons);
-  const play = h("button", { class: "pill media-action", type: "button", hidden: true, "aria-keyshortcuts": "Space",
+  const play = h("button", { class: "pill media-action", type: "button", hidden: true, "aria-keyshortcuts": "P Space",
     onclick: () => toggleSyncedVideos(els.stage) }, playIcon(), "Play / pause");
   const zoom = h("button", { class: "pill media-action", type: "button", hidden: true, "aria-keyshortcuts": "Z",
     onclick: () => openComparison() }, expandIcon(), "Zoom");
@@ -366,6 +370,10 @@ async function showJudge() {
   els.stage.replaceChildren(h("div", { class: "stage-loading", "aria-hidden": "true" }, h("span"), h("span")));
   if (state.duelId) return showDuelJudge(state.duelId, guard);
   if (!deck) return renderEmpty("Choose a deck to start judging.");
+  if (deck.initiative) {
+    els.view.classList.add("duel-judge");
+    els.options.append(h("a", { class: "pill quiet", href: deck.rank_href, "data-link": true }, "View Rank →"));
+  }
   const list = currentList();
   if (list?.lenses.length > 1) {
     const select = h("select", { "aria-label": "Judging lens", class: "judge-select" },
@@ -444,7 +452,7 @@ function renderComplete(message, pair = null) {
     heading, h("p", {}, message),
     h("div", { class: "deck-actions" },
       h("a", { class: "pill primary", href: rank, "data-link": true }, "View Rankings"),
-      h("a", { class: "pill", href: next?.href ?? "/app", "data-link": true }, "Next Deck"),
+      !deck?.initiative ? h("a", { class: "pill", href: next?.href ?? "/app", "data-link": true }, "Next Deck") : null,
       pair ? h("button", { class: "pill quiet", type: "button", onclick: () => {
         state.keepJudging = true;
         renderProgress();
@@ -668,6 +676,10 @@ export function openLightbox(item, tab) {
 
 function screenshot(item, mode, fallback = true) {
   if (item.brandKit) return item.brandKit.media[mode] || (fallback ? item.brandKit.media.hero : null);
+  if (!state.duelId && item.media?.preview_url) {
+    const { preview_url, ...media } = item.media;
+    return duelScreenshot({ ...item, media }, mode, fallback);
+  }
   return duelScreenshot(item, mode, fallback);
 }
 
@@ -710,10 +722,11 @@ function hideMediaControls() {
 
 function duelCard(arm, side) {
   const titleId = `card-title-${side}`;
-  const links = arm.links ?? [];
+  const links = arm.links ?? (arm.media?.preview_url && !state.duelId
+    ? [{ href: arm.media.preview_url, label: "Open preview" }] : []);
   const imageSrc = proxyMediaUrl(screenshot(arm, state.viewport));
   const image = imageSrc ? h("img", { src: imageSrc, alt: `${side === "left" ? "Left" : "Right"} screenshot`, decoding: "async" }) : null;
-  const clip = duelClip(arm);
+  const clip = state.duelId ? duelClip(arm) : arm.media?.video;
   const visual = Boolean(image || clip);
   const sideName = side === "left" ? "Left" : "Right";
   const title = visual && /^build result$/i.test(arm.title.trim()) ? null : arm.title;
@@ -739,11 +752,14 @@ function duelCard(arm, side) {
 function showPair(pair, motion = "arrive", canVote = true) {
   state.pair = pair;
   resetTaste();
-  const visual = Boolean(screenshot(pair.left, state.viewport) || screenshot(pair.right, state.viewport));
+  const visual = [pair.left, pair.right].some((item) => screenshot(item, state.viewport) || (state.duelId ? duelClip(item) : item.media?.video));
   els.stage.className = `stage${visual ? " is-visual" : " is-text"}`;
-  const render = state.duelId ? duelCard : (item, side) => (item.brandKit ? dossierEl(item, side) : cardEl(item, side));
+  const render = (item, side) => {
+    if (state.duelId || (item.media && Object.keys(item.media).length)) return duelCard(item, side);
+    return item.brandKit ? dossierEl(item, side) : cardEl(item, side);
+  };
   els.stage.replaceChildren(render(pair.left, "left"), render(pair.right, "right"));
-  if (state.duelId) syncVideoControls(els.stage);
+  if (state.duelId || currentDeck()?.initiative) syncVideoControls(els.stage);
   els.viewport.hidden = ![pair.left, pair.right].some((item) => screenshot(item, "mobile", false));
   els.play.hidden = !els.stage.querySelector("video");
   els.zoom.hidden = !comparisonImages().length;
@@ -764,6 +780,13 @@ const eligibleDuels = () => state.decks.filter((d) => d.duel && d.canJudge);
 function renderProgress() {
   const round = state.progress?.round;
   const duels = state.duelId && round ? eligibleDuels() : null;
+  if (currentDeck()?.initiative && round?.target) {
+    els.progressBar.parentElement.hidden = false;
+    els.progressBar.max = round.target;
+    els.progressBar.value = Math.min(round.judged, round.target);
+    els.progress.textContent = `Round 1 · ${Math.min(round.judged, round.target)} / ${round.target} pairs`;
+    return;
+  }
   const target = duels?.length || state.progress?.pairs?.total || round?.target || 0;
   els.progressBar.parentElement.hidden = !target;
   if (!target) return;
@@ -980,7 +1003,7 @@ function act(action) {
   if (action === "desktop") return setViewport("hero");
   if (action === "mobile") return setViewport("mobile");
   if (action === "zoom") return openComparison();
-  if (action === "play") return toggleSyncedVideos(els.stage);
+  if (action === "play" && !els.play.hidden) return toggleSyncedVideos(els.stage);
   if (action === "submit") return choose(CHOICES[state.choice]);
   if (action === "inspect") return toggleDrawers();
 }
@@ -993,7 +1016,7 @@ const KEYMAP = {
   u: "undo", U: "undo", z: "zoom", Z: "zoom",
   d: "desktop", D: "desktop", m: "mobile", M: "mobile",
   n: "note", N: "note",
-  " ": "play", s: "skip", S: "skip",
+  " ": "play", p: "play", P: "play", s: "skip", S: "skip",
   i: "inspect", I: "inspect",
 };
 const LEGACY_DUEL_KEYS = {

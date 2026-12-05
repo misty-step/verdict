@@ -315,7 +315,7 @@ test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the dr
   }
 });
 
-test("GET /api/decks opens with open Twincasts and one default question per list", async () => {
+test("GET /api/decks places rankings before open Twincasts with one default question per list", async () => {
   const c = client();
   const before = c.sql("SELECT COUNT(*) AS n FROM votes")[0].n;
   const { decks } = (await c.get("/api/decks")).json;
@@ -323,7 +323,7 @@ test("GET /api/decks opens with open Twincasts and one default question per list
   const duels = decks.filter((d) => d.kind === "duel");
   const { lists } = (await c.get("/api/lists")).json;
   assert.equal(duels.length, 2);
-  assert.deepEqual(decks.slice(0, duels.length), duels);
+  assert.deepEqual(decks, [...ranking, ...duels]);
   assert.ok(duels.every((d) => d.status === "open" && d.tags.includes("Twincast") && d.href.startsWith("/app/judge/duels/")));
   assert.doesNotMatch(JSON.stringify(duels), /builder_|prompt":|manifest|blind_order|gpt|claude/);
   assert.deepEqual(ranking.map((d) => [d.list, d.lens, d.question]), lists.map((l) => [l.id, l.lenses[0].id, "Which is better?"]));
@@ -341,7 +341,7 @@ test("GET /api/decks opens with open Twincasts and one default question per list
   const { pair } = (await c.get(`${LENS}/pair`)).json;
   await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "tie" });
   const after = (await c.get("/api/decks")).json.decks;
-  assert.equal(after[0].duel, duels[1].duel);
+  assert.equal(after.find((d) => d.kind === "duel").duel, duels[1].duel);
   assert.equal(after.at(-1).id, firstDuel.id, "an already-voted duel follows pending list rounds");
   assert.equal(after.at(-1).unjudged, 0);
   assert.equal(after.find((d) => d.id === "companies/aesthetic").unjudged, 54);
@@ -457,7 +457,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0013 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0013 databases", async () => {
+test("migrations 0005..0014 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0014 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -473,17 +473,17 @@ test("migrations 0005..0013 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql"]);
 
-  // (b) Fresh D1 applying 0001..0013 from scratch.
+  // (b) Fresh D1 applying 0001..0014 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0013", upgraded], ["fresh 0001..0013", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0014", upgraded], ["fresh 0001..0014", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
@@ -759,6 +759,17 @@ test("with Access JWT verification configured, only a valid signed token names t
     ];
 
     assert.equal((await as(serviceToken)).json.judge, "service:test-client.access");
+    const serviceHeaders = { "Cf-Access-Jwt-Assertion": serviceToken, Origin: "https://evoke.example.test" };
+    const initiative = { title: "Checkout layouts" };
+    assert.equal((await c.post("/api/lists", initiative)).status, 401);
+    assert.equal((await c.post("/api/lists", initiative, {
+      headers: { ...serviceHeaders, "Cf-Access-Jwt-Assertion": token },
+    })).status, 403);
+    assert.equal((await c.post("/api/lists", initiative, { headers: serviceHeaders })).status, 201);
+    assert.equal((await c.post("/api/lists/checkout-layouts/items", {
+      body: "A simpler checkout form with fewer fields.",
+    }, { headers: serviceHeaders })).status, 201);
+    assert.equal((await c.post("/api/lists/checkout-layouts/archive", {}, { headers: serviceHeaders })).status, 200);
     assert.equal((await as(await sign({ ...service, email: good.email }))).json.judge, "owner@example.test");
     for (const path of ["/api/duels", "/api/lists"]) {
       assert.equal((await c.get(path, { headers: { "Cf-Access-Jwt-Assertion": serviceToken } })).status, 200, path);
