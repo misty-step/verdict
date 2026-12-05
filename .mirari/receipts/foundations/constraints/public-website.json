@@ -1,0 +1,39 @@
+{
+  "schema": "mirari.receipt/v2",
+  "unit": "foundations/constraints/public-website",
+  "tier": "walkthrough",
+  "verdict": "pass",
+  "unit_blob": "8ff0d92e2de3c5b969e8e6cb4094d1c794e82d78",
+  "covers_hash": "0e92022dcce565e86f086afe37a97dcac1eb70b11006390bf3016d1202eca267",
+  "ground": {
+    ".chimera": "7e0a7485b88bd95ea639051ff7f2771b8879f302",
+    ".dev.vars.example": "5dfdd1d85098c75340aea6c98a3cf772f46fc01d",
+    ".gitignore": "ee19510c0851ba30663542e131139175b418b5b6",
+    "DESIGN.md": "21a80f8c441d8bf687fb24a2e29506d938ab6580",
+    "PRODUCT.md": "0030fb2a89366241af1198ebf2fc09ef3a33be65",
+    "README.md": "600bb55945cc074fa6c8181fdf0d222352dec7db",
+    "design": "d523459b71cda71e3cca0699d7d16cc9dfc26a4f",
+    "folio": "3a626fa88a7c12bcae0fa7c87e9f908a785ae067",
+    "gallery": "18b42da213601674339825012a4c28fbbf4830f7",
+    "intent": "b99b3c22a47b888aba7907c729068e5e799bb133",
+    "migrations": "0a967ba091ac1f3ad6c4a7c39a7a77925ca30473",
+    "mirari.yaml": "9ae73e10708cceb8598c515c5bcd8c5a25190020",
+    "package-lock.json": "10324c8838ff6c4fededbf4d5417e1ebe1489ca5",
+    "package.json": "0d296566922c087a0874e07bcd968951fd2ff1c5",
+    "public": "8aa51c37e8e3880e10ea357ca9a9638814699dfa",
+    "scripts": "8e1ab0d19e05eca7244db5caebda2ec59aa84b2f",
+    "seed": "74ab26c8235a4d2441704d6feb2780a574ba4d15",
+    "src": "7c4eac05404b7237350f726a05001eb91e830943",
+    "test": "7abbc176e28f59c0430baa3ea2ce0e0e616ca83f",
+    "testdata": "fde6c182abe3bdfbadd887c2f86e9cf338ebee73",
+    "worker": "0cf7656d1ae6c8862ee8ea43d993f5f3c029c0c4",
+    "wrangler.toml": "aadba5aae7f9aac47bd6abf9a7a367e30b8e3a3e"
+  },
+  "commit": "218bac941cb8a9ed90c54441332b3506c8b46592",
+  "recorded_at": "2026-12-05T06:37:56Z",
+  "evidence": {
+    "headed_browser": "gallery/browser-proof.json",
+    "production_https_baseline": "gallery/verification.json",
+    "protected_runtime": "gallery/published-proof.json"
+  }
+}
