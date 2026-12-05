@@ -1,4 +1,5 @@
-import { showDuels, showScience } from "./duels.js";
+import { showAnalyze } from "./analyze.js";
+import { showDuels } from "./duels.js";
 
 // Verdict web app. Dependency-free ES module; every value it shows comes from the JSON API (src/app.mjs).
 // User data is only ever set as text (never innerHTML), and the page loads nothing but its own origin.
@@ -76,6 +77,7 @@ function announce(text) {
 const state = {
   session: null,
   lists: [],
+  decks: [],
   listId: null,
   lensId: null,
   view: null,
@@ -140,7 +142,9 @@ function parseUrlParams(search, hash) {
 function parse(pathname, search = location.search, hash = location.hash) {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const extra = parseUrlParams(search, hash);
-  if (parts[0] === "app" && ["duels", "science"].includes(parts[1])) return { view: parts[1] };
+  if (parts[0] === "app" && parts[1] === "duels") return { view: "duels" };
+  if (parts[0] === "app" && ["analyze", "science"].includes(parts[1])) return { view: "analyze" };
+  if (parts[0] === "app" && parts[1] === "rank") return { view: "leaderboard", list: extra.list, lens: extra.lens };
   if (parts[0] === "lists" || parts[1] === "lists") return { view: "lists" };
   if (parts[0] === "leaderboard") return { view: "leaderboard", list: parts[1] ?? extra.list, lens: parts[2] ?? extra.lens };
   if (parts[0] === "judge") return { view: "judge", list: parts[1] ?? extra.list, lens: parts[2] ?? extra.lens };
@@ -158,7 +162,7 @@ function navigate(path, { replace = false, motion = null } = {}) {
 }
 
 const duelSelection = { lane: "human", ids: {} };
-const experimentView = () => ["duels", "science"].includes(state.view);
+const experimentView = () => ["duels", "analyze"].includes(state.view);
 
 async function route({ motion = null } = {}) {
   closeMenu();
@@ -186,8 +190,11 @@ async function route({ motion = null } = {}) {
   else if (experimentView()) {
     const panel = h("div", { class: "vx-workspace" });
     main.replaceChildren(panel);
-    if (state.view === "duels") await showDuels(panel, api, state.session, duelSelection);
-    else await showScience(panel, api);
+    if (state.view === "duels") {
+      if (previousView !== "duels") refreshDecks({ soon: true });
+      await showDuels(panel, api, state.session, duelSelection);
+    }
+    else await showAnalyze(panel, api);
   } else await showLists();
 }
 
@@ -200,31 +207,70 @@ function listTargetHref(list) {
   return state.view === "leaderboard" ? boardPath(list.id, lens.id) : judgePath(list.id, lens.id);
 }
 
+/** Decks from the server, or (offline from /api/decks) one deck per list × question with no counts. */
+function deckRows() {
+  if (state.decks.length) return state.decks;
+  return state.lists.flatMap((l) => l.lenses.map((lens) => ({
+    id: `${l.id}/${lens.id}`, kind: "list", list: l.id, lens: lens.id, title: l.title, label: lens.title,
+    question: lens.question, entries: l.itemCount, pairs: (l.itemCount * (l.itemCount - 1)) / 2, judged: 0, unjudged: null,
+  })));
+}
+
+let decksTimer = 0;
+async function refreshDecks({ soon = false } = {}) {
+  clearTimeout(decksTimer);
+  const run = async () => {
+    try { state.decks = (await api("/api/decks")).decks; } catch { return; }
+    renderListSwitcher();
+  };
+  if (soon) decksTimer = setTimeout(run, 250);
+  else await run();
+}
+
+/**
+ * The Deck Queue: every list × question is one flat deck with a single question. Decks with unjudged pairs come first.
+ * Deck chips keep data-list-tab so a list stays one click away from any mode.
+ */
 function renderListSwitcher() {
   const bar = $("#list-switcher-bar");
   const container = $("#list-switcher");
   if (!bar || !container) return;
-  if (!state.lists.length || experimentView()) {
+  const showQueue = state.lists.length && ["judge", "leaderboard", "duels"].includes(state.view);
+  if (!showQueue) {
     bar.hidden = true;
     container.replaceChildren();
     return;
   }
   bar.hidden = false;
-  const tabs = state.lists.map((l) => {
-    const active = l.id === state.listId && state.view !== "lists";
-    const votes = l.judgments ?? 0;
-    const countLabel = `${l.itemCount} ${l.itemCount === 1 ? "item" : "items"} · ${votes} ${votes === 1 ? "vote" : "votes"}`;
+  const rows = deckRows().filter((d) => d.kind !== "duels" || state.view !== "leaderboard");
+  const open = rows.reduce((n, d) => n + (d.unjudged ?? 0), 0);
+  $("#deck-queue-meta").textContent = state.decks.length
+    ? `${rows.length} decks · ${open.toLocaleString("en")} unjudged ${open === 1 ? "pair" : "pairs"}`
+    : `${rows.length} decks`;
+  const tabs = rows.map((d) => {
+    const duels = d.kind === "duels";
+    const active = duels ? state.view === "duels" : d.list === state.listId && d.lens === state.lensId && state.view !== "duels";
+    const href = duels ? "/app/duels" : state.view === "leaderboard" ? boardPath(d.list, d.lens) : judgePath(d.list, d.lens);
+    const done = d.unjudged === 0;
+    const count = d.unjudged === null ? `${d.entries} entries`
+      : duels ? (d.unjudged ? `${d.unjudged} open` : "Nothing open")
+        : done ? "All pairs judged" : `${d.unjudged.toLocaleString("en")} unjudged`;
+    const share = d.pairs ? Math.min(1, d.judged / d.pairs) : 0;
     return h("a", {
-      class: `list-tab${active ? " is-active" : ""}`,
-      href: listTargetHref(l),
+      class: `list-tab deck-tab${active ? " is-active" : ""}${done ? " is-done" : ""}`,
+      href,
       role: "listitem",
       "data-link": true,
-      "data-list-tab": l.id,
+      "data-list-tab": duels ? null : d.list,
+      "data-deck": d.id,
       "aria-current": active ? "page" : null,
-      title: `${l.title}: ${countLabel}`,
+      title: d.question,
     },
-      h("span", { class: "list-tab-name" }, l.title),
-      h("span", { class: "list-tab-count", "aria-label": countLabel }, `${l.itemCount} · ${votes}v`));
+      h("span", { class: "deck-tab-kicker" }, duels ? "Twin duels" : d.title),
+      h("span", { class: "list-tab-name" }, d.label),
+      h("span", { class: "deck-tab-foot" },
+        h("span", { class: `deck-meter ${presentation({ "--share": share.toFixed(3) })}`, "aria-hidden": "true" }),
+        h("span", { class: "list-tab-count" }, count)));
   });
   container.replaceChildren(...tabs);
   const activeEl = container.querySelector(".list-tab.is-active");
@@ -233,26 +279,25 @@ function renderListSwitcher() {
   }
 }
 
+const VERB_OF = { judge: "judge", duels: "judge", leaderboard: "rank", analyze: "analyze", lists: null };
+
 function renderBar() {
   const list = currentList();
   const lens = currentLens();
-  $("#crumb-list").textContent = experimentView() ? (state.view === "duels" ? "Blind duels" : "Science") : list?.title ?? "";
-  document.title = experimentView() ? `${$("#crumb-list").textContent} · Verdict` : list ? `${state.view === "leaderboard" ? "Leaderboard" : state.view === "lists" ? "Lists" : "Judging"} · ${list.title} · Verdict` : "Verdict";
-  const picker = $("#lens-picker");
-  const select = $("#lens-select");
-  picker.hidden = experimentView() || !list || !list.lenses.length;
-  if (list) {
-    select.replaceChildren(...list.lenses.map((l) => h("option", { value: l.id, selected: l.id === lens?.id }, l.title)));
-    select.value = lens?.id ?? "";
-  }
-  const links = document.querySelectorAll("[data-view]");
-  for (const a of links) {
+  const crumb = state.view === "duels" ? "Twin duels" : state.view === "analyze" ? "Analyze"
+    : state.view === "lists" ? "Decks & import" : list ? `${list.title} · ${lens?.title ?? ""}` : "";
+  $("#crumb-list").textContent = crumb;
+  document.title = state.view === "duels" || state.view === "analyze" || state.view === "lists" ? `${crumb} · Verdict`
+    : list ? `${state.view === "leaderboard" ? "Rank" : "Judge"} · ${list.title} · Verdict` : "Verdict";
+  const verb = VERB_OF[state.view] ?? null;
+  for (const a of document.querySelectorAll("[data-view]")) {
     const v = a.dataset.view;
     if (list && lens) {
       if (v === "leaderboard") a.setAttribute("href", boardPath(list.id, lens.id));
       if (v === "judge") a.setAttribute("href", judgePath(list.id, lens.id));
     }
-    if (v === state.view) a.setAttribute("aria-current", "page");
+    const current = a.dataset.verb ? a.dataset.verb === verb : v === state.view || (v === "judge" && state.view === "duels");
+    if (current) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   renderListSwitcher();
@@ -268,10 +313,6 @@ function switchLens(lensId) {
   const motion = to >= from ? "slide-next" : "slide-prev";
   if (state.view === "leaderboard") navigate(boardPath(list.id, lens.id));
   else navigate(judgePath(list.id, lens.id), { motion });
-}
-
-function onLensChange(e) {
-  switchLens(e.target.value);
 }
 
 // ---- Menu (phone) ----
@@ -331,7 +372,7 @@ function chooseButton(side, titleId) {
     "aria-label": label, "aria-describedby": titleId,
     "aria-keyshortcuts": left ? "ArrowLeft A" : "ArrowRight B",
     onclick: (e) => { e.stopPropagation(); choose(side); },
-  }, h("span", {}, label), keyCap(left ? "←" : "→"));
+  }, h("span", {}, label), h("span", { class: "choose-keys" }, keyCap(left ? "←" : "→"), keyCap(left ? "A" : "B")));
 }
 
 // ---- Judging ----
@@ -393,8 +434,11 @@ function buildJudge() {
 
   const view = h("section", { class: "judge", "aria-labelledby": "question" },
     h("div", { class: "prompt" },
-      h("div", { class: "lens-tabs", id: "lens-tabs", role: "group", "aria-label": "Ranking lens" }),
+      h("p", { class: "prompt-meta" },
+        h("span", { class: "prompt-deck", id: "prompt-deck" }),
+        h("span", { class: "judge-chip", id: "judge-chip" })),
       h("h1", { class: "question", id: "question" }),
+      h("div", { class: "lens-tabs", id: "lens-tabs", role: "group", "aria-label": "Other questions for these entries" }),
       h("p", { class: "staged-note", id: "staged-note", hidden: true }),
       noteForm,
       h("p", { class: "error-line", id: "error-line", role: "alert", hidden: true })),
@@ -402,7 +446,7 @@ function buildJudge() {
     h("footer", { class: "legend", id: "legend" },
       h("div", { class: "legend-keys" },
         keyHint("←", "left", "left"), keyHint("→", "right", "right"), keyHint("t", "tie", "tie"), keyHint("u", "undo", "undo"),
-        keyHint("n", "note", "note"), keyHint("s", "skip", "skip"), keyHint("?", "keys", "keys")),
+        keyHint("n", "gut note", "note"), keyHint("i", "inspect", "inspect"), keyHint("s", "skip", "skip"), keyHint("?", "keys", "keys")),
       h("p", { class: "legend-ack", id: "legend-ack", "aria-hidden": "true" }),
       h("p", { class: "progress-line", id: "progress-line" })),
     h("div", { class: "thumb-bar", role: "toolbar", "aria-label": "Judging actions" },
@@ -412,7 +456,7 @@ function buildJudge() {
       h("button", { type: "button", "data-action": "skip", onclick: () => act("skip") }, "Skip")));
   main.replaceChildren(view);
   els = {
-    view, lensTabs: $("#lens-tabs"), question: $("#question"), stage: $("#stage"), stagedNote: $("#staged-note"), noteForm, noteInput,
+    view, lensTabs: $("#lens-tabs"), question: $("#question"), deck: $("#prompt-deck"), judgeChip: $("#judge-chip"), stage: $("#stage"), stagedNote: $("#staged-note"), noteForm, noteInput,
     error: $("#error-line"), legend: $("#legend"), ack: $("#legend-ack"), progress: $("#progress-line"), noteBtn: $(".note-btn", view),
   };
 }
@@ -427,6 +471,10 @@ async function showJudge({ motion = null, fresh = true } = {}) {
   const listId = list.id;
   const lensId = lens.id;
   renderArenaLenses(list, lens);
+  els.deck.textContent = `${list.title} · ${list.itemCount} ${list.itemCount === 1 ? "entry" : "entries"}`;
+  const seat = state.session?.frontier_seat;
+  els.judgeChip.textContent = seat ? `Frontier judge · ${seat.judge_model ?? "assigned seat"}` : "Human judge · blind";
+  els.judgeChip.dataset.judge = seat ? "frontier" : "human";
   if (els.question.textContent !== lens.question) {
     renderQuestionNode(els.question, lens.question);
     if (motion) { els.question.classList.remove("switching"); void els.question.offsetWidth; els.question.classList.add("switching"); }
@@ -621,6 +669,19 @@ function dossierEl(item, side) {
   let current = "hero";
 
   const frame = h("div", { class: "media-frame", "data-tab": current });
+  // The motion clip loops right on the card face, muted, in a corner inset; reduced motion shows its poster only.
+  let inset = null;
+  if (kit.media.motion) {
+    const clip = h("video", {
+      class: "motion-inset-video", src: kit.media.motion, muted: true, loop: true, playsinline: true, preload: "auto",
+      autoplay: !reduceMotion.matches, tabindex: "-1", "aria-hidden": "true", disablepictureinpicture: true, poster: kit.media.hero,
+    });
+    clip.muted = true;
+    inset = h("button", {
+      class: "motion-inset", type: "button", "aria-label": `Play ${item.title} motion full size`,
+      onclick: (e) => { e.stopPropagation(); show("motion"); },
+    }, clip, h("span", { class: "motion-inset-label" }, h("span", { class: "motion-dot", "aria-hidden": "true" }), "Motion"));
+  }
   const tabButtons = tabs.map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, "aria-pressed": String(t.id === current) }, t.label));
   const dotButtons = tabs.map((t, idx) => h("button", {
     class: "carousel-dot",
@@ -652,6 +713,12 @@ function dossierEl(item, side) {
       onclick: (e) => { e.stopPropagation(); openLightbox(item, tab); },
     }, node);
     frame.replaceChildren(openBtn ?? node);
+    if (inset) {
+      inset.hidden = tab === "motion";
+      const clip = inset.querySelector("video");
+      if (inset.hidden || reduceMotion.matches) clip.pause();
+      else clip.play().catch(() => {});
+    }
     if (tab === "motion" && !reduceMotion.matches) node.play().catch(() => {});
   };
 
@@ -673,7 +740,7 @@ function dossierEl(item, side) {
   ].filter(Boolean);
 
   const media = h("section", { class: "dossier-media", "aria-label": `${item.title} screenshots and motion` },
-    frame,
+    h("div", { class: "media-stack" }, frame, inset),
     h("div", { class: "carousel-nav" },
       h("div", { class: "media-tabs", role: "group", "aria-label": `${item.title} media` }, ...tabButtons),
       h("div", { class: "carousel-dots", role: "group", "aria-label": `${item.title} slide indicators` }, ...dotButtons),
@@ -845,7 +912,7 @@ function buildLightbox() {
   return lightbox;
 }
 
-function openLightbox(item, tab) {
+function openLightbox(item, tab, extra = "") {
   const lb = lightbox ?? buildLightbox();
   const kit = item.brandKit;
   const tabs = mediaTabs(kit);
@@ -857,7 +924,7 @@ function openLightbox(item, tab) {
     lb.media.querySelector("video")?.pause();
     lb.media.replaceChildren(node);
     lb.media.dataset.tab = t;
-    lb.caption.textContent = `${item.title} · ${view.label}`;
+    lb.caption.textContent = `${item.title} · ${view.label}${extra ? ` · ${extra}` : ""}`;
     for (const b of lb.tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === t));
     if (t === "motion" && !reduceMotion.matches) node.play?.().catch(() => {});
   };
@@ -867,7 +934,7 @@ function openLightbox(item, tab) {
   lb.tabs.querySelector('[aria-pressed="true"]')?.focus();
 }
 
-function openPreviewLightbox(item) {
+function openPreviewLightbox(item, extra = "") {
   if (!item.preview) return;
   const lb = lightbox ?? buildLightbox();
   lb.tabs.hidden = true;
@@ -875,7 +942,7 @@ function openPreviewLightbox(item) {
   const img = h("img", { class: "media-img lightbox-node", src: item.preview, alt: `${item.title} preview`, decoding: "async", draggable: "false" });
   lb.media.replaceChildren(img);
   lb.media.dataset.tab = "hero";
-  lb.caption.textContent = `${item.title} · Preview`;
+  lb.caption.textContent = `${item.title} · Preview${extra ? ` · ${extra}` : ""}`;
   if (!lb.dialog.open) lb.dialog.showModal();
   lb.dialog.querySelector(".lightbox-close")?.focus();
 }
@@ -905,7 +972,8 @@ function acknowledge(text, ms = 2200) {
   clearTimeout(state.ackTimer);
   els.ack.textContent = text;
   els.legend.classList.add("acknowledging");
-  state.ackTimer = setTimeout(() => els.legend.classList.remove("acknowledging"), ms);
+  const legend = els.legend;
+  state.ackTimer = setTimeout(() => legend.classList.remove("acknowledging"), ms);
 }
 
 function showError(text) {
@@ -931,6 +999,7 @@ function openNote() {
   els.noteInput.focus();
 }
 function closeNote() {
+  if (!els) return;
   els.noteForm.hidden = true;
   els.stagedNote.hidden = !state.note;
 }
@@ -1061,6 +1130,7 @@ function bumpJudgments(delta, listId = state.listId) {
     list.judgments = Math.max(0, (list.judgments ?? 0) + delta);
     renderListSwitcher();
   }
+  refreshDecks({ soon: true });
 }
 
 function act(action) {
@@ -1069,14 +1139,20 @@ function act(action) {
   if (action === "skip") return skip();
   if (action === "note") return openNote();
   if (action === "keys") return $("#keys-sheet").showModal();
+  if (action === "inspect") {
+    const toggles = [...els.stage.querySelectorAll(".disclosure-toggle")];
+    const open = toggles.some((t) => t.getAttribute("aria-expanded") === "false");
+    for (const t of toggles) if ((t.getAttribute("aria-expanded") === "true") !== open) t.click();
+  }
 }
 
 const KEYMAP = {
   ArrowLeft: "left", 1: "left", a: "left", A: "left",
-  ArrowRight: "right", 2: "right", b: "right", B: "right", l: "right", L: "right",
+  ArrowRight: "right", 2: "right", b: "right", B: "right",
   t: "tie", T: "tie", "=": "tie", ArrowDown: "tie",
   u: "undo", U: "undo", z: "undo", Z: "undo",
   n: "note", N: "note",
+  i: "inspect", I: "inspect",
   " ": "skip", s: "skip", S: "skip",
   "?": "keys",
 };
@@ -1138,8 +1214,9 @@ async function showLeaderboard() {
   main.replaceChildren(h("section", { class: "page", "aria-labelledby": "board-title" },
     h("div", { class: "page-head" },
       h("div", {},
+        h("p", { class: "page-kicker" }, `Rank · ${list.title}`),
         h("h1", { class: "page-title", id: "board-title" }, `${lens.title}`),
-        h("p", { class: "page-sub" }, `${list.title} · ${lens.question}`)),
+        h("p", { class: "page-sub" }, lens.question)),
       exports),
     meta,
     body,
@@ -1147,11 +1224,16 @@ async function showLeaderboard() {
       h("span", { class: "band-label" }, "uncalibrated"), " under 3 judgments, ", h("span", { class: "band-label settled" }, "settled"), " within ±100 points.")));
   let data;
   const thumbs = new Map();
+  const cards = new Map();
   try {
     const [board, items] = await Promise.all([api(`${base}/leaderboard${judgeQ}`), api(`/api/lists/${enc(list.id)}`).catch(() => null)]);
     data = board;
     // Visual lists rank what they look like: each row carries its hero screenshot or preview.
-    for (const it of items?.items ?? []) { const src = it.brandKit?.media.hero ?? it.preview; if (src) thumbs.set(it.id, src); }
+    for (const it of items?.items ?? []) {
+      cards.set(it.id, it);
+      const src = it.brandKit?.media.hero ?? it.preview;
+      if (src) thumbs.set(it.id, src);
+    }
   } catch (err) {
     if (!isCurrentView(gen, "leaderboard", listId, lensId) || state.requestSeq !== reqSeq) return;
     body.replaceChildren(h("p", { class: "import-status error" }, `Couldn't load the leaderboard. ${err.message}`));
@@ -1164,19 +1246,32 @@ async function showLeaderboard() {
     h("span", {}, `${data.judgments} ${data.judgments === 1 ? "judgment" : "judgments"}${data.judge === "all" ? " from every judge" : ""}`),
     data.progress?.text && data.judge !== "all" ? h("span", {}, data.progress.text) : null,
     data.judges.length > 1 ? judgePicker(data) : null,
-    h("a", { class: "button quiet", href: judgePath(list.id, lens.id), "data-link": true }, "Judge this lens")].filter(Boolean));
+    h("a", { class: "button quiet", href: judgePath(list.id, lens.id), "data-link": true }, "Judge this deck")].filter(Boolean));
 
   const lo = Math.min(...data.rows.map((r) => r.low));
   const hi = Math.max(...data.rows.map((r) => r.high));
   const span = Math.max(1, hi - lo);
   const pct = (x) => `${(((x - lo) / span) * 100).toFixed(2)}%`;
-  const rows = data.rows.map((r) => h("tr", {},
+  const inspect = (r) => {
+    const card = cards.get(r.id);
+    if (!card) return;
+    const stats = `#${r.rank} · Elo ${r.rating.toFixed(0)} · ${r.wins}–${r.losses}–${r.ties}`;
+    if (card.brandKit) openLightbox(card, "hero", stats);
+    else if (card.preview) openPreviewLightbox(card, stats);
+  };
+  const rows = data.rows.map((r) => h("tr", { class: thumbs.has(r.id) ? "is-inspectable" : null },
     h("td", { class: "col-rank" }, r.rank),
     h("td", { class: "col-item" },
       h("div", { class: "item-line" },
-        thumbs.has(r.id) ? h("img", { class: "item-thumb", src: thumbs.get(r.id), alt: "", decoding: "async", draggable: "false" }) : null,
+        thumbs.has(r.id)
+          ? h("button", { class: "item-inspect", type: "button", "aria-label": `Inspect ${r.title}`, title: "Inspect the visual dossier", onclick: () => inspect(r) },
+            h("img", { class: "item-thumb", src: thumbs.get(r.id), alt: "", decoding: "async", draggable: "false" }),
+            h("span", { class: "item-inspect-cue", "aria-hidden": "true" }, expandIcon()))
+          : null,
         h("div", { class: "item-text" },
-          h("div", { class: "item-name" }, r.title),
+          thumbs.has(r.id)
+            ? h("button", { class: "item-name item-name-button", type: "button", onclick: () => inspect(r) }, r.title)
+            : h("div", { class: "item-name" }, r.title),
           h("span", { class: "item-sub" },
             h("span", { class: "record-inline" }, [r.wins, r.losses, r.ties].join("\u2060–\u2060"), h("span", { class: "visually-hidden" }, " wins, losses, ties"), " · "),
             `${r.games}\u00a0${r.games === 1 ? "judgment" : "judgments"}`),
@@ -1189,7 +1284,12 @@ async function showLeaderboard() {
           h("span", { class: `band-range ${presentation({ left: pct(r.low), width: `calc(${pct(r.high)} - ${pct(r.low)})` })}` }),
           h("span", { class: `band-dot ${r.band} ${presentation({ left: pct(r.rating) })}` })),
         h("span", { class: `band-label ${r.band}` }, r.band))),
-    h("td", { class: "col-record" }, `${r.wins}–${r.losses}–${r.ties}`)));
+    h("td", { class: "col-record" },
+      h("span", { class: "record-text" }, `${r.wins}–${r.losses}–${r.ties}`),
+      r.games ? h("span", { class: "split", role: "img", "aria-label": `${r.wins} wins, ${r.ties} ties, ${r.losses} losses` },
+        h("span", { class: `split-win ${presentation({ "flex-grow": String(r.wins) })}` }),
+        h("span", { class: `split-tie ${presentation({ "flex-grow": String(r.ties) })}` }),
+        h("span", { class: `split-loss ${presentation({ "flex-grow": String(r.losses) })}` })) : null)));
   body.replaceChildren(h("table", { class: "board" },
     h("caption", { class: "visually-hidden" }, `${list.title}, ${lens.title}: Elo leaderboard`),
     h("thead", {}, h("tr", {},
@@ -1231,20 +1331,21 @@ async function showLists() {
     return h("li", { class: "list-row" },
       h("div", {},
         h("a", { class: "list-title", href: lens ? judgePath(list.id, lens.id) : "/lists", "data-link": true }, list.title, current ? h("span", { class: "list-current" }, "current") : null),
-        h("p", { class: "list-meta" }, `${list.itemCount} items · ${list.lenses.length} ${list.lenses.length === 1 ? "lens" : "lenses"} · ${list.judgments} ${list.judgments === 1 ? "judgment" : "judgments"}`),
+        h("p", { class: "list-meta" }, `${list.itemCount} entries · ${list.lenses.length} ${list.lenses.length === 1 ? "deck" : "decks"} · ${list.judgments} ${list.judgments === 1 ? "vote" : "votes"}`),
         list.description ? h("p", { class: "list-desc" }, list.description) : null,
         h("div", { class: "lens-links", role: "group", "aria-label": `${list.title} lenses` },
           ...list.lenses.map((l) => h("a", { class: "lens-link", href: judgePath(list.id, l.id), "data-link": true, "aria-current": current && l.id === state.lensId ? "true" : null, title: l.question }, l.title)))),
       h("div", { class: "list-actions" },
-        lens ? h("a", { class: "button", href: boardPath(list.id, lens.id), "data-link": true }, "Leaderboard") : null));
+        lens ? h("a", { class: "button", href: boardPath(list.id, lens.id), "data-link": true }, "Rank") : null));
   });
   main.replaceChildren(h("section", { class: "page page-narrow", "aria-labelledby": "lists-title" },
     h("div", { class: "page-head" },
       h("div", {},
-        h("h1", { class: "page-title", id: "lists-title" }, "Lists & Import"),
-        h("p", { class: "page-sub" }, "Choose the list and lens to judge, or bring in a new list.")),
-      h("div", { class: "page-actions" }, h("a", { class: "button", href: "#import" }, "Import a list"))),
-    state.lists.length ? h("ul", { class: "lists" }, ...rows) : h("p", { class: "page-sub" }, "No lists yet. Import one below."),
+        h("p", { class: "page-kicker" }, "Decks"),
+        h("h1", { class: "page-title", id: "lists-title" }, "Decks & import"),
+        h("p", { class: "page-sub" }, "Each set of entries carries one or more questions; every question is its own deck. Bring in new entries below.")),
+      h("div", { class: "page-actions" }, h("a", { class: "button", href: "#import" }, "Import entries"))),
+    state.lists.length ? h("ul", { class: "lists" }, ...rows) : h("p", { class: "page-sub" }, "No decks yet. Import entries below."),
     importForm()));
   if (location.hash === "#import") $("#import")?.scrollIntoView();
 }
@@ -1378,7 +1479,7 @@ function importForm() {
     preview);
   form.addEventListener("submit", (e) => { e.preventDefault(); section = ""; runPreview(); });
   return h("section", { class: "import-section", id: "import", "aria-labelledby": "import-title" },
-    h("h2", { class: "section-title", id: "import-title" }, "Import a list"),
+    h("h2", { class: "section-title", id: "import-title" }, "Import entries"),
     h("p", { class: "page-sub import-intro" }, "You'll see every detected item, and can leave any out, before anything is added."),
     form);
 }
@@ -1406,7 +1507,6 @@ function wire() {
   window.addEventListener("hashchange", () => {
     if (location.hash && location.hash !== "#import") route();
   });
-  $("#lens-select").addEventListener("change", onLensChange);
   $("#menu-toggle").addEventListener("click", toggleMenu);
   phone.addEventListener("change", () => closeMenu());
   for (const k of document.querySelectorAll("#keys-sheet kbd")) if (["←", "→", "↓"].includes(k.textContent)) k.replaceWith(keyCap(k.textContent));
@@ -1418,6 +1518,7 @@ async function boot() {
     const [session, lists] = await Promise.all([api("/api/session"), api("/api/lists")]);
     state.session = session;
     state.lists = lists.lists;
+    refreshDecks();
   } catch (err) {
     main.replaceChildren(h("div", { class: "empty-state" }, h("h1", { class: "page-title" }, "Verdict"), h("p", {}, `Couldn't reach Verdict. ${err.message}`)));
     return;

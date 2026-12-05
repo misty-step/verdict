@@ -66,20 +66,33 @@ violation, 4xx/5xx or off-origin request. Screenshots and `report.json` go to `a
 
 ## Use it
 
+Verdict has three nouns and three verbs. An **Entry** is one piece of work: screenshots (Hero, Dark, Mobile), a looping
+motion clip on the card face, and a live link. A **Deck** is a set of entries under one question; each list × lens is
+its own flat deck, and twin duels form one more. A **Vote** is append-only: left, right or tie, from a human or Frontier
+judge, with an optional one-line gut note.
+
+The bar holds the three verbs. **Judge** (`/app`, `/judge/:list/:lens`, `/app/duels`) opens on the Deck Queue, with
+decks that still have unjudged pairs listed first, and the two entries full-bleed below it. **Rank**
+(`/leaderboard/:list/:lens`) is the live Elo table with confidence bands and win/tie/loss splits; click a row to inspect
+the entry's visual dossier. **Analyze** (`/app/analyze`, formerly `/app/science`, which still works) traces twin-duel
+votes from judge to changed factor (prompt, model, skill, effort) to value to outcome in an SVG flow chart, annotated
+with Elo shifts and exact McNemar p-values, with the full tables below.
+
 | Intent | Keyboard | Phone |
 | :--- | :--- | :--- |
 | Choose left (top on a phone) | `←` `a` `1` | Tap the card, or **Choose** on a dossier |
-| Choose right (bottom on a phone) | `→` `b` `2` `l` | Tap the card, or **Choose** on a dossier |
+| Choose right (bottom on a phone) | `→` `b` `2` | Tap the card, or **Choose** on a dossier |
 | Tie | `t` `=` `↓` | **Tie** |
 | Undo the last judgment | `u` `z` | **Undo** |
 | Stage or edit a note for this pair | `n`, type, `Enter` (`Esc` discards) | **Note** |
+| Open or close both inspect drawers | `i` | **Inspect** on each card |
 | Skip this pair (nothing is recorded) | `s` `Space` | **Skip** |
 | Show the keys | `?` | — |
 
 Shortcuts never fire while a text field has focus or the lightbox is open, and nothing else can swallow them: the
 handler runs in the capture phase, so a focused video, media tab or swatch never seeks, plays or clicks instead. Undo appends a `retract` record and brings back the exact pair,
-sides and note. Lenses switch from the bar. **Leaderboard** shows Elo, W–L–T, a 95% band and notes per lens, with the
-exports. **Lists & Import** switches list and lens, and imports pasted or uploaded Markdown or JSON after a preview.
+sides and note. Decks switch from the Deck Queue. **Rank** shows Elo, W–L–T, a 95% band and notes per deck, with the
+exports. **Decks & import** lists every deck and imports pasted or uploaded Markdown or JSON after a preview.
 
 ## API
 
@@ -89,6 +102,7 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | :--- | :--- |
 | `GET /healthz` | `{"status":"ok","service":"verdict","environment":…,"release":…,"d1":"ok"}`, unauthenticated |
 | `GET /api/session` | The judge, environment and release |
+| `GET /api/decks` | The Deck Queue: one deck per list × lens plus twin duels, each with this judge's `pairs`, `judged` and `unjudged` counts, unjudged first. Blind: no ratings |
 | `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
 | `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`; `preview: true` writes nothing; importing into an existing `list` syncs ([LIST-3]) |
 | `GET /api/lists/:list/lenses/:lens/pair` | The next pair (blind: no ratings) and progress; `?skip=a~b` asks for a different one |

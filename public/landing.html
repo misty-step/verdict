@@ -2,81 +2,166 @@
 <html lang="en" data-brand="misty-step">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F4F5F6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#10141C" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Verdict is a workspace for blind human and Frontier agent A/B comparisons, with live Elo and exact paired statistics.">
-  <title>Verdict · Blind comparisons</title>
-  <link rel="icon" href="/brand/logo-mark.svg" type="image/svg+xml">
+  <meta name="description" content="Verdict is a workspace for blind pairwise judgment: put two pieces of work side by side, choose without names, and watch a live Elo ranking and paired statistics settle the question.">
+  <title>Verdict · Blind pairwise judgment</title>
+  <link rel="icon" href="/brand/verdict-emblem.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/brand/tokens.css">
   <link rel="stylesheet" href="/landing-components.css">
   <link rel="stylesheet" href="/landing.css">
   <script src="/landing-theme.js"></script>
+  <script type="module" src="/landing-stage.js"></script>
   <script type="module" src="/landing.js"></script>
 </head>
 <body>
   <a class="landing-skip" href="#main">Skip to content</a>
-  <header class="landing-bar">
+  <header class="landing-bar" data-landing-bar>
     <div class="landing-wrap landing-nav">
       <a class="landing-lockup" href="/" aria-label="Verdict home">
-        <img src="/brand/logo-mark-light.svg" alt="" width="32" height="32" class="mark-light">
-        <img src="/brand/logo-mark-dark.svg" alt="" width="32" height="32" class="mark-dark">
-        Verdict
+        <svg class="emblem" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false">
+          <polygon class="emblem-pivot" points="15.1,2.4 16.9,2.4 17.6,5.2 14.4,5.2"/>
+          <rect class="emblem-pivot" x="2" y="5.6" width="28" height="1.6" rx=".4"/>
+          <polygon class="emblem-left" points="3.2,9.4 9.4,9.4 15.6,28.6 14.4,28.6"/>
+          <polygon class="emblem-right" points="22.6,9.4 28.8,9.4 17.6,28.6 16.4,28.6"/>
+        </svg>
+        <span>Verdict</span>
       </a>
       <nav class="landing-links" aria-label="On this page">
+        <a href="#how">How it works</a>
         <a href="#demo">Blind demo</a>
         <a href="#science">Science</a>
       </nav>
-      <label class="landing-theme">
-        <span class="vx-sr-only">Theme</span>
-        <select data-theme-select aria-label="Theme">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
+      <div class="landing-nav-tools">
+        <button class="theme-cycle" type="button" data-theme-cycle aria-label="Theme: Auto. Switch to Light.">
+          <svg class="theme-icon theme-icon-auto" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 3.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg>
+          <svg class="theme-icon theme-icon-light" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.2v2.1M10 15.7v2.1M2.2 10h2.1M15.7 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M4.5 15.5 6 14M14 6l1.5-1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <svg class="theme-icon theme-icon-dark" viewBox="0 0 20 20" aria-hidden="true"><path d="M15.6 12.6A6.4 6.4 0 0 1 7.4 4.4a6.4 6.4 0 1 0 8.2 8.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="landing-nav-cta" href="/app">Open workspace</a>
+      </div>
     </div>
   </header>
+
   <main id="main">
-    <div class="landing-wrap landing-hero">
-      <div class="landing-intro">
-        <p class="vx-kicker">Blind A/B comparisons</p>
-        <h1>Judge the work<span class="landing-stop">.</span></h1>
-        <p class="landing-lede">Change one variable. Compare the results blind. See how each choice holds up across duels.</p>
-        <a class="vx-button vx-primary" href="/app">Open workspace <span aria-hidden="true">→</span></a>
-        <dl class="landing-lanes">
-          <div><dt>Human</dt><dd>People judge anonymous work against a shared question.</dd></div>
-          <div><dt>Frontier agent</dt><dd>A Frontier model judges work from two arms outside its family.</dd></div>
+    <section class="hero" aria-labelledby="hero-title" data-hero>
+      <canvas class="hero-stage" data-balance-stage aria-hidden="true"></canvas>
+      <div class="landing-wrap hero-inner">
+        <div class="hero-copy">
+          <p class="hero-kicker"><span class="hero-kicker-rule" aria-hidden="true"></span>Blind pairwise judgment</p>
+          <h1 id="hero-title">Weigh the work, <em>not the name</em><span class="landing-stop">.</span></h1>
+          <p class="hero-lede">Two pieces of work. One clear question. No labels. Verdict turns quick this-or-that choices into a ranking you can trust and evidence you can publish.</p>
+          <div class="hero-actions">
+            <a class="vx-button vx-primary hero-cta" href="/app">Open workspace <span aria-hidden="true">→</span></a>
+            <a class="vx-button hero-secondary" href="#demo">Try a blind duel</a>
+          </div>
+        </div>
+        <dl class="hero-ledger" aria-label="What Verdict records">
+          <div><dt>Entry</dt><dd>Screens, motion, a live link</dd></div>
+          <div><dt>Deck</dt><dd>One question, many pairs</dd></div>
+          <div><dt>Vote</dt><dd>Left, right or tie. Append-only.</dd></div>
         </dl>
       </div>
-      <section id="demo" class="landing-demo" aria-labelledby="demo-heading">
-        <header class="landing-demo-head">
-          <h2 id="demo-heading">Try a blind duel</h2>
-          <span class="vx-badge">Read-only demo</span>
-        </header>
+      <a class="hero-scroll" href="#how" aria-label="Scroll to how it works"><span aria-hidden="true"></span></a>
+    </section>
+
+    <section id="how" class="landing-wrap how" aria-labelledby="how-title">
+      <header class="section-head">
+        <p class="vx-kicker">Three moves</p>
+        <h2 id="how-title">Judge. Rank. Analyze<span class="landing-stop">.</span></h2>
+      </header>
+      <ol class="verbs">
+        <li class="verb">
+          <span class="verb-index" aria-hidden="true">01</span>
+          <h3>Judge</h3>
+          <p>Two entries side by side, full screenshots and motion up front. Choose left with <kbd>←</kbd> or <kbd>A</kbd>, right with <kbd>→</kbd> or <kbd>B</kbd>. Add a one-line gut note if it helps.</p>
+        </li>
+        <li class="verb">
+          <span class="verb-index" aria-hidden="true">02</span>
+          <h3>Rank</h3>
+          <p>Every vote replays into a live Elo order with honest confidence bands, win and loss splits, and a visual dossier one click away.</p>
+        </li>
+        <li class="verb">
+          <span class="verb-index" aria-hidden="true">03</span>
+          <h3>Analyze</h3>
+          <p>Change one factor (prompt, model, skill or effort) and follow how it flows into wins, rating shifts and exact paired significance.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="demo" class="landing-wrap demo" aria-labelledby="demo-heading">
+      <header class="section-head section-head-split">
+        <div>
+          <p class="vx-kicker">Read-only preview</p>
+          <h2 id="demo-heading">Try a blind duel<span class="landing-stop">.</span></h2>
+        </div>
+        <p>Names and builders stay hidden until a duel is settled. Make a choice here to feel it; nothing is saved.</p>
+      </header>
+      <div class="landing-demo">
         <div id="showcase-duel" class="landing-demo-body" aria-busy="true">
           <p role="status">Loading the demo duel…</p>
         </div>
-      </section>
-    </div>
-    <div class="landing-evidence">
-      <section id="science" class="landing-wrap landing-science" aria-labelledby="science-heading">
-        <div class="landing-section-head">
-          <h2 id="science-heading">The science behind the vote<span class="landing-stop">.</span></h2>
-          <p>Elo replays the vote log. Exact McNemar tests each change using one paired outcome per settled duel.</p>
-        </div>
+      </div>
+    </section>
+
+    <section id="science" class="landing-science" aria-labelledby="science-heading">
+      <div class="landing-wrap">
+        <header class="section-head section-head-split">
+          <div>
+            <p class="vx-kicker">Evidence, not vibes</p>
+            <h2 id="science-heading">The science behind the vote<span class="landing-stop">.</span></h2>
+          </div>
+          <p>Elo replays the vote log in order. An exact McNemar test checks each changed factor, one paired outcome per settled duel.</p>
+        </header>
         <div id="showcase-science" aria-busy="true"><p role="status">Loading the example results…</p></div>
-      </section>
-    </div>
+      </div>
+    </section>
   </main>
-  <footer class="landing-wrap landing-footer">
-    <span>Verdict <span class="vx-kicker">v0.4</span></span>
-    <nav aria-label="Project resources">
-      <a href="/index.md">Markdown</a>
-      <a href="/llms.txt">LLMs</a>
-      <a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">Source ↗</a>
-    </nav>
+
+  <footer class="footer" aria-labelledby="footer-title">
+    <div class="landing-wrap footer-top">
+      <div class="footer-pitch">
+        <p class="vx-kicker">Ready when you are</p>
+        <p class="footer-line">Put two things side by side and let the evidence decide.</p>
+        <a class="vx-button vx-primary" href="/app">Open workspace <span aria-hidden="true">→</span></a>
+      </div>
+      <nav class="footer-cols" aria-label="Project resources">
+        <div>
+          <h3>Product</h3>
+          <ul>
+            <li><a href="/app" target="_blank" rel="noopener noreferrer">Workspace</a></li>
+            <li><a href="/index.md" target="_blank" rel="noopener noreferrer">Overview (Markdown)</a></li>
+            <li><a href="/llms.txt" target="_blank" rel="noopener noreferrer">llms.txt</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Studio</h3>
+          <ul>
+            <li><a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">Source <span aria-hidden="true">↗</span></a></li>
+            <li><a href="https://mistystep.io" target="_blank" rel="noopener noreferrer">Misty Step <span aria-hidden="true">↗</span></a></li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+    <div class="footer-mark" aria-hidden="true">
+      <span class="footer-word">Verd<span class="footer-split">i</span>ct</span>
+    </div>
+    <div class="landing-wrap footer-colophon">
+      <p id="footer-title" class="footer-brand">
+        <svg class="emblem" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+          <polygon class="emblem-pivot" points="15.1,2.4 16.9,2.4 17.6,5.2 14.4,5.2"/>
+          <rect class="emblem-pivot" x="2" y="5.6" width="28" height="1.6" rx=".4"/>
+          <polygon class="emblem-left" points="3.2,9.4 9.4,9.4 15.6,28.6 14.4,28.6"/>
+          <polygon class="emblem-right" points="22.6,9.4 28.8,9.4 17.6,28.6 16.4,28.6"/>
+        </svg>
+        Verdict <span class="vx-kicker">v0.4 · a Misty Step instrument</span>
+      </p>
+      <p class="footer-colophon-text">Set in Instrument Serif and IBM Plex. Served from the edge on Cloudflare Workers and D1. No trackers, no third-party requests, every vote kept.</p>
+    </div>
   </footer>
 </body>
 </html>

@@ -61,3 +61,26 @@
   .vx-table-panel td, .vx-table-panel th { padding: 8px; }
   .vx-table-panel small, .vx-table-panel .vx-badge, .vx-number { font-size: 11px; }
 }
+
+/* Emblem: split prism on a balance beam. */
+.emblem { flex: none; display: block; }
+.emblem-pivot { fill: var(--muted); }
+.emblem-left { fill: var(--ink); }
+.emblem-right { fill: var(--primary); }
+
+/* ---- Compact 36×36 theme toggle: Auto → Light → Dark ---- */
+.theme-cycle {
+  position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; flex: none;
+  border: 1px solid var(--border); border-radius: 50%; background: color-mix(in oklab, var(--surface) 70%, transparent);
+  color: var(--ink); cursor: pointer; transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
+}
+.theme-cycle::before { content: ""; position: absolute; inset: -4px; } /* 44px hit area */
+.theme-cycle:hover { border-color: var(--primary); }
+.theme-cycle:active { transform: scale(.94); }
+.theme-icon { width: 18px; height: 18px; grid-area: 1 / 1; opacity: 0; transform: rotate(-40deg) scale(.6);
+  transition: opacity var(--motion-base) var(--motion-ease), transform var(--motion-slow) var(--motion-ease); }
+html:not([data-theme-pref]) .theme-icon-auto,
+html[data-theme-pref="system"] .theme-icon-auto,
+html[data-theme-pref="light"] .theme-icon-light,
+html[data-theme-pref="dark"] .theme-icon-dark { opacity: 1; transform: none; }
+

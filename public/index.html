@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F4F5F6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#10141C" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Verdict turns any list into a quiet run of this-or-that choices, and the choices into a ranking you can trust.">
+  <meta name="description" content="Verdict turns any deck of entries into a quiet run of this-or-that choices, and the choices into a ranking you can trust.">
   <title>Verdict</title>
-  <link rel="icon" href="/brand/logo-mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/brand/verdict-emblem.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/ibm-plex-sans-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -24,43 +24,57 @@
   <div class="top-chrome">
     <header class="bar">
       <nav class="crumbs" aria-label="Location">
-        <a class="brand" href="/app" data-link>Verdict</a>
+        <a class="brand" href="/app" data-link aria-label="Verdict: deck queue">
+          <svg class="emblem" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false">
+            <polygon class="emblem-pivot" points="15.1,2.4 16.9,2.4 17.6,5.2 14.4,5.2"/>
+            <rect class="emblem-pivot" x="2" y="5.6" width="28" height="1.6" rx=".4"/>
+            <polygon class="emblem-left" points="3.2,9.4 9.4,9.4 15.6,28.6 14.4,28.6"/>
+            <polygon class="emblem-right" points="22.6,9.4 28.8,9.4 17.6,28.6 16.4,28.6"/>
+          </svg>
+          <span class="brand-word">Verdict</span>
+        </a>
         <span class="crumb-sep" aria-hidden="true">/</span>
         <span class="crumb-list" id="crumb-list"></span>
       </nav>
+      <nav class="verb-nav" id="primary-nav" aria-label="Workspace modes">
+        <a href="/app" data-link data-view="judge" data-verb="judge">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h4.5v7H2zM9.5 4.5H14v7H9.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+          <span>Judge</span>
+        </a>
+        <a href="/leaderboard" data-link data-view="leaderboard" data-verb="rank">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5V9M6.2 13.5V3.5M9.9 13.5V6.5M13.6 13.5V10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span>Rank</span>
+        </a>
+        <a href="/app/analyze" data-link data-view="analyze" data-verb="analyze">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5c5 0 6 9 12 9M2 8c4 0 5 4.5 12 4.5M2 12.5h12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          <span>Analyze</span>
+        </a>
+      </nav>
       <div class="bar-tools">
-        <label class="lens-picker" id="lens-picker" hidden>
-          <span class="visually-hidden">Lens</span>
-          <select id="lens-select"></select>
-        </label>
-        <nav class="primary-nav" id="primary-nav" aria-label="Views">
-          <a href="/leaderboard" data-link data-view="leaderboard">Leaderboard</a>
-          <a href="/lists" data-link data-view="lists">Lists &amp; Import</a>
-          <a href="/app/duels" data-link data-view="duels">Duels</a>
-          <a href="/app/science" data-link data-view="science">Science</a>
-        </nav>
-        <label class="theme-toggle">
-          <span class="visually-hidden">Theme</span>
-          <select id="theme-toggle" data-theme-select aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
-        </label>
+        <a class="bar-link" href="/lists" data-link data-view="lists">Decks &amp; import</a>
+        <button class="theme-cycle" type="button" data-theme-cycle aria-label="Theme: Auto. Switch to Light.">
+          <svg class="theme-icon theme-icon-auto" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 3.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg>
+          <svg class="theme-icon theme-icon-light" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.2v2.1M10 15.7v2.1M2.2 10h2.1M15.7 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M4.5 15.5 6 14M14 6l1.5-1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <svg class="theme-icon theme-icon-dark" viewBox="0 0 20 20" aria-hidden="true"><path d="M15.6 12.6A6.4 6.4 0 0 1 7.4 4.4a6.4 6.4 0 1 0 8.2 8.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
         <button class="icon-button menu-toggle" id="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu-sheet">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h13M3.5 10h13M3.5 14h13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </div>
     </header>
-    <nav class="list-switcher-bar" id="list-switcher-bar" aria-label="All lists" hidden>
+    <nav class="list-switcher-bar deck-queue" id="list-switcher-bar" aria-labelledby="deck-queue-title" hidden>
+      <div class="deck-queue-head">
+        <span class="deck-queue-title" id="deck-queue-title">Deck queue</span>
+        <span class="deck-queue-meta" id="deck-queue-meta"></span>
+      </div>
       <div class="list-switcher" id="list-switcher" role="list"></div>
     </nav>
   </div>
   <div class="menu-sheet" id="menu-sheet" hidden>
     <a href="/app" data-link data-view="judge">Judge</a>
-    <a href="/leaderboard" data-link data-view="leaderboard">Leaderboard</a>
-    <a href="/lists" data-link data-view="lists">Lists &amp; Import</a>
-    <a href="/app/duels" data-link data-view="duels">Duels</a>
-    <a href="/app/science" data-link data-view="science">Science</a>
-    <label class="workspace-theme-menu">Theme
-      <select id="menu-theme" data-theme-select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
-    </label>
+    <a href="/leaderboard" data-link data-view="leaderboard">Rank</a>
+    <a href="/app/analyze" data-link data-view="analyze">Analyze</a>
+    <a href="/lists" data-link data-view="lists">Decks &amp; import</a>
   </div>
   <main id="main" tabindex="-1"></main>
   <div class="visually-hidden" id="live" aria-live="polite" aria-atomic="true"></div>
@@ -68,11 +82,12 @@
     <h2 class="sheet-title" id="keys-title">Keys</h2>
     <dl class="keys-list">
       <div><dt><kbd>←</kbd> <kbd>a</kbd> <kbd>1</kbd></dt><dd>Choose left</dd></div>
-      <div><dt><kbd>→</kbd> <kbd>b</kbd> <kbd>2</kbd> <kbd>l</kbd></dt><dd>Choose right</dd></div>
+      <div><dt><kbd>→</kbd> <kbd>b</kbd> <kbd>2</kbd></dt><dd>Choose right</dd></div>
       <div><dt><kbd>t</kbd> <kbd>=</kbd> <kbd>↓</kbd></dt><dd>Tie: equally good, or too close to call</dd></div>
-      <div><dt><kbd>u</kbd> <kbd>z</kbd></dt><dd>Undo the last judgment</dd></div>
-      <div><dt><kbd>n</kbd></dt><dd>Add or edit a note for this pair; <kbd>Enter</kbd> stages it, <kbd>Esc</kbd> discards it</dd></div>
-      <div><dt><kbd>s</kbd> <kbd>space</kbd></dt><dd>Skip this pair without judging</dd></div>
+      <div><dt><kbd>u</kbd> <kbd>z</kbd></dt><dd>Undo the last vote</dd></div>
+      <div><dt><kbd>n</kbd></dt><dd>Add or edit a one-line gut note; <kbd>Enter</kbd> stages it, <kbd>Esc</kbd> discards it</dd></div>
+      <div><dt><kbd>i</kbd></dt><dd>Open or close both inspect drawers</dd></div>
+      <div><dt><kbd>s</kbd> <kbd>space</kbd></dt><dd>Skip this pair without voting</dd></div>
       <div><dt><kbd>?</kbd></dt><dd>Show these keys</dd></div>
     </dl>
     <form method="dialog"><button class="button" type="submit">Close</button></form>

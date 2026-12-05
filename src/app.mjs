@@ -6,7 +6,7 @@ import { verifyAccessJwt } from "./access.mjs";
 import {
   createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, voteOnDuel,
 } from "./duels.mjs";
-import { leaderboard, liveVotes, progress, selectPair } from "./elo.mjs";
+import { leaderboard, liveVotes, pairKey, progress, selectPair } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
 import {
@@ -155,6 +155,47 @@ function judgeParam(url, judge) {
   return j.slice(0, 320);
 }
 
+/**
+ * The Deck Queue: every list × question flattened into one deck, with this judge's unjudged-pair count, plus the open
+ * twin duels as a deck of their own. Read-only and blind: counts only, never a rating.
+ */
+async function decks(db, judge, env) {
+  const out = [];
+  for (const list of await listLists(db)) {
+    const ctx = await getList(db, list.id);
+    const records = await getRecords(db, list.id);
+    const live = liveVotes(records).filter((v) => v.judge === judge);
+    for (const lens of ctx.lenses.filter((l) => !l.archived)) {
+      const items = lensItems(ctx, lens);
+      const ids = new Set(items.map((i) => i.id));
+      const seen = new Set();
+      let judgments = 0;
+      for (const v of live) {
+        if (v.lens !== lens.id || !ids.has(v.left) || !ids.has(v.right)) continue;
+        judgments++;
+        seen.add(pairKey(v.left, v.right));
+      }
+      const pairs = (items.length * (items.length - 1)) / 2;
+      out.push({
+        id: `${list.id}/${lens.id}`, kind: "list", list: list.id, lens: lens.id,
+        title: list.title, label: lens.title, question: lens.question,
+        entries: items.length, pairs, judged: seen.size, unjudged: Math.max(0, pairs - seen.size), judgments,
+        visual: items.some((i) => i.meta?.brand_kit || isLocalImage(i.meta?.preview)),
+      });
+    }
+  }
+  const duels = await listDuels(db, judge, env);
+  const open = duels.filter((d) => d.status === "open");
+  out.push({
+    id: "duels", kind: "duels", list: null, lens: null, title: "Twin duels", label: "One factor changed",
+    question: "Two builds, one changed factor. Which outcome is better?",
+    entries: duels.length, pairs: open.length, judged: open.filter((d) => d.my_vote).length,
+    unjudged: open.filter((d) => !d.my_vote).length, judgments: duels.filter((d) => d.my_vote).length, visual: false,
+  });
+  // Unjudged work first; a stable sort keeps the authored order within each group.
+  return out.map((d, i) => [d, i]).sort((a, b) => (a[0].unjudged > 0 ? 0 : 1) - (b[0].unjudged > 0 ? 0 : 1) || a[1] - b[1]).map(([d]) => d);
+}
+
 const fileSafe = (s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "-");
 
 async function api(request, env, url, judge) {
@@ -171,6 +212,7 @@ async function api(request, env, url, judge) {
       frontier_seat: frontierSeat(env, judge), frontier_preview: frontierPreview(env) });
   }
   if (path === "/api/science" && method === "GET") return json(await science(db));
+  if (path === "/api/decks" && method === "GET") return json({ decks: await decks(db, judge, env) });
   if (path === "/api/duels" && method === "GET") return json({ duels: await listDuels(db, judge, env) });
   if (path === "/api/duels" && method === "POST") return json(await createDuel(db, await readJson(request), judge), 201);
   if (parts[0] === "duels" && parts[1]) {
@@ -304,8 +346,8 @@ async function healthz(env) {
   return json(body, d1 === "ok" ? 200 : 503);
 }
 
-const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt))$/;
-const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists)?)?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
+const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-(?:theme|stage)\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt))$/;
+const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|analyze|rank|lists)?)?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
 
 async function asset(request, env, url, isPublic, https) {
   let path = url.pathname;
