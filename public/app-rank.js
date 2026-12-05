@@ -19,18 +19,18 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
   main.replaceChildren(h("section", { class: "page rank", "aria-labelledby": "rank-title" },
     h("header", { class: "queue-head" },
       h("div", {},
-        h("p", { class: "eyebrow" }, `Rank · ${deck.collection} · ${deck.title}`),
+        h("p", { class: "eyebrow" }, deck.initiative ? `Rank · ${deck.collection}` : `Rank · ${deck.collection} · ${deck.title}`),
         h("h1", { class: "page-title rank-question", id: "rank-title" }, deck.question)),
       h("div", { class: "queue-actions" }, h("a", { class: "pill primary", href: judgeHref, "data-link": true }, "Judge this deck", h("span", { "aria-hidden": "true" }, " →")), exports)),
     meta,
-    h("div", { class: "rank-layout" }, board, inspector),
+    h("div", { class: `rank-layout${deck.initiative ? " initiative-rank" : ""}` }, board, deck.initiative ? null : inspector),
     h("p", { class: "board-foot" }, "Clear wins use full Elo weight and edge wins use half. Both Weak lowers both ratings. The bar is a 95% interval. ",
       h("span", { class: "band-label" }, "uncalibrated"), " under 3 votes, ", h("span", { class: "band-label settled" }, "settled"), " within ±100 points.")));
 
   let data;
   let items = new Map();
   try {
-    const [b, detail] = await Promise.all([api(`${base}/leaderboard${judgeQ}`), api(`/api/lists/${enc(deck.list)}`).catch(() => null)]);
+    const [b, detail] = await Promise.all([api(`${base}/${deck.initiative ? "rank" : "leaderboard"}${judgeQ}`), deck.initiative ? null : api(`/api/lists/${enc(deck.list)}`).catch(() => null)]);
     data = b;
     items = new Map((detail?.items ?? []).map((it) => [it.id, it]));
   } catch (err) {
@@ -67,14 +67,24 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
 
   const rows = data.rows.map((r) => {
     const it = items.get(r.id);
-    const src = thumb(it);
-    const tr = h("tr", { "data-item": r.id, tabindex: "0", "aria-selected": "false" },
-      h("td", { class: "col-rank" }, h("span", { class: `rank-num${r.rank <= 3 ? " podium" : ""}` }, String(r.rank))),
+    const media = r.media ?? {};
+    const src = media.desktop ?? media.desktop_dark ?? media.images?.[0] ?? media.mobile ?? thumb(it);
+    const provenance = r.provenance;
+    const label = provenance?.label || r.title;
+    const builder = [provenance?.engine, provenance?.model].filter(Boolean).join(" · ");
+    const rawPreview = provenance?.preview_url ?? media.preview_url ?? r.url ?? provenance?.artifact_url;
+    const preview = typeof rawPreview === "string" && /^(?:https?:\/\/|\/(?![\/\\]))[^\s\\]+$/i.test(rawPreview) ? rawPreview : null;
+    const tr = h("tr", { "data-item": r.id, tabindex: deck.initiative ? null : "0", "aria-selected": deck.initiative ? null : "false" },
+      h("td", { class: "col-rank" }, h("span", { class: `rank-num${r.rank <= 3 ? " podium" : ""}` }, deck.initiative ? `#${r.rank}` : String(r.rank))),
       h("td", { class: "col-item" },
         h("div", { class: "item-line" },
           src ? h("img", { class: "item-thumb", src, alt: "", decoding: "async", draggable: "false" }) : h("span", { class: "item-thumb is-text", "aria-hidden": "true" }, r.title.slice(0, 2)),
           h("div", { class: "item-text" },
-            h("div", { class: "item-name" }, r.title),
+            h("div", { class: "item-name" }, label),
+            builder || Number.isFinite(provenance?.cost_usd) ? h("div", { class: "rank-provenance" },
+              builder ? h("span", {}, builder) : null,
+              Number.isFinite(provenance?.cost_usd) ? h("span", { class: "rank-cost" }, `$${provenance.cost_usd.toFixed(2)}`) : null) : null,
+            deck.initiative && preview ? liveLink(preview, "Open preview") : null,
             h("span", { class: "item-sub" }, `${r.wins}–${r.losses}–${r.ties}`, h("span", { class: "visually-hidden" }, " wins, losses, ties"), ` · ${plural(r.games, "vote")}`),
             r.bothWeak ? h("span", { class: "weak-count" }, `Both weak · ${r.bothWeak}`) : null,
             r.notes.length ? h("ul", { class: "item-notes", "aria-label": "Gut notes" }, ...r.notes.map((n) => h("li", {}, n))) : null))),
@@ -86,18 +96,20 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
             h("span", { class: `band-range ${presentation({ left: pct(r.low), width: `calc(${pct(r.high)} - ${pct(r.low)})` })}` }),
             h("span", { class: `band-dot ${r.band} ${presentation({ left: pct(r.rating) })}` })),
           h("span", { class: `band-label ${r.band}` }, r.band))));
-    tr.addEventListener("click", () => select(r.id));
-    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(r.id, true); } });
+    if (!deck.initiative) {
+      tr.addEventListener("click", () => select(r.id));
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(r.id, true); } });
+    }
     return tr;
   });
   board.replaceChildren(h("table", { class: "board" },
-    h("caption", { class: "visually-hidden" }, `${deck.collection}, ${deck.title}: Elo leaderboard`),
+    h("caption", { class: "visually-hidden" }, `${deck.collection}: Elo leaderboard`),
     h("thead", {}, h("tr", {},
       h("th", { class: "col-rank", scope: "col" }, "#"),
       h("th", { scope: "col" }, "Entry"),
       h("th", { class: "col-rating", scope: "col" }, "Elo · 95% band"))),
     h("tbody", {}, ...rows)));
-  if (data.rows[0]) select(data.rows[0].id);
+  if (!deck.initiative && data.rows[0]) select(data.rows[0].id);
 }
 
 function renderInspector(panel, item, row, openLightbox) {

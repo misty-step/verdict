@@ -1,3 +1,6 @@
+import { ARTIFACT_LINK, blindMedia, runnerBody, stripJson } from "./judging-content.mjs";
+import { scanProvenance } from "./science/blind.mjs";
+import { proxiedMedia } from "./media.mjs";
 // Storage over the Cloudflare D1 API (prepare / bind / all / first / run / batch). The same code runs against D1 in
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
@@ -70,9 +73,14 @@ export function recordFromRow(r) {
   };
 }
 
+const listMeta = (row) => {
+  const meta = parseJson(row.meta_json, null);
+  return meta ? { kind: meta.kind, meta } : {};
+};
+
 export async function listLists(db) {
   const [lists, lenses, items, votes] = await db.batch([
-    db.prepare("SELECT id, title, description, source, position, created_at FROM lists ORDER BY position, created_at, id"),
+    db.prepare("SELECT id, title, description, source, position, created_at, meta_json FROM lists WHERE archived_at IS NULL ORDER BY position, created_at, id"),
     db.prepare("SELECT list_id, id, title, question, k, filter, position, archived FROM lenses ORDER BY list_id, position, id"),
     db.prepare("SELECT list_id, COUNT(*) AS n FROM items WHERE retired = 0 GROUP BY list_id"),
     db.prepare("SELECT list_id, kind, COUNT(*) AS n FROM votes GROUP BY list_id, kind"),
@@ -85,6 +93,7 @@ export async function listLists(db) {
     title: l.title,
     description: l.description,
     source: l.source,
+    ...listMeta(l),
     itemCount: itemCount.get(l.id) ?? 0,
     judgments: voteCount.get(l.id) ?? 0,
     lenses: lenses.results.filter((x) => x.list_id === l.id && !x.archived).map((x) => lensFromRow(x, l.id)),
@@ -94,14 +103,15 @@ export async function listLists(db) {
 /** The list, its lenses and all its items (retired included, flagged). Throws 404 for an unknown list. */
 export async function getList(db, listId) {
   const [list, lenses, items] = await db.batch([
-    db.prepare("SELECT id, title, description, source, created_at FROM lists WHERE id = ?").bind(listId),
+    db.prepare("SELECT id, title, description, source, created_at, archived_at, meta_json FROM lists WHERE id = ?").bind(listId),
     db.prepare("SELECT id, title, question, k, filter, position, archived FROM lenses WHERE list_id = ? ORDER BY position, id").bind(listId),
     db.prepare("SELECT id, title, kind, body, url, meta, position, retired, created_at FROM items WHERE list_id = ? ORDER BY position, id").bind(listId),
   ]);
   const row = list.results[0];
   if (!row) throw new StoreError(`No list called ${JSON.stringify(listId)}.`, 404);
   return {
-    list: { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at },
+    list: { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at, ...listMeta(row),
+      ...(row.archived_at ? { archived_at: row.archived_at } : {}) },
     lenses: lenses.results.map((x) => lensFromRow(x, row.id)),
     items: items.results.map(itemFromRow),
   };
@@ -179,6 +189,8 @@ export async function importItems(db, { listId = null, title, description = "", 
   if (listId) {
     try { ctx = await getList(db, listId); } catch (err) { if (err.status !== 404) throw err; }
   }
+  if (ctx?.list.archived_at) throw new StoreError("This list has been archived.", 409);
+  if (ctx?.list.meta) throw new StoreError("Add initiative candidates through the items endpoint.", 422);
   const statements = [];
   let id = listId;
   if (!ctx) {
@@ -248,4 +260,116 @@ export async function itemsDigest(items) {
     .join("\n");
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const initiativeSlug = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const object = (value) => value && typeof value === "object" && !Array.isArray(value);
+const textField = (value) => typeof value === "string" ? value.trim() : "";
+
+export async function createOrGetInitiativeList(db, input) {
+  const { id, title, description, question, kind, blind } = input ?? {};
+  const name = textField(title);
+  if ((name.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 4 || name.length > 200 || /^build\s+comparison$/i.test(name)) {
+    throw new StoreError("Give the initiative a specific title with at least four alphanumeric characters.", 422);
+  }
+  const listId = id ?? slugify(name);
+  if (typeof listId !== "string" || !initiativeSlug.test(listId)) {
+    throw new StoreError("Provide a list ID using up to 64 lowercase letters, digits and hyphens.", 422);
+  }
+  const prompt = textField(question) || "Which is better?";
+  const meta = { kind: textField(kind) || "visual", blind: blind !== false, description: textField(description) };
+  const at = new Date().toISOString();
+  const [insert] = await db.batch([
+    db.prepare(`INSERT INTO lists (id, title, description, position, created_at, meta_json)
+      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists), ?, ?)
+      ON CONFLICT(id) DO NOTHING`).bind(listId, name, meta.description, at, JSON.stringify(meta)),
+    db.prepare(`INSERT INTO lenses (list_id, id, title, question, position, created_at)
+      VALUES (?, 'default', ?, ?, -1, ?) ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, prompt, prompt, at),
+  ]);
+  const ctx = await getList(db, listId);
+  return { list: ctx.list, lens: findLens(ctx, "default"), created: Boolean(insert.meta.changes) };
+}
+
+const SAFE_LINK = /^https?:\/\/[^\s\\]+$/i;
+export function candidateLink(value) {
+  if (proxiedMedia(value) === value) return value;
+  if (typeof value !== "string" || !SAFE_LINK.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.username || url.password ? null : value;
+  } catch { return null; }
+}
+
+const initiativeProvenance = ["linen", "juice", "tryjuice", "chatgpt", "agy"];
+const declaredProvenance = (candidate) => Object.values(object(candidate?.provenance) ? candidate.provenance : {})
+  .filter((value) => typeof value === "string");
+
+function blindCandidateUrl(src, declared) {
+  let decoded = src;
+  for (let depth = 0; /%[\da-f]{2}/i.test(decoded); depth++) {
+    if (depth === 8) return false;
+    try { decoded = decodeURIComponent(decoded); } catch { return false; }
+  }
+  return !scanProvenance([src, decoded], declared, { artifactLink: true }).length;
+}
+
+function initiativeCandidate(candidate, blind, declared) {
+  if (!object(candidate)) throw new StoreError("Each candidate must be an object.", 422);
+  const title = textField(candidate.title) || "Visual candidate";
+  const body = textField(candidate.body);
+  if (/^build\s+result$/i.test(title) || /\b(?:exitCode|stderrOffset|stdoutOffset)\b/i.test(`${title} ${body}`)
+    || runnerBody(body) || (candidate.body != null && typeof candidate.body !== "string")) {
+    throw new StoreError("Candidates must describe the work without Build result titles or runner JSON.", 422);
+  }
+  if (title.length > 200) throw new StoreError("Candidate title is too long.", 422);
+  const provenance = object(candidate.provenance) ? candidate.provenance : null;
+  const input = candidate.media ?? {};
+  // A preview can be a live page. Only proxyable visual media can be rendered as screenshots or video.
+  const { preview_url, ...visual } = input;
+  const { media, invalid } = blindMedia(visual, blind ? declared : null);
+  if (!object(input) || invalid || Object.values(media ?? {}).flat().some((src) => !proxiedMedia(src))
+    || (preview_url != null && !candidateLink(preview_url))) {
+    throw new StoreError("Supply valid candidate media URLs.", 422);
+  }
+  const url = candidate.url == null ? null : candidateLink(candidate.url);
+  if (candidate.url != null && !url) throw new StoreError("Supply a valid candidate URL.", 422);
+  const prose = stripJson(body).replace(ARTIFACT_LINK, " ").replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/gi, " ").trim();
+  if (!Object.values(media).flat().length && !preview_url && (prose.length < 12 || !/\p{L}/u.test(prose))) {
+    throw new StoreError("Each candidate needs a visual preview or at least 12 characters of human-readable prose.", 422);
+  }
+  const id = candidate.id ?? crypto.randomUUID();
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+    throw new StoreError("Supply a valid candidate ID.", 422);
+  }
+  if (blind && (scanProvenance([title, body, id], declared).length
+    || [...Object.values(media).flat(), url, preview_url].filter(Boolean).some((src) => !blindCandidateUrl(src, declared)))) {
+    throw new StoreError("Blinded candidate text and URLs must omit provenance.", 422);
+  }
+  if (preview_url) media.preview_url = preview_url;
+  return { id, title, body: body.slice(0, 600), url, kind: Object.keys(media).length ? "image" : "text", meta: { media, provenance, blind } };
+}
+
+export async function addInitiativeCandidates(db, listId, candidates, { blind } = {}) {
+  const ctx = await getList(db, listId);
+  if (ctx.list.archived_at) throw new StoreError("This list has been archived.", 409);
+  const input = object(candidates) && Object.hasOwn(candidates, "candidates") ? candidates.candidates : [candidates];
+  if (!Array.isArray(input) || !input.length) throw new StoreError("Supply at least one candidate.", 422);
+  const isBlind = ctx.list.meta?.blind === true || blind === true;
+  const declared = isBlind ? [...new Set([...initiativeProvenance, ...input.flatMap(declaredProvenance)])] : [];
+  const entries = input.map((candidate) => initiativeCandidate(candidate, isBlind, declared));
+  const at = new Date().toISOString();
+  await db.batch(entries.map((it) => db.prepare(`INSERT INTO items
+    (list_id, id, title, kind, body, url, meta, position, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE list_id = ?), ?)
+    ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, it.id, it.title, it.kind, it.body, it.url, JSON.stringify(it.meta), listId, at)));
+  const ids = new Set(entries.map((it) => it.id));
+  const stored = await getList(db, listId);
+  return { items: stored.items.filter((it) => ids.has(it.id)), count: ids.size };
+}
+
+export async function archiveList(db, listId) {
+  const result = await db.prepare("UPDATE lists SET archived_at = COALESCE(archived_at, ?) WHERE id = ?")
+    .bind(new Date().toISOString(), listId).run();
+  if (!result.meta.changes) throw new StoreError("List not found.", 404);
+  return { archived: true, id: listId };
 }

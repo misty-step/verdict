@@ -1,3 +1,4 @@
+import { proxiedMedia, visualPreview } from "./media.mjs";
 // The Deck Queue projects one default lens per list and every open blind duel.
 import { tasteExport, tasteFields } from "./export.mjs";
 import { listOpenDuelDecks } from "./duels.mjs";
@@ -19,6 +20,11 @@ function frontierJudges(env) {
 /** The best same-origin still for an entry: its captured desktop hero, else its preview image. */
 const coverOf = (item) => {
   const kit = item.meta?.brand_kit;
+  const media = item.meta?.media;
+  const cover = [media?.desktop, media?.desktop_dark, media?.images?.[0], media?.mobile].map(proxiedMedia).find(Boolean);
+  if (cover) return cover;
+  const preview = visualPreview(media?.preview_url);
+  if (preview?.kind === "image") return preview.src;
   const src = kit?.hero_desktop ?? item.meta?.preview ?? item.meta?.image ?? null;
   return typeof src === "string" && src.startsWith("/") && !src.startsWith("//") ? src : null;
 };
@@ -32,7 +38,7 @@ const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
 export async function listDecks(db, judge, env) {
   const decks = [];
   for (const summary of await listLists(db)) {
-    const lens = summary.lenses[0];
+    const lens = summary.lenses.find((lens) => lens.id === "default") ?? summary.lenses[0];
     if (!lens) continue;
     const ctx = await getList(db, summary.id);
     const items = lensItems(ctx, lens);
@@ -50,8 +56,10 @@ export async function listDecks(db, judge, env) {
       kind: "ranking",
       list: ctx.list.id,
       lens: lens.id,
-      title: lens.title,
-      question: DEFAULT_QUESTION,
+      title: ctx.list.meta ? ctx.list.title : lens.title,
+      question: ctx.list.meta ? lens.question : DEFAULT_QUESTION,
+      initiative: Boolean(ctx.list.meta),
+      blind: Boolean(ctx.list.meta?.blind),
       collection: ctx.list.title,
       tags: [visual ? "Visual" : "Text", plural(items.length, "entry", "entries")],
       entries: items.length,
@@ -62,11 +70,13 @@ export async function listDecks(db, judge, env) {
       judges: new Set(votes.map((v) => v.judge)).size,
       progress: prog,
       covers: items.map(coverOf).filter(Boolean).slice(0, 4),
+      rank_href: `/app/rank/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
       href: `/app/judge/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
     });
   }
   const duels = await listOpenDuelDecks(db, judge, env);
-  return [...duels, ...decks].sort((a, b) => Number(awaitingRound(b)) - Number(awaitingRound(a)));
+  const byAwaiting = (a, b) => Number(awaitingRound(b)) - Number(awaitingRound(a));
+  return [...decks.sort((a, b) => Number(b.initiative) - Number(a.initiative) || byAwaiting(a, b)), ...duels.sort(byAwaiting)];
 }
 
 /**

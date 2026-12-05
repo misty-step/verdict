@@ -1,3 +1,4 @@
+import { ARTIFACT_ORIGIN, mediaUpstream, proxiedMedia, visualPreview } from "./media.mjs";
 import { TASTE_TAGS, validateTaste } from "./taste.mjs";
 // Verdict's HTTP surface: the JSON API, exports, /healthz, and the app shell. One `handle(request, env)` serves both
 // the Cloudflare Worker (worker/index.mjs) and the local dev server (src/dev-server.mjs).
@@ -13,7 +14,7 @@ import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
-  StoreError, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed,
+  StoreError, addInitiativeCandidates, archiveList, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed,
 } from "./store.mjs";
 
 export const CSP = [
@@ -96,7 +97,23 @@ function assertSameOrigin(request, url) {
 }
 
 /** What the judging screen may see of an item: content only, never a rating ([JUDGE-6]). */
-function cardOf(item) {
+function cardOf(item, { blind = false } = {}) {
+  const media = {};
+  for (const key of ["desktop", "desktop_dark", "mobile", "video"]) {
+    const src = proxiedMedia(item.meta?.media?.[key]);
+    if (src) media[key] = src;
+  }
+  if (Array.isArray(item.meta?.media?.images)) {
+    media.images = item.meta.media.images.map(proxiedMedia).filter(Boolean);
+  }
+  const previewUrl = item.meta?.media?.preview_url;
+  const preview = visualPreview(previewUrl);
+  if (preview?.kind === "video") media.video ??= preview.src;
+  if (preview?.kind === "image" && !media.images?.includes(preview.src)) (media.images ??= []).push(preview.src);
+  if ((!blind || item.meta?.blind === true) && candidateLink(previewUrl)) {
+    media.preview_url = preview?.src ?? previewUrl;
+  }
+  if (blind) return { id: item.id, title: "Visual candidate", kind: item.kind, body: item.body, media };
   let domain = null;
   if (item.url) {
     try { domain = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
@@ -113,6 +130,7 @@ function cardOf(item) {
   return {
     id: item.id,
     title: item.title,
+    ...(Object.keys(media).length ? { media } : {}),
     kind: item.kind,
     body: item.body,
     url: item.url,
@@ -150,7 +168,8 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
       ? `This lens matches ${items.length} item${items.length === 1 ? "" : "s"}. Change its filter or add items.`
       : "Add at least two items to start judging.";
   }
-  return { pair: pair ? { left: cardOf(byId.get(pair.left)), right: cardOf(byId.get(pair.right)) } : null, progress: prog, empty };
+  const options = { blind: ctx.list.meta?.blind === true };
+  return { pair: pair ? { left: cardOf(byId.get(pair.left), options), right: cardOf(byId.get(pair.right), options) } : null, progress: prog, empty };
 }
 
 function lensSummary(lens) {
@@ -166,8 +185,6 @@ function judgeParam(url, judge) {
 
 const fileSafe = (s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "-");
 
-const ARTIFACT_ORIGIN = "https://artifacts.mistystep.io";
-const EVOKE_ORIGIN = "https://evoke.mistystep.io";
 const MEDIA_REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const ARTIFACT_VERSION = /^[0-9a-f-]{36}$/;
 const ARTIFACT_MEDIA_TYPES = new Map([
@@ -244,19 +261,11 @@ async function artifactMedia(bucket, pathname, rangeHeader, invalid) {
 
 async function proxyMedia(request, env, raw) {
   const invalid = new HttpError(400, "Invalid media URL.");
-  let upstream;
-  try {
-    upstream = new URL(raw);
-    // URL normalizes dot segments, so check the original path as well.
-    const rawPath = raw.match(/^https:\/\/[^/?#\\\s]+(\/[^?#]*)?/i)?.[1];
-    if (!rawPath || /\.\.|\\/.test(decodeURIComponent(rawPath)) || /[\t\r\n]/.test(raw)) throw invalid;
-  } catch {
-    throw invalid;
-  }
-  const { origin, pathname, username, password } = upstream;
-  const artifact = origin === ARTIFACT_ORIGIN && pathname.startsWith("/a/");
-  const evoke = origin === EVOKE_ORIGIN && pathname.startsWith("/v1/blobs/");
-  if ((!artifact && !evoke) || username || password) throw invalid;
+  let upstream = mediaUpstream(raw);
+  if (!upstream) throw invalid;
+  const { origin, pathname } = upstream;
+  const artifact = upstream.origin === ARTIFACT_ORIGIN;
+  const evoke = !artifact;
 
   const range = request.headers.get("Range");
   if (artifact && env.ARTIFACTS_BUCKET) return artifactMedia(env.ARTIFACTS_BUCKET, pathname, range, invalid);
@@ -310,7 +319,10 @@ async function api(request, env, url, judge) {
   const parts = path.split("/").slice(2).map((p) => decodeURIComponent(p));
   // parts: ["lists", list, "lenses", lens, action...]
 
-  if (method !== "GET" && method !== "HEAD") assertSameOrigin(request, url);
+  const initiativeWrite = method === "POST" && (path === "/api/lists"
+    || (parts[0] === "lists" && parts.length === 3 && ["items", "archive"].includes(parts[2])));
+  const accessService = env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && judge.startsWith("service:");
+  if (method !== "GET" && method !== "HEAD" && !(initiativeWrite && accessService)) assertSameOrigin(request, url);
 
   if (path === "/api/media" && method === "GET") return proxyMedia(request, env, url.searchParams.get("url"));
 
@@ -345,6 +357,10 @@ async function api(request, env, url, judge) {
     return json({ seeded: true, lists: await seed(db) });
   }
   if (path === "/api/lists" && method === "GET") return json({ lists: await listLists(db) });
+  if (path === "/api/lists" && method === "POST") {
+    const { list, lens, created } = await createOrGetInitiativeList(db, await readJson(request));
+    return json({ list, lens, href: `/app/judge/${list.id}/default`, rank_href: `/app/rank/${list.id}/default` }, created ? 201 : 200);
+  }
   if (path === "/api/lists/import" && method === "POST") {
     const body = await readJson(request);
     const parsed = parseSource(body.text, { format: body.format ?? "auto", section: body.section || null });
@@ -365,10 +381,15 @@ async function api(request, env, url, judge) {
   }
 
   if (parts[0] !== "lists" || !parts[1]) throw new HttpError(404, "Not found.");
+  if (parts.length === 3 && method === "POST") {
+    if (parts[2] === "items") return json(await addInitiativeCandidates(db, parts[1], await readJson(request)), 201);
+    if (parts[2] === "archive") return json(await archiveList(db, parts[1]));
+  }
   const ctx = await getList(db, parts[1]);
+  const blind = ctx.list.meta?.blind === true;
 
   if (parts.length === 2 && method === "GET") {
-    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it), meta: it.meta, retired: it.retired })) });
+    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it, { blind }), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
   }
   if (parts.length === 3 && parts[2] === "votes.jsonl" && method === "GET") {
     const records = await getRecords(db, ctx.list.id);
@@ -378,7 +399,9 @@ async function api(request, env, url, judge) {
   const lens = findLens(ctx, parts[3]);
   const action = parts.slice(4).join("/");
 
-  if (action === "pair" && method === "GET") {
+  if (ctx.list.archived_at && ["pair", "next", "votes", "undo"].includes(action)) throw new HttpError(409, "This list has been archived.");
+
+  if (["pair", "next"].includes(action) && method === "GET") {
     const records = await getRecords(db, ctx.list.id, lens.id);
     const view = nextPairView(ctx, lens, records, judge, { skip: parsePairParam(url.searchParams.get("skip")), salt: (url.searchParams.get("salt") ?? "").slice(0, 32) });
     return json({ lens: lensSummary(lens), ...view });
@@ -415,16 +438,26 @@ async function api(request, env, url, judge) {
     return json({
       retraction,
       retracted,
-      restored: { left: cardOf(byId.get(retracted.left)), right: cardOf(byId.get(retracted.right)), note: retracted.note ?? "" },
+      restored: { left: cardOf(byId.get(retracted.left), { blind }), right: cardOf(byId.get(retracted.right), { blind }), note: retracted.note ?? "" },
       progress: view.progress,
     });
   }
 
-  if (action === "leaderboard" && method === "GET") {
+  if (["leaderboard", "rank"].includes(action) && method === "GET") {
     const records = await getRecords(db, ctx.list.id, lens.id);
     const forJudge = judgeParam(url, judge);
     const items = lensItems(ctx, lens);
     const board = leaderboard(records, { items, lens: lens.id, judge: forJudge });
+    if (action === "rank") {
+      const byId = new Map(items.map((item) => [item.id, item]));
+      board.rows = board.rows.map((row) => {
+        const item = byId.get(row.id);
+        const card = cardOf(item);
+        const provenance = item.meta?.provenance;
+        return { ...row, matches: row.games, media: card.media ?? {},
+          ...(provenance ? { provenance } : {}), url: card.url };
+      });
+    }
     const judges = [...new Set(liveVotes(records).map((v) => v.judge))].sort();
     const mine = liveVotes(records).filter((v) => v.judge === judge && v.lens === lens.id);
     return json({ list: ctx.list, lens: lensSummary(lens), judges, progress: progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) }), ...board });

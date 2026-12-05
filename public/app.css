@@ -601,3 +601,10 @@ kbd svg { width: 12px; height: 12px; }
   .stage.arrive > .card, .stage.return > .card { animation: none; }
   .card, .act, .viewport-choice, .legend-ack { transition: none; }
 }
+
+.queue-duels { margin-top: 32px; border-top: 1px solid var(--hair); padding-top: 16px; }
+.queue-duels h2 { font-size: 1rem; margin: 0 0 12px; }
+.initiative-rank { grid-template-columns: minmax(0, 1fr); }
+.initiative-rank .item-text { min-width: 0; overflow-wrap: anywhere; }
+.rank-provenance { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--soft); font-size: .8rem; }
+.rank-cost { border: 1px solid var(--hair); border-radius: 999px; padding: 1px 6px; white-space: nowrap; }
