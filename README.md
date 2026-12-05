@@ -4,8 +4,29 @@ Verdict (Supreme Verdict) turns any list into a fast, quiet run of *this or that
 immutable vote log. It handles companies, names, aesthetic references, Design Arena proposals, headlines and more,
 judged under as many lenses as you like.
 
-v0.4 adds blind one-variable duels and paired science to the list workspace. It runs on **Cloudflare Workers + D1**
-with a public landing at `/` and an Access-protected workspace at `/app`. Both work on Node locally.
+v0.5 reorganises the workspace around three nouns and three verbs. It runs on **Cloudflare Workers + D1**
+with a public landing at `/` and an Access-protected cockpit at `/app`. Both work on Node locally.
+
+## Three nouns, three verbs (v0.5)
+
+| | |
+| :--- | :--- |
+| **Entry** | One thing to judge: hero, dark/mid-page and mobile screenshots plus a looping H.264 Motion clip on the card face, and a live link (new tab, `noopener noreferrer`). |
+| **Deck** | One default question per list, plus one deck per open Twincast. |
+| **Vote** | An append-only judgment with clear, edge or both weak conviction. |
+| **Judge** | Use `1`–`5` for Clear Left, Edge Left, Both Weak, Edge Right and Clear Right. Use `t` for an equal tie. List decks also support `u` to undo, `n` to note, `s` to skip, and `i` to inspect. |
+| **Rank** | Live Elo with 95% intervals, counts for Both Weak, and a visual dossier for the selected entry. A Twincast shows your result under its blind labels. |
+| **Analyze** | SVG Sankey diagrams for deck votes and settled duels, plus paired statistics. |
+
+`/app` opens the unified Deck Queue with open Twincasts first. List decks ask **Which is better?** and use the first active lens. The Judge header offers any other lenses. A list round targets `ceil(1.5 × active entries)` judgments. Verdict calls the lead converged when every entry has at least three judgments and the leader’s 95% interval clears every other entry’s interval.
+
+Migration `0011_conviction_voting.sql` adds conviction to both immutable vote logs. Older votes retain full weight under the original Elo schedule. Apply the migration before deploying the Worker.
+
+```sh
+node scripts/demo-votes.mjs http://127.0.0.1:8787     # local only: reproducible demo votes so Rank and Analyze have data
+DISPLAY=:0 node scripts/verify-v2.mjs http://127.0.0.1:8787 --out artifacts/v2
+# headed Chrome: screenshots, a 12–16 s H.264 walkthrough, and a hard fail on any console/CSP/HTTP error or overflow
+```
 
 ## Active Folio
 
@@ -89,15 +110,16 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | :--- | :--- |
 | `GET /healthz` | `{"status":"ok","service":"verdict","environment":…,"release":…,"d1":"ok"}`, unauthenticated |
 | `GET /api/session` | The judge, environment and release |
+| `GET /api/decks` · `GET /api/flows` | Unified Deck Queue and vote flows |
 | `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
 | `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`; `preview: true` writes nothing; importing into an existing `list` syncs ([LIST-3]) |
 | `GET /api/lists/:list/lenses/:lens/pair` | The next pair (blind: no ratings) and progress; `?skip=a~b` asks for a different one |
-| `POST /api/lists/:list/lenses/:lens/votes` | `{left, right, outcome: left\|right\|tie, note?, ms?}` → the vote and the next pair |
+| `POST /api/lists/:list/lenses/:lens/votes` | `{left, right, outcome: left\|right\|tie\|both_weak, conviction?, note?, ms?}` → the vote and the next pair |
 | `POST /api/lists/:list/lenses/:lens/undo` | Retracts the judge's latest live vote in the lens and returns the restored pair |
 | `GET /api/lists/:list/lenses/:lens/leaderboard` | Elo leaderboard; `?judge=all` pools every judge |
 | `GET /api/lists/:list/votes.jsonl` | The whole log as `verdict.vote/v1` records |
 | `GET /api/lists/:list/lenses/:lens/export/eval-trial.jsonl` | `eval-trial/v1` rows (passes `eval-pipe validate`) |
-| `GET /api/lists/:list/lenses/:lens/export/elo.json` | A `supercortex.elo/v1` deck (`tools/elo` `replay()` reproduces it) |
+| `GET /api/lists/:list/lenses/:lens/export/elo.json` | A `supercortex.elo/v1` deck with its legacy Elo replay. Use `votes.jsonl` for conviction. |
 | `POST /api/seed` | Re-runs the idempotent seed (`INSERT OR IGNORE`) |
 
 
@@ -107,7 +129,7 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | :--- | :--- |
 | `POST /api/duels` | `{title, lane, varied_factor, base_sha?, arm_a_manifest, arm_b_manifest}` |
 | `GET /api/duels` · `GET /api/duels/:id` | Blinded slots, the visible comparison, and the current judge's vote. Settled duels include full arm manifests. |
-| `POST /api/duels/:id/vote` | `{winner_slot: "A" | "B" | "tie", rationale?, judge_model?, judge_family?}` |
+| `POST /api/duels/:id/vote` | `{winner_slot: "A" \| "B" \| "tie", conviction?, rationale?, judge_model?, judge_family?}` |
 | `POST /api/duels/:id/settle` | The creator sends `{}` to close an open duel with votes and reveal the arms. |
 | `GET /api/science` | Elo leaderboards per lane and varied factor, and paired comparisons per ordered control/treatment contrast. |
 | `GET /api/public/showcase` | Fixed demo duel and statistics from a seeded experiment. |
@@ -115,14 +137,23 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 Use `human` or `frontier_agent` for `lane`. Both manifests must provide `builder_family`, a `factors` object of
 named string values, and a plain-text `payload: {title, body}`. Optional `builder_model` and `builder_id` provide
 builder provenance. Factor keys must match and only the value of `varied_factor` may differ. The submitted first arm
-is the control. The API assigns visible slots at random. Judges never receive raw factor values while a duel is open.
+is the control. The API assigns visible slots at random and withholds factor values until settlement.
+
+Arms can include HTTP(S) links in the body or a `payload.links` array. The Judge view opens artifact links in a new tab.
+For inline previews, send same-origin assets under `/brand-kits/` or `/media/`, either as links or in
+`payload.brand_kit` fields `hero_desktop`, `hero_mobile`, `mid_desktop` and `motion`. Open duels expose only the
+blinded copy and vetted media links.
+
+Clear and edge wins use full and half K respectively. Both Weak uses `winner_slot: "tie"` with
+`conviction: "both_weak"` and applies half-K losses against a virtual 1500 opponent to both arms.
 
 Each judge has one vote per duel. The Frontier lane requires the exact seat IDs `claude-fable-5-2` (`anthropic`),
 `gpt-6.2-astra` (`openai`) or `gemini-4-carbon-high` (`google`). Both builder families must differ from the judging
 seat's family. Local mode lets you preview those seat choices. Each receipt carries a SHA-256 digest binding the vote
-record to the authenticated judge identity.
+record to the authenticated judge identity. Votes with explicit conviction use the `verdict.duel-vote/v2`
+signature with conviction immediately before the timestamp. Historical receipts keep their v1 signatures.
 
-Science uses settled duels. Elo replays each vote in database append order at K=32, with match counts and rating
+Science uses settled duels. Elo replays votes in database append order with a base K of 32, match counts and rating
 standard errors. The paired test takes the majority preference as one outcome per duel. Ties and split judgments
 count in paired n and the win-rate denominator. The exact two-sided McNemar p-value uses the decisive paired outcomes.
 The badge switches from **Directional · n < 15** to **Powered** at 15 pairs. It reports the sample threshold and

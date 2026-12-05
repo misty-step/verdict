@@ -6,7 +6,8 @@ import { verifyAccessJwt } from "./access.mjs";
 import {
   createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, voteOnDuel,
 } from "./duels.mjs";
-import { leaderboard, liveVotes, progress, selectPair } from "./elo.mjs";
+import { listDecks, voteFlows } from "./decks.mjs";
+import { leaderboard, liveVotes, progress, roundProgress, selectPair, validConviction } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
 import {
@@ -135,6 +136,7 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
   const pair = selectPair({ items: items.map((i) => i.id), votes: mine, recent, seed: [ctx.list.id, lens.id, judge, lastSeq, skip?.join("~") ?? "", salt].join("|") });
   const byId = new Map(items.map((i) => [i.id, i]));
   const prog = progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) });
+  prog.round = roundProgress({ items: [...ids], votes: mine });
   let empty = null;
   if (!pair) {
     empty = lens.filter && ctx.items.filter((i) => !i.retired).length >= 2
@@ -171,6 +173,8 @@ async function api(request, env, url, judge) {
       frontier_seat: frontierSeat(env, judge), frontier_preview: frontierPreview(env) });
   }
   if (path === "/api/science" && method === "GET") return json(await science(db));
+  if (path === "/api/decks" && method === "GET") return json({ decks: await listDecks(db, judge, env) });
+  if (path === "/api/flows" && method === "GET") return json(await voteFlows(db, env));
   if (path === "/api/duels" && method === "GET") return json({ duels: await listDuels(db, judge, env) });
   if (path === "/api/duels" && method === "POST") return json(await createDuel(db, await readJson(request), judge), 201);
   if (parts[0] === "duels" && parts[1]) {
@@ -231,14 +235,19 @@ async function api(request, env, url, judge) {
   if (action === "votes" && method === "POST") {
     const body = await readJson(request);
     const active = new Set(lensItems(ctx, lens).map((i) => i.id));
-    const { left, right, outcome } = body;
+    const { left, right } = body;
+    const outcome = body.outcome === "both_weak" ? "tie" : body.outcome;
+    const conviction = body.outcome === "both_weak" ? body.conviction ?? "both_weak" : body.conviction;
     if (typeof left !== "string" || typeof right !== "string" || left === right) throw new HttpError(400, "A judgment needs two different items, left and right.");
     if (!active.has(left) || !active.has(right)) throw new HttpError(400, "Both items must be active in this lens.");
     if (!["left", "right", "tie"].includes(outcome)) throw new HttpError(400, "outcome must be left, right or tie.");
+    if (!validConviction(conviction, outcome === "tie") || (body.outcome === "both_weak" && conviction !== "both_weak")) {
+      throw new HttpError(400, "Conviction must match the outcome.");
+    }
     let note = typeof body.note === "string" ? body.note.replace(/\s+/g, " ").trim() : "";
     if (note.length > NOTE_MAX) throw new HttpError(400, `A note holds at most ${NOTE_MAX} characters.`);
     const ms = Number.isFinite(body.ms) && body.ms >= 0 ? Math.min(Math.round(body.ms), 3_600_000) : null;
-    const vote = await appendVote(db, { listId: ctx.list.id, lensId: lens.id, judge, left, right, outcome, note: note || null, ms });
+    const vote = await appendVote(db, { listId: ctx.list.id, lensId: lens.id, judge, left, right, outcome, conviction, note: note || null, ms });
     const records = await getRecords(db, ctx.list.id, lens.id);
     return json({ vote, next: nextPairView(ctx, lens, records, judge) }, 201);
   }
@@ -304,8 +313,10 @@ async function healthz(env) {
   return json(body, d1 === "ok" ? 200 : 503);
 }
 
-const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt))$/;
-const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists)?)?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
+const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt)|media\/landing\/[a-z0-9-]+\.webp)$/;
+// The cockpit: /app (Deck Queue), /app/judge|rank/<list>/<lens>, /app/duels[/<id>], /app/analyze, /app/new, plus the
+// v0.x paths (/judge, /leaderboard, /lists, /app/science, /app/lists) that the client canonicalises.
+const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists|analyze|decks|new|judge|rank)|\/(?:judge|rank|duels)(?:\/[^/]+){1,2})?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
 
 async function asset(request, env, url, isPublic, https) {
   let path = url.pathname;

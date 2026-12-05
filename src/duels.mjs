@@ -2,6 +2,8 @@ import { blindOrder, scanProvenance, sha256 } from "./science/blind.mjs";
 import { duelLeaderboard } from "./science/elo.mjs";
 import { pairedStats } from "./science/stats.mjs";
 import { StoreError } from "./store.mjs";
+import { isLocalImage, isLocalVideo } from "./import.mjs";
+import { validConviction } from "./elo.mjs";
 
 export const FRONTIER_SEATS = Object.freeze({
   "claude-fable-5-2": "anthropic",
@@ -54,6 +56,54 @@ export function frontierPreview(env) {
   return localMode(env) ? FRONTIER_SEATS : null;
 }
 
+const ARTIFACT_LINK = /!?\[([^\]\n]+)\]\((https?:\/\/[^\s<>()]+|\/(?:media|brand-kits)\/[^\s<>()]+)\)|(https?:\/\/[^\s<>()]+|\/(?:media|brand-kits)\/[^\s<>()]+)/gi;
+
+function artifact(href, declared, label) {
+  if (typeof href !== "string") return null;
+  const relative = href.startsWith("/");
+  let url;
+  try { url = new URL(href, "https://verdict.invalid"); } catch { return null; }
+  if (url.username || url.password || (relative && url.origin !== "https://verdict.invalid")
+    || !["http:", "https:"].includes(url.protocol) || /[\\\u0000-\u0020]/.test(href)
+    || scanProvenance(href, declared, { artifactLink: true }).length
+    || (label && scanProvenance(label, declared).length)) return null;
+  const kind = relative && isLocalImage(href) ? "image" : relative && isLocalVideo(href) ? "video" : "link";
+  if (relative && kind === "link") return null;
+  const pathname = url.pathname.toLowerCase();
+  const fallback = kind === "image" || /\.(webp|png|jpe?g|gif|avif|svg)$/.test(pathname) ? "Open image"
+    : kind === "video" || /\.(mp4|webm|mov)$/.test(pathname) ? "Open video" : "Open artifact";
+  return { href, label: label || fallback, kind };
+}
+
+const kitMedia = (kit) => [
+  ["hero_desktop", "Desktop preview", isLocalImage], ["hero_mobile", "Mobile preview", isLocalImage],
+  ["mid_desktop", "Page detail", isLocalImage], ["motion", "Play motion", isLocalVideo],
+].flatMap(([key, label, valid]) => valid(kit?.[key]) ? [{ href: kit[key], label }] : []);
+
+function blindPayload(payload, declared) {
+  const links = new Map();
+  let invalid = false;
+  const add = (href, label) => {
+    const link = artifact(href, declared, label);
+    if (!link) { invalid = true; return ""; }
+    if (!links.has(href)) links.set(href, link);
+    return label || "";
+  };
+  const copy = payload.body.replace(ARTIFACT_LINK, (match, label, markdown, bare, offset, text) => {
+    if (bare && offset > 0 && !/[\s("'=]/.test(text[offset - 1])) return match;
+    const href = markdown ?? bare.replace(/[.,!?;:\]\x22\x27]+$/, "");
+    const tail = bare ? bare.slice(href.length) : "";
+    return add(href, label) + tail;
+  });
+  if (Array.isArray(payload.links)) for (const href of payload.links) add(href);
+  for (const { href, label } of kitMedia(payload.brand_kit)) add(href, label);
+  return { invalid, body: invalid ? copy.trim() : payload.body, copy: copy.trim(), links: [...links.values()] };
+}
+
+const declaredProvenance = (base, arms) => [base, ...arms.flatMap((arm) => [
+  arm.builder_family, arm.builder_model, arm.builder_id, ...Object.values(arm.factors ?? {}),
+])].filter(Boolean);
+
 function armManifest(value) {
   if (!onlyKeys(value, ["builder_family", "builder_model", "builder_id", "factors", "payload"])
       || typeof value.builder_family !== "string" || !SLUG.test(value.builder_family)) {
@@ -73,10 +123,12 @@ function armManifest(value) {
   if (builder_model !== undefined && factors.model !== undefined && builder_model !== factors.model) {
     bad("Builder model and the model factor must agree.");
   }
-  if (!onlyKeys(payload, ["title", "body"]) || !string(payload.title, 160) || !string(payload.body, 12000)) {
+  if (!onlyKeys(payload, ["title", "body", "links", "brand_kit"]) || !string(payload.title, 160) || !string(payload.body, 12000)
+      || (payload.links !== undefined && (!Array.isArray(payload.links) || payload.links.length > 12 || !payload.links.every((url) => string(url, 2048))))
+      || (payload.brand_kit !== undefined && (!object(payload.brand_kit) || !kitMedia(payload.brand_kit).length))) {
     bad("Each blinded payload needs a plain-text title and body.");
   }
-  return { builder_family, builder_model, builder_id, factors, payload: { title: payload.title.trim(), body: payload.body.trim() } };
+  return { builder_family, builder_model, builder_id, factors, payload: { ...payload, title: payload.title.trim(), body: payload.body.trim() } };
 }
 
 export async function createDuel(db, body, judge) {
@@ -99,10 +151,10 @@ export async function createDuel(db, body, judge) {
     bad("Arm factors must match except for exactly one value named by varied_factor.");
   }
   // Factor names are public. Factor values and builder data only appear after settlement.
-  const declared = [base_sha, ...[a, b].flatMap((arm) => [
-    arm.builder_family, arm.builder_model, arm.builder_id, ...Object.values(arm.factors),
-  ])].filter(Boolean);
-  if (scanProvenance([body.title, varied_factor, a.payload.title, a.payload.body, b.payload.title, b.payload.body], declared).length) {
+  const declared = declaredProvenance(base_sha, [a, b]);
+  const content = [a.payload, b.payload].map((payload) => blindPayload(payload, declared));
+  if (content.some((arm) => arm.invalid) ||
+      scanProvenance([body.title, varied_factor, a.payload.title, b.payload.title, ...content.map((arm) => arm.copy)], declared).length) {
     bad("Blinded content contains potential provenance. Remove identifying terms, filenames or paths.");
   }
   const id = crypto.randomUUID();
@@ -115,7 +167,8 @@ export async function createDuel(db, body, judge) {
   return duelView(await findDuel(db, id, judge), { judge });
 }
 
-const duelQuery = `SELECT d.*, (SELECT winner_slot FROM duel_votes v WHERE v.duel_id = d.id AND v.judge_id = ?) AS my_vote FROM duels d`;
+const duelQuery = `SELECT d.*, v.winner_slot AS my_vote, v.conviction AS my_conviction
+  FROM duels d LEFT JOIN duel_votes v ON v.duel_id = d.id AND v.judge_id = ?`;
 const armsOf = (row) => ({ a: JSON.parse(row.arm_a_json), b: JSON.parse(row.arm_b_json) });
 
 async function findDuel(db, id, judge) {
@@ -132,16 +185,21 @@ function duelView(row, { judge, local = false, forceBlind = false } = {}) {
   const manifests = armsOf(row);
   const status = forceBlind ? "open" : row.status;
   const revealed = status === "settled";
+  const declared = revealed ? [] : declaredProvenance(row.base_sha, Object.values(manifests));
   const arms = ["A", "B"].map((slot) => {
     const key = order[slot];
+    const payload = manifests[key].payload;
+    const { body, copy, links } = blindPayload(payload, declared);
     return {
-      slot, label: `Arm ${slot}`, payload: manifests[key].payload,
+      slot, label: `Arm ${slot}`,
+      payload: { title: payload.title, body, ...(copy !== body ? { copy } : {}), ...(links.length ? { links } : {}) },
       ...(revealed ? { role: key === "a" ? "control" : "treatment", manifest: manifests[key] } : {}),
     };
   });
   return {
     id, title, lane, varied_factor, status, created_at, arms,
     ...(forceBlind ? {} : { my_vote: row.my_vote, can_settle: status === "open" && ownsDuel(row, judge, local) }),
+    ...(!forceBlind && row.my_conviction ? { my_conviction: row.my_conviction } : {}),
     ...(revealed ? { base_sha: row.base_sha, settled_at: row.settled_at, blind_order: order } : {}),
   };
 }
@@ -151,13 +209,40 @@ export async function listDuels(db, judge, env) {
   return results.map((row) => duelView(row, { judge, local: localMode(env) }));
 }
 
+export async function listOpenDuelDecks(db, judge, env) {
+  const { results } = await db.prepare(`SELECT d.id, d.title, d.lane, d.varied_factor, v.winner_slot AS my_vote
+    FROM duels d LEFT JOIN duel_votes v ON v.duel_id = d.id AND v.judge_id = ?
+    WHERE d.status = 'open' ORDER BY v.winner_slot IS NOT NULL, d.created_at DESC, d.id`).bind(judge).all();
+  const seat = frontierSeat(env, judge);
+  return results.map((duel) => ({
+    id: `duel/${duel.id}`,
+    kind: "duel",
+    duel: duel.id,
+    title: "Twincast",
+    question: duel.title,
+    collection: "Twincast",
+    tags: ["Twincast", duel.varied_factor.replace(/_/g, " ")],
+    lane: duel.lane,
+    varied_factor: duel.varied_factor,
+    status: "open",
+    entries: 2,
+    pairs: 1,
+    unjudged: duel.my_vote ? 0 : 1,
+    votes: null,
+    myVotes: duel.my_vote ? 1 : 0,
+    canJudge: duel.lane === "human" ? !seat : Boolean(seat || localMode(env)),
+    covers: [],
+    href: `/app/judge/duels/${encodeURIComponent(duel.id)}`,
+  }));
+}
+
 export async function getDuel(db, id, judge, env) {
   return duelView(await findDuel(db, id, judge), { judge, local: localMode(env) });
 }
 
 export async function voteOnDuel(db, id, body, judge, env) {
-  if (!onlyKeys(body, ["winner_slot", "rationale", "judge_model", "judge_family"])
-      || !["A", "B", "tie"].includes(body.winner_slot)
+  if (!onlyKeys(body, ["winner_slot", "rationale", "judge_model", "judge_family", "conviction"])
+      || !["A", "B", "tie"].includes(body.winner_slot) || !validConviction(body.conviction, body.winner_slot === "tie")
       || (body.rationale !== undefined && (typeof body.rationale !== "string" || body.rationale.length > 2000))) {
     bad("Choose winner_slot A, B or tie. Rationale can be up to 2,000 characters.");
   }
@@ -165,7 +250,7 @@ export async function voteOnDuel(db, id, body, judge, env) {
   const { lane } = row;
   if (row.status !== "open" || row.my_vote) throw new StoreError("This duel is closed or you already voted.", 409);
   const seat = frontierSeat(env, judge);
-  const { winner_slot } = body;
+  const { winner_slot, conviction = null } = body;
   let judge_model = null;
   let judge_family = null;
   if (lane === "frontier_agent") {
@@ -187,14 +272,16 @@ export async function voteOnDuel(db, id, body, judge, env) {
   const vote_id = crypto.randomUUID();
   const created_at = new Date().toISOString();
   const fields = [vote_id, id, lane, judge, judge_family, judge_model, winner_slot, winner_arm, rationale];
-  const signature_sha256 = Array.from(await sha256(JSON.stringify(["verdict.duel-vote/v1", ...fields, created_at])),
+  const signature = conviction === null ? ["verdict.duel-vote/v1", ...fields, created_at]
+    : ["verdict.duel-vote/v2", ...fields, conviction, created_at];
+  const signature_sha256 = Array.from(await sha256(JSON.stringify(signature)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
   const result = await db.prepare(`INSERT OR IGNORE INTO duel_votes
-    (vote_id, duel_id, lane, judge_id, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at)
-    SELECT ?, id, lane, ?, ?, ?, ?, ?, ?, ?, ? FROM duels WHERE id = ? AND status = 'open'`)
-    .bind(vote_id, judge, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, id).run();
+    (vote_id, duel_id, lane, judge_id, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, conviction)
+    SELECT ?, id, lane, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM duels WHERE id = ? AND status = 'open'`)
+    .bind(vote_id, judge, judge_family, judge_model, winner_slot, winner_arm, rationale, signature_sha256, created_at, conviction, id).run();
   if (!result.meta.changes) throw new StoreError("This duel is closed or you already voted.", 409);
-  return { vote_id, winner_slot, signature_sha256, created_at };
+  return { vote_id, winner_slot, signature_sha256, created_at, ...(conviction === null ? {} : { conviction }) };
 }
 
 export async function settleDuel(db, id, judge, env) {
@@ -208,7 +295,7 @@ export async function settleDuel(db, id, judge, env) {
 }
 
 export async function science(db, demo = false) {
-  const { results } = await db.prepare(`SELECT d.id, d.varied_factor, d.lane, d.arm_a_json, d.arm_b_json, v.rowid AS seq, v.winner_arm
+  const { results } = await db.prepare(`SELECT d.id, d.varied_factor, d.lane, d.arm_a_json, d.arm_b_json, v.rowid AS seq, v.winner_arm, v.conviction
     FROM duels d JOIN duel_votes v ON v.duel_id = d.id
     WHERE d.status = 'settled' AND (? IS NULL OR d.id = ?) ORDER BY v.rowid`)
     .bind(demo ? demoScience : null, demo ? demoScience : null).all();
@@ -228,6 +315,7 @@ export async function science(db, demo = false) {
     votes.push({
       seq: row.seq, lane: pair.lane, varied_factor: pair.varied_factor, left: pair.control, right: pair.treatment,
       outcome: row.winner_arm === "a" ? "left" : row.winner_arm === "b" ? "right" : "tie",
+      conviction: row.conviction,
     });
   }
 

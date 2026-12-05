@@ -14,6 +14,7 @@ export function votesJsonl(records, { list }) {
     const tie = r.outcome === "tie";
     const [winner, loser] = r.outcome === "right" ? [r.right, r.left] : [r.left, r.right];
     const rec = { ...base, left: r.left, right: r.right, winner, loser, tie };
+    if (r.conviction) rec.conviction = r.conviction;
     if (Number.isInteger(r.ms)) rec.ms = r.ms;
     if (r.note) rec.note = r.note;
     return rec;
@@ -52,7 +53,7 @@ export function evalTrialRows(records, { list, lens, judge = null, commit, repo 
         k: 1,
         ok: !tie && winner === arm,
         duration_ms: Number.isInteger(v.ms) ? v.ms : 0,
-        metrics: { lens, opponent, seq: v.seq, tie, side },
+        metrics: { lens, opponent, seq: v.seq, tie, side, ...(v.conviction ? { conviction: v.conviction } : {}) },
       });
     }
   }
@@ -64,13 +65,14 @@ export const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + (
 /**
  * One lens for one judge as a complete `supercortex.elo/v1` deck that tools/elo loads as-is ([API-2]). The deck's
  * ratings are a constant-K, zero-sum replay (the format's own semantics), so `replay()` reproduces them exactly.
+ * Use votes.jsonl for a lossless export of conviction.
  * `items` are the list's items: every active lens item, plus any item a live judgment names.
  */
 export function eloDeck(records, { list, lens, title, k = 32, items, activeIds, judge = null, now }) {
   const votes = liveVotes(records).filter((v) => v.lens === lens && (judge === null || v.judge === judge));
   const named = new Set(votes.flatMap((v) => [v.left, v.right]));
   const deckItems = items.filter((it) => activeIds.has(it.id) || named.has(it.id));
-  const { ratings, trace } = replayElo(votes, { items: deckItems.map((it) => it.id), k });
+  const { ratings, trace } = replayElo(votes.map(({ conviction, ...vote }) => vote), { items: deckItems.map((it) => it.id), k });
   const deckVotes = votes.map((v, i) => {
     const t = trace[i];
     const tie = v.outcome === "tie";

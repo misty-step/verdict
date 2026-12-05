@@ -123,11 +123,13 @@ test("v0.3: all lists expose sharpened distinct ranking questions, fallback work
   assert.deepEqual(c.sql("SELECT * FROM votes"), beforeVotes);
 });
 
-test("v0.3: app shell and client expose all-lists switcher, progressive disclosure drawer, and carousel controls", async () => {
+test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the drawer, the carousel and the theme cycle", async () => {
   const c = client();
   const html = (await c.get("/app")).text;
-  assert.match(html, /id="list-switcher-bar"/);
-  assert.match(html, /id="list-switcher"/);
+  for (const view of ["decks", "judge", "rank", "analyze"]) assert.match(html, new RegExp(`data-view="${view}"`));
+  assert.match(html, /id="deck-strip"/);
+  assert.match(html, /data-theme-cycle/);
+  assert.doesNotMatch(html, /style=|<script>(?!<\/script>)|https?:\/\/(?!www\.w3)/, "no inline styles or scripts, nothing off-origin");
   const js = (await c.get("/app.js")).text;
   assert.match(js, /Inspect brand kit & notes/);
   assert.match(js, /disclosure-toggle/);
@@ -135,8 +137,98 @@ test("v0.3: app shell and client expose all-lists switcher, progressive disclosu
   assert.match(js, /carousel-prev/);
   assert.match(js, /carousel-next/);
   assert.match(js, /carousel-dot/);
-  assert.match(js, /renderListSwitcher/);
-  assert.doesNotMatch(js, /\.innerHTML\s*=/, "no innerHTML assignment anywhere in client code");
+  assert.match(js, /renderDeckStrip/);
+  assert.match(js, /Clear Left/);
+  assert.match(js, /Clear Right/);
+  assert.match(js, /motion-pip/, "the Motion clip plays on the card face");
+  assert.doesNotMatch(js, /\bl: "right"|L: "right"/, "no letter collision: l never means right");
+  assert.doesNotMatch(js, /startViewTransition/);
+  for (const path of ["/app.js", "/app-kit.js", "/app-rank.js", "/app-analyze.js", "/duels.js"]) {
+    const src = (await c.get(path)).text;
+    assert.doesNotMatch(src, /\.innerHTML\s*=/, `${path}: no innerHTML assignment`);
+    assert.doesNotMatch(src, /\.setAttribute\(\s*["']style["']/, `${path}: no inline style attributes`);
+  }
+  for (const path of ["/app/judge/companies/aesthetic", "/app/rank/names/product-name", "/app/analyze", "/app/duels", "/app/duels/demo-retry-copy", "/app/judge/duels/demo-retry-copy", "/app/rank/duels/demo-retry-copy", "/app/new"]) {
+    assert.equal((await c.get(path)).status, 200, path);
+  }
+});
+
+test("GET /api/decks opens with open Twincasts and one default question per list", async () => {
+  const c = client();
+  const before = c.sql("SELECT COUNT(*) AS n FROM votes")[0].n;
+  const { decks } = (await c.get("/api/decks")).json;
+  const ranking = decks.filter((d) => d.kind === "ranking");
+  const duels = decks.filter((d) => d.kind === "duel");
+  const { lists } = (await c.get("/api/lists")).json;
+  assert.equal(duels.length, 2);
+  assert.deepEqual(decks.slice(0, duels.length), duels);
+  assert.ok(duels.every((d) => d.status === "open" && d.tags.includes("Twincast") && d.href.startsWith("/app/judge/duels/")));
+  assert.doesNotMatch(JSON.stringify(duels), /builder_|prompt":|manifest|blind_order|gpt|claude/);
+  assert.deepEqual(ranking.map((d) => [d.list, d.lens, d.question]), lists.map((l) => [l.id, l.lenses[0].id, "Which is better?"]));
+  const aesthetic = ranking.find((d) => d.id === "companies/aesthetic");
+  assert.equal(aesthetic.entries, 11);
+  assert.equal(aesthetic.pairs, 55);
+  assert.equal(aesthetic.unjudged, 55);
+  assert.equal(aesthetic.href, "/app/judge/companies/aesthetic");
+  assert.ok(aesthetic.covers.length > 0 && aesthetic.covers.every((src) => src.startsWith("/brand-kits/")));
+  assert.ok(aesthetic.tags.includes("Visual"));
+  assert.ok(!/\b(rating|elo)\b/i.test(JSON.stringify(decks)), "decks never leak ratings");
+
+  const firstDuel = duels[0];
+  assert.equal((await c.post(`/api/duels/${firstDuel.duel}/vote`, { winner_slot: "A", conviction: "edge" })).status, 201);
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "tie" });
+  const after = (await c.get("/api/decks")).json.decks;
+  assert.equal(after[0].duel, duels[1].duel);
+  assert.equal(after[1].unjudged, 0);
+  assert.equal(after.find((d) => d.id === "companies/aesthetic").unjudged, 54);
+  assert.equal(after.find((d) => d.id === "companies/aesthetic").progress.round.judged, 1);
+  assert.equal(c.sql("SELECT COUNT(*) AS n FROM votes")[0].n, before + 1);
+});
+
+test("list conviction persists across the log, round progress, Rank, undo and exports", async () => {
+  const c = client();
+  const arena = "/api/lists/mistystep-persuasion-2026-12-04/lenses/persuasion";
+  const initial = (await c.get(`${arena}/pair`)).json;
+  assert.deepEqual(initial.progress.round, { judged: 0, target: 12, complete: false, converged: false, label: "Ranking taking shape" });
+  const { left, right } = initial.pair;
+  const sides = { left: left.id, right: right.id };
+  assert.equal((await c.post(`${arena}/votes`, { ...sides, outcome: "right", conviction: "both_weak" })).status, 400);
+  assert.equal((await c.post(`${arena}/votes`, { ...sides, outcome: "tie", conviction: "edge" })).status, 400);
+  for (let i = 1; i <= 12; i++) {
+    const { json, status } = await c.post(`${arena}/votes`, { ...sides, outcome: i === 1 ? "tie" : "both_weak", conviction: "both_weak" });
+    assert.equal(status, 201);
+    assert.equal(json.vote.conviction, "both_weak");
+    assert.equal(json.next.progress.round.judged, i);
+    assert.equal(json.next.progress.round.complete, i === 12);
+    assert.equal(json.next.progress.round.converged, false);
+  }
+  const board = (await c.get(`${arena}/leaderboard`)).json;
+  for (const row of board.rows.filter((r) => Object.values(sides).includes(r.id))) {
+    assert.equal(row.bothWeak, 12);
+    assert.equal(row.ties, 0);
+    assert.ok(row.rating < 1500);
+  }
+  const log = await c.get("/api/lists/mistystep-persuasion-2026-12-04/votes.jsonl");
+  assert.equal(JSON.parse(log.text.trim().split("\n")[0]).conviction, "both_weak");
+  const flow = (await c.get("/api/flows")).json.votes[0];
+  assert.equal(flow.winner, null);
+  assert.equal(flow.conviction, "both_weak");
+  const undo = (await c.post(`${arena}/undo`)).json;
+  assert.equal(undo.retracted.conviction, "both_weak");
+  assert.equal(undo.progress.round.complete, false);
+});
+
+test("GET /api/flows traces deck votes (judge kind, side, winner) and only settled duels", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "right", note: "calmer" });
+  const flows = (await c.get("/api/flows")).json;
+  assert.deepEqual(flows.votes, [{ deck: "companies/aesthetic", deckTitle: "Admired companies · Aesthetic craft", judge: "human", outcome: "right", winner: pair.right.title, note: true }]);
+  assert.ok(flows.duels.length > 0 && flows.duels.every((d) => ["human", "frontier"].includes(d.judge) && ["control", "treatment", "tie"].includes(d.outcome)));
+  // Undo retracts it from the flow (append-only log, live view).
+  await c.post(`${LENS}/undo`, {});
+  assert.deepEqual((await c.get("/api/flows")).json.votes, []);
 });
 
 test("migration 0003 attaches a captured brand kit to every company, idempotently, without touching votes", async () => {
@@ -178,7 +270,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0010 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0010 databases", async () => {
+test("migrations 0005..0011 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0011 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -194,17 +286,17 @@ test("migrations 0005..0010 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql"]);
 
-  // (b) Fresh D1 applying 0001..0010 from scratch.
+  // (b) Fresh D1 applying 0001..0011 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0010", upgraded], ["fresh 0001..0010", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0011", upgraded], ["fresh 0001..0011", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();

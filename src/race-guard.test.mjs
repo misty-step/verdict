@@ -1,4 +1,4 @@
-// node --test src/race-guard.test.mjs — proves stale in-flight vote, pair, and leaderboard responses never clobber a newly selected list/lens.
+// node --test src/race-guard.test.mjs — proves stale in-flight vote, pair, and leaderboard responses never clobber a newly selected deck.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -13,7 +13,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("stale in-flight vote response from List A never clobbers List B after switching lists", async (t) => {
+test("stale in-flight vote response from Deck A never clobbers Deck B after switching decks", async (t) => {
   const srv = await startServer({ port: 0 });
   let browser;
   t.after(async () => {
@@ -28,9 +28,9 @@ test("stale in-flight vote response from List A never clobbers List B after swit
 
   const namesList = await (await fetch(`${srv.url}/api/lists/names`)).json();
   const nameIds = new Set(namesList.items.map((i) => i.id));
-  const namesQuestion = namesList.lenses.find((l) => l.id === "product-name").question;
+  const namesQuestion = "Which is better?";
 
-  // Hold the vote response for List A (companies) until after List B (names) is active.
+  // Hold the vote response for Deck A (companies) until after Deck B (names) is active.
   const voteStarted = deferred();
   const releaseVote = deferred();
   let voteStatus = null;
@@ -43,21 +43,21 @@ test("stale in-flight vote response from List A never clobbers List B after swit
     await route.fulfill({ response });
   });
 
-  await page.goto(`${srv.url}/app`, { waitUntil: "networkidle" });
+  await page.goto(`${srv.url}/app/judge/companies/aesthetic`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
   await page.waitForTimeout(180); // let halfVisible lock open
 
   const beforeIds = await page.$$eval("#stage .card", (els) => els.map((e) => e.dataset.item));
   assert.ok(beforeIds.every((id) => COMPANY_IDS.has(id)), `initial cards are companies: ${beforeIds}`);
 
-  // Cast a vote on List A (companies) — response is held in-flight.
-  await page.click('#stage .card[data-side="left"] .choose');
+  // Cast a vote on Deck A (companies) — response is held in-flight.
+  await page.getByRole("button", { name: /Clear Left/ }).click();
   await voteStarted.promise;
-  assert.equal(voteStatus, 201, "List A vote succeeded on the server with HTTP 201");
+  assert.equal(voteStatus, 201, "Deck A vote succeeded on the server with HTTP 201");
 
   // Immediately switch to List B (names) while List A's vote response is still pending.
-  await page.click('[data-list-tab="names"]');
-  await page.waitForFunction(() => location.pathname === "/judge/names/product-name");
+  await page.click('[data-deck-tab="names/product-name"]');
+  await page.waitForFunction(() => location.pathname === "/app/judge/names/product-name");
   await page.waitForFunction(
     (validIds) => {
       const cards = [...document.querySelectorAll("#stage .card")];
@@ -75,14 +75,14 @@ test("stale in-flight vote response from List A never clobbers List B after swit
   await page.waitForTimeout(300);
 
   // List B's URL, question, and comparison cards must NOT be clobbered by List A's stale response.
-  assert.equal(new URL(page.url()).pathname, "/judge/names/product-name");
+  assert.equal(new URL(page.url()).pathname, "/app/judge/names/product-name");
   assert.equal(await page.textContent("#question"), namesQuestion);
   const listBCardsAfterRelease = await page.$$eval("#stage .card", (els) => els.map((e) => e.dataset.item));
   assert.deepEqual(listBCardsAfterRelease, listBCardsBeforeRelease, "stale List A vote response did not replace List B cards");
   assert.ok(listBCardsAfterRelease.every((id) => nameIds.has(id) && !COMPANY_IDS.has(id)));
 
   // List B must still accept votes cleanly (inFlight/locked not stuck by List A).
-  await page.click('#stage .card[data-side="left"] .choose');
+  await page.getByRole("button", { name: /Clear Left/ }).click();
   await page.waitForFunction(
     (prevKey) => {
       const cards = [...document.querySelectorAll("#stage .card")];
@@ -121,14 +121,14 @@ test("stale in-flight pair and leaderboard fetches never clobber a newly selecte
     await route.fulfill({ response });
   });
 
-  await page.goto(`${srv.url}/app`, { waitUntil: "networkidle" });
+  await page.goto(`${srv.url}/app/judge/companies/aesthetic`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
 
-  await page.click('[data-lens-tab="work"]');
+  await page.getByLabel("Judging lens").selectOption("work");
   await pairStarted.promise;
 
-  await page.click('[data-list-tab="references"]');
-  await page.waitForFunction(() => location.pathname === "/judge/references/editorial");
+  await page.click('[data-deck-tab="references/editorial"]');
+  await page.waitForFunction(() => location.pathname === "/app/judge/references/editorial");
   await page.waitForFunction(
     (validIds) => {
       const cards = [...document.querySelectorAll("#stage .card")];
@@ -141,7 +141,7 @@ test("stale in-flight pair and leaderboard fetches never clobber a newly selecte
   releasePair.resolve();
   await page.waitForTimeout(250);
 
-  assert.equal(new URL(page.url()).pathname, "/judge/references/editorial");
+  assert.equal(new URL(page.url()).pathname, "/app/judge/references/editorial");
   const refCardsAfter = await page.$$eval("#stage .card", (els) => els.map((e) => e.dataset.item));
   assert.deepEqual(refCardsAfter, refCardsBefore, "stale companies/work pair did not clobber references/editorial");
 
@@ -155,17 +155,17 @@ test("stale in-flight pair and leaderboard fetches never clobber a newly selecte
     await route.fulfill({ response });
   });
 
-  await page.goto(`${srv.url}/leaderboard/companies/aesthetic`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${srv.url}/app/rank/companies/aesthetic`, { waitUntil: "domcontentloaded" });
   await boardStarted.promise;
 
-  await page.click('[data-list-tab="names"]');
-  await page.waitForFunction(() => location.pathname === "/leaderboard/names/product-name");
+  await page.click('[data-deck-tab="names/product-name"]');
+  await page.waitForFunction(() => location.pathname === "/app/rank/names/product-name");
   await page.waitForFunction(() => /Misty Step naming atlas/.test(document.querySelector("table.board caption")?.textContent ?? ""));
 
   releaseBoard.resolve();
   await page.waitForTimeout(250);
 
-  assert.equal(new URL(page.url()).pathname, "/leaderboard/names/product-name");
+  assert.equal(new URL(page.url()).pathname, "/app/rank/names/product-name");
   assert.match(await page.textContent("table.board caption"), /Misty Step naming atlas/);
   assert.deepEqual(errors, []);
 });

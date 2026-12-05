@@ -2,81 +2,333 @@
 <html lang="en" data-brand="misty-step">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F4F5F6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#10141C" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Verdict is a workspace for blind human and Frontier agent A/B comparisons, with live Elo and exact paired statistics.">
-  <title>Verdict · Blind comparisons</title>
+  <meta name="description" content="Verdict is pairwise visual judgment by Misty Step: put two entries side by side, choose left, right or tie, and watch a live Elo ranking and flow analysis build from an immutable vote log.">
+  <title>Verdict · Pairwise visual judgment by Misty Step</title>
   <link rel="icon" href="/brand/logo-mark.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/brand/tokens.css">
   <link rel="stylesheet" href="/landing-components.css">
   <link rel="stylesheet" href="/landing.css">
   <script src="/landing-theme.js"></script>
   <script type="module" src="/landing.js"></script>
 </head>
-<body>
+<body class="landing">
   <a class="landing-skip" href="#main">Skip to content</a>
-  <header class="landing-bar">
-    <div class="landing-wrap landing-nav">
-      <a class="landing-lockup" href="/" aria-label="Verdict home">
-        <img src="/brand/logo-mark-light.svg" alt="" width="32" height="32" class="mark-light">
-        <img src="/brand/logo-mark-dark.svg" alt="" width="32" height="32" class="mark-dark">
-        Verdict
-      </a>
-      <nav class="landing-links" aria-label="On this page">
-        <a href="#demo">Blind demo</a>
-        <a href="#science">Science</a>
-      </nav>
-      <label class="landing-theme">
-        <span class="vx-sr-only">Theme</span>
-        <select data-theme-select aria-label="Theme">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
+  <div class="top-strip" aria-hidden="true"></div>
+
+  <header class="site-nav" id="site-nav">
+    <a href="/" class="nav-brand" aria-label="Verdict by Misty Step, home">
+      <span class="verdict-emblem" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 11L20 30L31 11"/>
+          <line x1="20" y1="8" x2="20" y2="30" opacity="0.65"/>
+          <line x1="7" y1="11" x2="15" y2="11"/>
+          <line x1="25" y1="11" x2="33" y2="11"/>
+        </svg>
+      </span>
+      <span class="brand-wordmark"><span>Misty Step</span><span>Verdict</span></span>
+    </a>
+    <nav class="nav-links" aria-label="On this page">
+      <a href="#how" class="nav-link">How</a>
+      <a href="#elo" class="nav-link">Elo</a>
+      <a href="#why" class="nav-link">Why</a>
+      <a href="#what" class="nav-link">What</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="theme-cycle" data-theme-cycle aria-label="Theme: Auto. Switch to Light." title="Theme: Auto">
+        <svg class="icon-auto" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M12 3.75a8.25 8.25 0 0 1 0 16.5z" fill="currentColor" stroke="none"/></svg>
+        <svg class="icon-light" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+        <svg class="icon-dark" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <a href="#demo" class="pill-btn pill-outline-hero nav-demo">Live demo</a>
+      <a href="/app" class="pill-btn pill-cobalt">Open Verdict</a>
     </div>
   </header>
+
   <main id="main">
-    <div class="landing-wrap landing-hero">
-      <div class="landing-intro">
-        <p class="vx-kicker">Blind A/B comparisons</p>
-        <h1>Judge the work<span class="landing-stop">.</span></h1>
-        <p class="landing-lede">Change one variable. Compare the results blind. See how each choice holds up across duels.</p>
-        <a class="vx-button vx-primary" href="/app">Open workspace <span aria-hidden="true">→</span></a>
-        <dl class="landing-lanes">
-          <div><dt>Human</dt><dd>People judge anonymous work against a shared question.</dd></div>
-          <div><dt>Frontier agent</dt><dd>A Frontier model judges work from two arms outside its family.</dd></div>
-        </dl>
+    <section class="hero" id="hero" aria-labelledby="hero-title">
+      <div class="hero-stage-wrap">
+        <canvas id="hero-stage" aria-hidden="true"></canvas>
+        <p class="vx-sr-only">Two entries hang from a gently swinging balance beam.</p>
       </div>
-      <section id="demo" class="landing-demo" aria-labelledby="demo-heading">
-        <header class="landing-demo-head">
-          <h2 id="demo-heading">Try a blind duel</h2>
-          <span class="vx-badge">Read-only demo</span>
-        </header>
-        <div id="showcase-duel" class="landing-demo-body" aria-busy="true">
-          <p role="status">Loading the demo duel…</p>
+      <div class="hero-guide-v left" aria-hidden="true"></div>
+      <div class="hero-guide-v right" aria-hidden="true"></div>
+      <div class="hero-guide-h" aria-hidden="true"></div>
+      <div class="hero-lower">
+        <div class="hero-lower-left">
+          <h1 class="hero-headline" id="hero-title">
+            <span class="line-mask"><span class="line-inner">Pick what’s</span></span>
+            <span class="line-mask"><span class="line-inner">better.</span></span>
+          </h1>
+          <div class="hero-cta-wrap">
+            <a href="/app" class="pill-btn pill-cobalt">Judge now</a>
+          </div>
         </div>
-      </section>
-    </div>
-    <div class="landing-evidence">
-      <section id="science" class="landing-wrap landing-science" aria-labelledby="science-heading">
-        <div class="landing-section-head">
-          <h2 id="science-heading">The science behind the vote<span class="landing-stop">.</span></h2>
-          <p>Elo replays the vote log. Exact McNemar tests each change using one paired outcome per settled duel.</p>
+        <a href="#intro" class="hero-down-arrow" aria-label="Scroll to the introduction">
+          <svg viewBox="0 0 24 100" fill="none" aria-hidden="true">
+            <line class="hero-arrow-shaft" x1="12" y1="0" x2="12" y2="90" stroke="currentColor" stroke-width="1.5"/>
+            <polygon class="hero-arrow-head" points="12,100 6,88 18,88" fill="currentColor"/>
+          </svg>
+        </a>
+      </div>
+    </section>
+
+    <section class="verdict-core container" id="intro" aria-labelledby="intro-title">
+      <p class="core-statement" id="intro-title">A verdict is a decision made by putting two things side by side and choosing.</p>
+      <div class="nouns-grid">
+        <div data-reveal class="reveal-up"><span class="noun-label">Noun 1</span><h2 class="noun-subhead">Entry: visual proof</h2><p class="noun-copy">A screenshot, a mobile capture, a looping motion clip and a live link, right on the card.</p></div>
+        <div data-reveal class="reveal-up"><span class="noun-label">Noun 2</span><h2 class="noun-subhead">Deck: one question</h2><p class="noun-copy">A flat set of entries under one crystal-clear question, with a few light tags.</p></div>
+        <div data-reveal class="reveal-up"><span class="noun-label">Noun 3</span><h2 class="noun-subhead">Vote: lock it in</h2><p class="noun-copy">Left, right or tie. Append-only, with an optional one-line gut note.</p></div>
+      </div>
+    </section>
+
+    <section class="container" id="how" aria-labelledby="how-title">
+      <div class="manual-panel" data-reveal>
+        <figure class="manual-figure">
+          <div class="manual-photo-wrap">
+            <img src="/media/landing/comparison-chair.webp" alt="Studio photograph of a dark leather armchair on a walnut frame against a pale grey wall" width="1200" height="656" decoding="async" loading="lazy">
+          </div>
+          <figcaption class="manual-photo-caption">The art of careful comparison</figcaption>
+        </figure>
+        <div>
+          <h2 class="section-headline-xl" id="how-title">
+            <span class="line-mask"><span class="line-inner">Side by</span></span>
+            <span class="line-mask"><span class="line-inner">side.</span></span>
+          </h2>
+          <div class="manual-copy">
+            <p>Add entries as screenshots, motion clips and live links. Verdict shows two at a time, nothing more. Your eye does the comparing. Your gut does the deciding.</p>
+            <p>No rubric to game, no ratings on screen while you judge. Just two things, your attention, and one keystroke.</p>
+          </div>
+          <div class="manual-cta"><a href="/app" class="pill-btn pill-oxblood-light">Open Verdict</a></div>
         </div>
-        <div id="showcase-science" aria-busy="true"><p role="status">Loading the example results…</p></div>
-      </section>
-    </div>
+      </div>
+    </section>
+
+    <section class="elo-section container" id="elo" aria-labelledby="elo-title">
+      <div class="elo-header">
+        <span class="sticker sticker-1" aria-hidden="true">Elo</span>
+        <span class="sticker sticker-2" aria-hidden="true">Left</span>
+        <span class="sticker sticker-3" aria-hidden="true">Tie</span>
+        <span class="sticker sticker-4" aria-hidden="true">Right</span>
+        <span class="sticker sticker-5" aria-hidden="true">Rank</span>
+        <span class="sticker sticker-6" aria-hidden="true">Verdict</span>
+        <span class="eyebrow-mono">Elo</span>
+        <h2 class="elo-statement" id="elo-title">Verdict scores every vote with the system that ranks chess players, replayed from the log.</h2>
+      </div>
+      <div class="elo-diagram" id="elo-diagram">
+        <div class="elo-plumb" id="elo-plumb" aria-hidden="true"></div>
+        <div class="elo-plumb-arrow" aria-hidden="true">
+          <svg viewBox="0 0 16 24" width="16" height="24" fill="none"><line x1="8" y1="0" x2="8" y2="18" stroke="currentColor" stroke-width="1.25"/><polygon points="8,24 4,16 12,16" fill="currentColor"/></svg>
+        </div>
+        <div class="elo-discs-row">
+          <div class="elo-disc-unit">
+            <div class="elo-disc is-win">
+              <svg class="elo-starburst" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+                <g transform="translate(60,60)">
+                  <line x1="0" y1="-56" x2="0" y2="56"/><line x1="0" y1="-56" x2="0" y2="56" transform="rotate(15)"/>
+                  <line x1="0" y1="-56" x2="0" y2="56" transform="rotate(30)"/><line x1="0" y1="-56" x2="0" y2="56" transform="rotate(45)"/>
+                  <line x1="0" y1="-56" x2="0" y2="56" transform="rotate(60)"/><line x1="0" y1="-56" x2="0" y2="56" transform="rotate(75)"/>
+                  <line x1="0" y1="-56" x2="0" y2="56" transform="rotate(90)"/><line x1="0" y1="-56" x2="0" y2="56" transform="rotate(105)"/>
+                  <line x1="0" y1="-56" x2="0" y2="56" transform="rotate(120)"/><line x1="0" y1="-56" x2="0" y2="56" transform="rotate(135)"/>
+                  <line x1="0" y1="-56" x2="0" y2="56" transform="rotate(150)"/><line x1="0" y1="-56" x2="0" y2="56" transform="rotate(165)"/>
+                </g>
+              </svg>
+              <span>Win<small>+16</small></span>
+            </div>
+          </div>
+          <div class="elo-disc-unit"><div class="elo-disc is-tie"><span>Tie<small>±0</small></span></div></div>
+          <div class="elo-disc-unit"><div class="elo-disc is-loss"><span>Loss<small>−16</small></span></div></div>
+        </div>
+        <p class="elo-caption">Two entries at 1500. One vote moves each by up to K points, and a 95% band shows how settled the order is.</p>
+      </div>
+    </section>
+
+    <section class="verbs-section container" aria-labelledby="verbs-title">
+      <h2 class="vx-sr-only" id="verbs-title">Three verbs</h2>
+      <div class="verbs-grid">
+        <div data-reveal class="reveal-up"><span class="verb-label">Verb 1</span><h3 class="verb-subhead">Judge: make the call</h3><p class="noun-copy"><kbd>←</kbd> or <kbd>a</kbd> for left, <kbd>→</kbd> or <kbd>b</kbd> for right, <kbd>t</kbd> for a tie.</p></div>
+        <div data-reveal class="reveal-up"><span class="verb-label">Verb 2</span><h3 class="verb-subhead">Rank: see who leads</h3><p class="noun-copy">A live Elo leaderboard with a visual dossier for every entry.</p></div>
+        <div data-reveal class="reveal-up"><span class="verb-label">Verb 3</span><h3 class="verb-subhead">Analyze: find the why</h3><p class="noun-copy">Flow diagrams trace every vote from judge to deck to winner.</p></div>
+      </div>
+    </section>
+
+    <section class="why-section container" id="why" aria-labelledby="why-title">
+      <div class="cobalt-panel">
+        <h2 class="why-headline" id="why-title">Why<br>Verdict?</h2>
+        <div class="why-right">
+          <div class="phone-stage">
+            <div class="phone-device" role="img" aria-label="A phone showing a Verdict deck of six product photographs with Left, Vote and Right controls">
+              <div class="phone-screen">
+                <div class="phone-statusbar" aria-hidden="true"><span>9:41</span><span class="phone-notch"></span><span>5G</span></div>
+                <div class="phone-app-header"><span class="phone-app-title">Verdict</span><span class="phone-app-badge">Deck 04</span></div>
+                <div class="phone-thumb-grid">
+                  <div class="phone-thumb"><img src="/media/landing/object-1.webp" alt="" width="720" height="540" loading="lazy" decoding="async"></div>
+                  <div class="phone-thumb"><img src="/media/landing/object-2.webp" alt="" width="720" height="540" loading="lazy" decoding="async"></div>
+                  <div class="phone-thumb"><img src="/media/landing/object-3.webp" alt="" width="720" height="540" loading="lazy" decoding="async"></div>
+                  <div class="phone-thumb"><img src="/media/landing/object-4.webp" alt="" width="720" height="540" loading="lazy" decoding="async"></div>
+                  <div class="phone-thumb"><img src="/media/landing/object-5.webp" alt="" width="720" height="540" loading="lazy" decoding="async"></div>
+                  <div class="phone-thumb"><img src="/media/landing/object-6.webp" alt="" width="720" height="540" loading="lazy" decoding="async"></div>
+                </div>
+                <div class="phone-bottom-bar" aria-hidden="true"><span>Left</span><span class="phone-pill-mini">Vote</span><span>Right</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="why-copy">
+            <p>People are good at one thing above all: telling which of two is better. Verdict is built around exactly that.</p>
+            <p>Human and frontier judges follow the same blind rules. Ratings stay off the judging screen, so nothing leans on your call.</p>
+            <p>Every vote is replayed into Elo, so a pile of quick calls becomes a ranking you can defend.</p>
+          </div>
+          <div class="why-cta"><a href="#what" class="pill-btn pill-white-cobalt">Explore Verdict</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="what-section container" id="what" aria-labelledby="what-title">
+      <div class="what-header">
+        <h2 class="what-title" id="what-title">What is Verdict?</h2>
+        <div class="what-header-right">
+          <span class="what-rule" aria-hidden="true"></span>
+          <p class="what-desc">A calm web app for clear, defensible judgments between two visual options.</p>
+        </div>
+      </div>
+      <div class="specimen-grid" data-reveal>
+        <article class="specimen-frame">
+          <span class="specimen-badge" aria-hidden="true">1</span>
+          <div class="specimen-visual">
+            <span class="play-sticker" aria-hidden="true">Play</span>
+            <div class="play-well"><svg viewBox="0 0 55 55" width="55" height="55" aria-hidden="true"><polygon points="14,8 48,27.5 14,47"/></svg></div>
+          </div>
+          <div><h3 class="specimen-title">Entry: visual proof</h3><p class="specimen-desc">Hero, dark, mobile and motion.</p></div>
+          <span class="specimen-corner" aria-hidden="true"></span>
+        </article>
+        <article class="specimen-frame">
+          <span class="specimen-badge" aria-hidden="true">2</span>
+          <div class="specimen-visual">
+            <div class="deck-mice-grid">
+              <div class="deck-mouse-cell"><img src="/media/landing/mouse-1.webp" alt="White mouse with a red scroll wheel" width="720" height="498" loading="lazy" decoding="async"></div>
+              <div class="deck-mouse-cell"><img src="/media/landing/mouse-2.webp" alt="Black mouse with a pale scroll wheel" width="720" height="498" loading="lazy" decoding="async"></div>
+              <div class="deck-mouse-cell"><img src="/media/landing/mouse-3.webp" alt="Silver mouse with a blue scroll wheel" width="720" height="498" loading="lazy" decoding="async"></div>
+              <div class="deck-mouse-cell"><img src="/media/landing/mouse-4.webp" alt="Red mouse with a pale scroll wheel" width="720" height="498" loading="lazy" decoding="async"></div>
+              <div class="deck-mouse-cell"><img src="/media/landing/mouse-5.webp" alt="Pale blue mouse with a dark scroll wheel" width="720" height="498" loading="lazy" decoding="async"></div>
+              <div class="deck-mouse-cell"><img src="/media/landing/mouse-6.webp" alt="Blue mouse with a dark scroll wheel" width="720" height="498" loading="lazy" decoding="async"></div>
+            </div>
+          </div>
+          <div><h3 class="specimen-title">Deck: a collection</h3><p class="specimen-desc">Entries under one clear question.</p></div>
+          <span class="specimen-corner" aria-hidden="true"></span>
+        </article>
+        <article class="specimen-frame">
+          <span class="specimen-badge" aria-hidden="true">3</span>
+          <div class="specimen-visual">
+            <div class="vote-stack" aria-hidden="true">
+              <div class="vote-glyph-sq">Ⅱ</div>
+              <div class="vote-sticker-mid">Verdict</div>
+              <div class="vote-glyph-circle"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+            </div>
+          </div>
+          <div><h3 class="specimen-title">Vote: lock it in</h3><p class="specimen-desc">Left, right or tie. Append-only.</p></div>
+          <span class="specimen-corner" aria-hidden="true"></span>
+        </article>
+      </div>
+    </section>
+
+    <section class="benefits-section container" aria-labelledby="benefits-title">
+      <h2 class="section-headline-xl benefits-headline" id="benefits-title">How Verdict<br>sharpens judgment</h2>
+      <div class="benefits-grid">
+        <div class="benefit-col">
+          <span class="benefit-label">Benefit 1</span>
+          <h3 class="benefit-title">Bias-resistant by design</h3>
+          <p class="benefit-desc">Pairs, not grids. Sides are shuffled, ratings hidden.</p>
+          <div class="benefit-drawing" aria-hidden="true"><div class="b1-box"><span class="b1-sq">Ⅱ</span><span class="b1-sq tilted">Ⅲ</span></div></div>
+        </div>
+        <div class="benefit-col">
+          <span class="benefit-label">Benefit 2</span>
+          <h3 class="benefit-title">Compounding accuracy</h3>
+          <p class="benefit-desc">Each vote narrows the band around every rating.</p>
+          <div class="benefit-drawing" aria-hidden="true">
+            <svg viewBox="0 0 240 210" width="210" height="180" fill="none" stroke="currentColor" stroke-width="1">
+              <g transform="translate(120,105) rotate(25)">
+                <ellipse rx="102" ry="74" stroke-opacity="0.35"/><ellipse rx="72" ry="52" stroke-opacity="0.6"/><ellipse class="b2-core" rx="42" ry="30" stroke-width="1.5"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="benefit-col">
+          <span class="benefit-label">Benefit 3</span>
+          <h3 class="benefit-title">Shared standards</h3>
+          <p class="benefit-desc">Compare your calls with your team's, and with frontier judges.</p>
+          <div class="benefit-drawing" aria-hidden="true"><div class="b3-circles"><span class="b3-circle">You</span><span class="b3-circle">Team</span><span class="b3-circle">Elo</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="closing-section container" id="demo" aria-labelledby="demo-title">
+      <div class="closing-panel">
+        <div class="closing-left">
+          <h2 class="closing-headline" id="demo-title">Try a blind<br>duel now</h2>
+          <p class="closing-copy">A read-only sample. Pick a side to feel the flow; nothing is saved.</p>
+          <a href="/app" class="pill-btn pill-white-black">Open Verdict</a>
+        </div>
+        <div class="closing-demo" id="showcase-duel" aria-busy="true" aria-live="polite">
+          <p role="status">Loading the sample duel…</p>
+        </div>
+      </div>
+    </section>
   </main>
-  <footer class="landing-wrap landing-footer">
-    <span>Verdict <span class="vx-kicker">v0.4</span></span>
-    <nav aria-label="Project resources">
-      <a href="/index.md">Markdown</a>
-      <a href="/llms.txt">LLMs</a>
-      <a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">Source ↗</a>
-    </nav>
+
+  <footer class="site-footer" id="site-footer" data-reveal>
+    <div class="footer-marquee" aria-hidden="true">
+      <div class="footer-marquee-track">
+        <span>Choose left</span><span class="dot">●</span><span>Tie</span><span class="dot">●</span><span>Choose right</span><span class="dot">●</span><span>Judge</span><span class="dot">●</span><span>Rank</span><span class="dot">●</span><span>Analyze</span><span class="dot">●</span>
+        <span>Choose left</span><span class="dot">●</span><span>Tie</span><span class="dot">●</span><span>Choose right</span><span class="dot">●</span><span>Judge</span><span class="dot">●</span><span>Rank</span><span class="dot">●</span><span>Analyze</span><span class="dot">●</span>
+      </div>
+    </div>
+    <p class="footer-wordmark" aria-label="Verdict"><span>v</span><span>e</span><span>r</span><span>d</span><span>i</span><span>c</span><span>t</span><span class="footer-period">.</span></p>
+    <div class="footer-top">
+      <div class="footer-colophon">
+        <span class="footer-col-label">Misty Step</span>
+        <div class="footer-misty-row">
+          <svg viewBox="0 0 50 50" width="50" height="50" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="25" cy="25" r="22"/><circle cx="25" cy="25" r="14"/><circle cx="25" cy="25" r="6"/></svg>
+          <p class="footer-copy">Built with curiosity.<br>Made to last.</p>
+        </div>
+        <p class="footer-copy">Our tools are a small window into how we think.</p>
+      </div>
+      <div>
+        <span class="footer-col-label">Verdict</span>
+        <ul class="footer-links-list">
+          <li><a href="/app">Decks</a></li>
+          <li><a href="#how">Judge</a></li>
+          <li><a href="#elo">Rank</a></li>
+          <li><a href="#what">Analyze</a></li>
+        </ul>
+      </div>
+      <div>
+        <span class="footer-col-label">Resources</span>
+        <ul class="footer-links-list">
+          <li><a href="/index.md">Markdown</a></li>
+          <li><a href="/llms.txt">LLMs</a></li>
+          <li><a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">View code ↗</a></li>
+        </ul>
+      </div>
+      <div class="footer-cta">
+        <span class="footer-col-label">Your call</span>
+        <div class="footer-verdict-buttons" role="group" aria-label="Cast a footer verdict, just for fun">
+          <button type="button" class="footer-chip" data-footer-vote="left">Choose left</button>
+          <button type="button" class="footer-chip" data-footer-vote="tie">Call it even</button>
+          <button type="button" class="footer-chip" data-footer-vote="right">Choose right</button>
+        </div>
+        <p class="footer-copy footer-feedback" id="footer-feedback" role="status">Which side wins?</p>
+      </div>
+    </div>
+    <div class="footer-legal-row">
+      <span>© 2026 Misty Step. Verdict is a Misty Step product.</span>
+      <span>verdict.mistystep.io · v0.5</span>
+      <span class="footer-mini-emblem" aria-hidden="true">V</span>
+    </div>
   </footer>
 </body>
 </html>

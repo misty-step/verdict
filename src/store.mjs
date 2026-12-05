@@ -54,6 +54,7 @@ export function recordFromRow(r) {
     left: r.left_id,
     right: r.right_id,
     outcome: r.outcome,
+    ...(r.conviction == null ? {} : { conviction: r.conviction }),
     note: r.note,
     ms: r.ms,
     retracts: r.retracts,
@@ -114,12 +115,12 @@ export async function getRecords(db, listId, lensId = null) {
   return (await stmt.all()).results.map(recordFromRow);
 }
 
-export async function appendVote(db, { listId, lensId, judge, left, right, outcome, note = null, ms = null, now = new Date() }) {
+export async function appendVote(db, { listId, lensId, judge, left, right, outcome, conviction = null, note = null, ms = null, now = new Date() }) {
   const row = await db
     .prepare(
-      "INSERT INTO votes (list_id, lens_id, kind, left_id, right_id, outcome, note, judge, ms, created_at) VALUES (?, ?, 'vote', ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+      "INSERT INTO votes (list_id, lens_id, kind, left_id, right_id, outcome, conviction, note, judge, ms, created_at) VALUES (?, ?, 'vote', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
     )
-    .bind(listId, lensId, left, right, outcome, note, judge, ms, now.toISOString())
+    .bind(listId, lensId, left, right, outcome, conviction, note, judge, ms, now.toISOString())
     .first();
   return recordFromRow(row);
 }

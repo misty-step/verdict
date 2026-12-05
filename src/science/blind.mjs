@@ -44,7 +44,7 @@ function normalize(text) {
 }
 
 /** Return leak categories only. No raw provenance goes into error messages. */
-export function scanProvenance(payload, declared = []) {
+export function scanProvenance(payload, declared = [], { artifactLink = false } = {}) {
   const terms = declared.map(declaredPattern).filter(Boolean);
   const hits = new Set();
   const stack = [payload];
@@ -54,7 +54,10 @@ export function scanProvenance(payload, declared = []) {
       for (const [key, field] of Object.entries(value)) stack.push(key, field);
     } else if (typeof value === "string") {
       for (const text of new Set([value, normalize(value)])) {
-        for (const [kind, pattern] of Object.entries(patterns)) if (pattern.test(text)) hits.add(kind);
+        for (const [kind, pattern] of Object.entries(patterns)) {
+          if (artifactLink && (kind === "file" || kind === "path")) continue;
+          if (pattern.test(text)) hits.add(kind);
+        }
         if (terms.some((term) => term.test(text))) hits.add("declared");
       }
     }

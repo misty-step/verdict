@@ -18,8 +18,9 @@ export function duelLeaderboard(votes) {
     const error = standardErrors(votes, ratings);
     const rows = [...ratings.values()]
       .sort((a, b) => b.rating - a.rating || b.games - a.games || compareText(a.id, b.id))
-      .map(({ id, rating, wins, losses, ties, games }, index) => ({
+      .map(({ id, rating, wins, losses, ties, games, bothWeak }, index) => ({
         rank: index + 1, value: id, rating: round(rating), wins, losses, ties, matches: games, se: round(error.get(id)),
+        ...(bothWeak ? { bothWeak } : {}),
       }));
     return { lane, varied_factor, rows };
   });
