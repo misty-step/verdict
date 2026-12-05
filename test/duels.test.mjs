@@ -233,7 +233,7 @@ test("the public preview leaves votes untouched and the workspace opens a blind 
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
   await page.goto(server.url);
-  await page.getByRole("button", { name: "Choose A" }).click();
+  await page.getByRole("button", { name: "Choose Left" }).click();
   await page.getByText("Arm A previewed. No vote was saved.").waitFor();
   assert.equal(server.env.DB.sqlite.prepare("SELECT count(*) AS n FROM duel_votes WHERE duel_id = ?").get(demos.human).n, 0);
 
@@ -243,10 +243,11 @@ test("the public preview leaves votes untouched and the workspace opens a blind 
   await page.getByLabel("Duel", { exact: true }).selectOption("demo-release-note");
   assert.doesNotMatch(await page.locator(".vx-comparison").innerHTML(), /\bnull\b/);
   await page.getByLabel("Duel", { exact: true }).selectOption(demos.human);
-  await page.getByRole("button", { name: "Vote A" }).click();
+  await page.getByRole("button", { name: "Choose Left" }).click();
   await page.getByText("Your vote is recorded · Arm A").waitFor();
   await page.getByRole("button", { name: "Frontier agent", exact: true }).click();
   await page.getByLabel("Frontier judge model").selectOption("gemini-4-carbon-high");
-  await page.getByRole("button", { name: "Vote B" }).click();
+  await page.getByRole("button", { name: "Choose Right" }).focus();
+  await page.keyboard.press("ArrowRight");
   await page.getByText("Your vote is recorded · Arm B").waitFor();
 });

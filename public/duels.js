@@ -1,4 +1,4 @@
-import { armCards, laneName, node, scienceTables } from "./landing-components.js";
+import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const lanes = ["human", "frontier_agent"];
 const workspaceTitle = (title, description) => node("header", { class: "vx-workspace-head" },
@@ -88,7 +88,12 @@ export async function showDuels(panel, api, session, selection) {
     if (duel.status === "open" && !duel.my_vote && canVote) {
       if (frontier && seats) controls.append(node("label", { class: "vx-picker vx-seat" }, "Local judge seat", seats));
       for (const slot of ["A", "B", "tie"]) {
-        const button = node("button", { class: "vx-button", type: "button" }, slot === "tie" ? "Tie" : `Vote ${slot}`);
+        const side = { A: "left", B: "right" }[slot];
+        const keys = { A: "ArrowLeft A", B: "ArrowRight B" }[slot];
+        const hint = side ? node("kbd", { "aria-hidden": "true" }, side === "left" ? "←" : "→") : null;
+        const button = node("button", {
+          class: "vx-button", type: "button", "data-duel-choice": side, "aria-keyshortcuts": keys,
+        }, choiceLabel(slot), hint);
         button.addEventListener("click", () => run(async () => {
           const seat = !frontier ? {} : seats ? { judge_model: seats.value, judge_family: seatFamilies[seats.value] } : session.frontier_seat;
           await api(`/api/duels/${encodeURIComponent(duel.id)}/vote`, { method: "POST", body: { winner_slot: slot, ...seat } });

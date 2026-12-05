@@ -1,4 +1,4 @@
-import { armCards, laneName, node, scienceTables } from "./landing-components.js";
+import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const duelPanel = document.querySelector("#showcase-duel");
 const sciencePanel = document.querySelector("#showcase-science");
@@ -7,7 +7,7 @@ function renderDuel(duel) {
   const arms = armCards(duel.arms);
   const feedback = node("p", { class: "landing-feedback", role: "status" }, "Try a choice to see how blind voting feels.");
   const buttons = ["A", "B", "tie"].map((slot) => {
-    const button = node("button", { class: "vx-button", type: "button", "aria-pressed": "false" }, slot === "tie" ? "Tie" : `Choose ${slot}`);
+    const button = node("button", { class: "vx-button", type: "button", "aria-pressed": "false" }, choiceLabel(slot));
     button.addEventListener("click", () => {
       for (const choice of buttons) choice.setAttribute("aria-pressed", String(choice === button));
       for (const arm of arms.children) arm.classList.toggle("vx-chosen", arm.dataset.slot === slot || slot === "tie");

@@ -92,7 +92,6 @@ const state = {
   ackTimer: 0,
   boardJudge: "me",
   lastLensIndex: 0,
-  mediaTab: { left: "hero", right: "hero" },
 };
 
 const currentList = () => state.lists.find((l) => l.id === state.listId) ?? null;
@@ -324,6 +323,17 @@ function keyHint(key, label, action) {
   return h("button", { class: "key-hint", type: "button", "data-action": action, onclick: () => act(action) }, keyCap(key), label);
 }
 
+function chooseButton(side, titleId) {
+  const left = side === "left";
+  const label = left ? "Choose Left" : "Choose Right";
+  return h("button", {
+    class: "choose", type: "button", "data-action": side,
+    "aria-label": label, "aria-describedby": titleId,
+    "aria-keyshortcuts": left ? "ArrowLeft A" : "ArrowRight B",
+    onclick: (e) => { e.stopPropagation(); choose(side); },
+  }, h("span", {}, label), keyCap(left ? "←" : "→"));
+}
+
 // ---- Judging ----
 
 let els = null;
@@ -452,12 +462,16 @@ function renderEmpty(message) {
 
 // ---- Tight Comparison Cards + Progressive Disclosure (Carousel & Drawer) ----
 
-const MEDIA_TABS = [
-  { id: "hero", label: "Hero", alt: "desktop hero screenshot" },
-  { id: "mid", label: "Mid-page", alt: "desktop mid-page screenshot" },
-  { id: "mobile", label: "Mobile", alt: "mobile screenshot" },
-  { id: "motion", label: "Motion", alt: "motion walkthrough" },
-];
+function mediaTabs(kit) {
+  const dark = kit.midTheme === "dark";
+  return [
+    { id: "hero", label: "Hero", alt: "desktop hero screenshot" },
+    dark ? { id: "mid", label: "Dark", alt: "dark mode screenshot" }
+      : { id: "mid", label: "Mid-page", alt: "desktop mid-page screenshot" },
+    { id: "mobile", label: "Mobile", alt: "mobile screenshot" },
+    { id: "motion", label: "Motion", alt: "motion walkthrough" },
+  ].filter((tab) => kit.media[tab.id]);
+}
 
 /** "Zalando Sans-c8107d83ff0d568d" → "Zalando Sans"; "__Inter_a1b2c3" → "Inter". */
 function fontName(family) {
@@ -474,13 +488,12 @@ function roleLabel(role) {
 
 const siteHost = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
-function mediaNode(kit, tab, title) {
-  const src = kit.media[tab];
-  const meta = MEDIA_TABS.find((t) => t.id === tab);
-  if (tab === "motion") {
+function mediaNode(kit, { id, alt }, title) {
+  const src = kit.media[id];
+  if (id === "motion") {
     const video = h("video", {
       class: "media-video", src, muted: true, loop: true, playsinline: true, controls: true, preload: "metadata",
-      autoplay: reduceMotion.matches ? null : true, poster: kit.media.hero, "aria-label": `${title} ${meta.alt}`,
+      poster: kit.media.hero, "aria-label": `${title} ${alt}`,
       disablepictureinpicture: true, controlslist: "nodownload noremoteplayback",
     });
     video.muted = true; // the attribute alone does not mute a node created from script
@@ -488,7 +501,7 @@ function mediaNode(kit, tab, title) {
     video.addEventListener("pointerup", () => setTimeout(() => video.blur(), 0));
     return video;
   }
-  return h("img", { class: `media-img${tab === "mobile" ? " is-mobile" : ""}`, src, alt: `${title}: ${meta.alt}`, decoding: "async", draggable: "false" });
+  return h("img", { class: `media-img${id === "mobile" ? " is-mobile" : ""}`, src, alt: `${title}: ${alt}`, decoding: "async", draggable: "false" });
 }
 
 function swatchEl(color, title) {
@@ -604,12 +617,10 @@ function dossierEl(item, side) {
   const kit = item.brandKit;
   const titleId = `dossier-title-${side}`;
   const bodyId = `card-body-${side}`;
-  const tabs = MEDIA_TABS.filter((t) => kit.media[t.id]);
-  let current = tabs.some((t) => t.id === state.mediaTab[side]) ? state.mediaTab[side] : "hero";
+  const tabs = mediaTabs(kit);
+  let current = "hero";
 
-  // Interactive media carousel inside the progressive disclosure drawer
   const frame = h("div", { class: "media-frame", "data-tab": current });
-  const counter = h("span", { class: "carousel-status" });
   const tabButtons = tabs.map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, "aria-pressed": String(t.id === current) }, t.label));
   const dotButtons = tabs.map((t, idx) => h("button", {
     class: "carousel-dot",
@@ -619,14 +630,11 @@ function dossierEl(item, side) {
     "aria-current": t.id === current ? "true" : null,
   }));
   const cache = new Map();
-  let drawerLoaded = false;
 
-  const show = (tab, { autoplay = true } = {}) => {
+  const show = (tab) => {
     current = tab;
-    state.mediaTab[side] = tab;
-    const idx = Math.max(0, tabs.findIndex((t) => t.id === tab));
+    const view = tabs.find((t) => t.id === tab);
     frame.dataset.tab = tab;
-    counter.textContent = `${idx + 1} / ${tabs.length} · ${tabs[idx].label}`;
     for (const b of tabButtons) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
     for (const d of dotButtons) {
       if (d.dataset.tab === tab) d.setAttribute("aria-current", "true");
@@ -635,16 +643,16 @@ function dossierEl(item, side) {
     for (const v of frame.querySelectorAll("video")) v.pause();
     let node = cache.get(tab);
     if (!node) {
-      node = mediaNode(kit, tab, item.title);
+      node = mediaNode(kit, view, item.title);
       cache.set(tab, node);
     }
     const openBtn = tab === "motion" ? null : h("button", {
       class: "media-open", type: "button",
-      "aria-label": `Expand ${item.title} ${tabs[idx].alt}`,
+      "aria-label": `Expand ${item.title} ${view.alt}`,
       onclick: (e) => { e.stopPropagation(); openLightbox(item, tab); },
     }, node);
     frame.replaceChildren(openBtn ?? node);
-    if (tab === "motion" && autoplay && !reduceMotion.matches) node.play?.().catch(() => {});
+    if (tab === "motion" && !reduceMotion.matches) node.play().catch(() => {});
   };
 
   const step = (delta) => {
@@ -664,18 +672,17 @@ function dossierEl(item, side) {
     specimenRow("Mono", kit.type.mono, 13),
   ].filter(Boolean);
 
+  const media = h("section", { class: "dossier-media", "aria-label": `${item.title} screenshots and motion` },
+    frame,
+    h("div", { class: "carousel-nav" },
+      h("div", { class: "media-tabs", role: "group", "aria-label": `${item.title} media` }, ...tabButtons),
+      h("div", { class: "carousel-dots", role: "group", "aria-label": `${item.title} slide indicators` }, ...dotButtons),
+      h("div", { class: "carousel-controls" },
+        h("button", { class: "icon-button carousel-step carousel-prev", type: "button", "aria-label": `Previous ${item.title} capture`, onclick: (e) => { e.stopPropagation(); step(-1); } }, prevIcon()),
+        h("button", { class: "icon-button carousel-step carousel-next", type: "button", "aria-label": `Next ${item.title} capture`, onclick: (e) => { e.stopPropagation(); step(1); } }, nextIcon()),
+        h("button", { class: "icon-button media-expand", type: "button", "aria-label": `Expand ${item.title} media`, title: "Expand (Esc to close)", onclick: (e) => { e.stopPropagation(); openLightbox(item, current); } }, expandIcon()))));
+
   const drawerContent = h("div", { class: "drawer-sections" },
-    h("section", { class: "drawer-section dossier-media", "aria-label": `${item.title} screenshots and motion` },
-      h("div", { class: "carousel-head" },
-        counter,
-        h("div", { class: "carousel-controls" },
-          h("button", { class: "icon-button carousel-step carousel-prev", type: "button", "aria-label": `Previous ${item.title} capture`, onclick: (e) => { e.stopPropagation(); step(-1); } }, prevIcon()),
-          h("button", { class: "icon-button carousel-step carousel-next", type: "button", "aria-label": `Next ${item.title} capture`, onclick: (e) => { e.stopPropagation(); step(1); } }, nextIcon()),
-          h("button", { class: "icon-button media-expand", type: "button", "aria-label": `Expand ${item.title} media`, title: "Expand (Esc to close)", onclick: (e) => { e.stopPropagation(); openLightbox(item, current); } }, expandIcon()))),
-      frame,
-      h("div", { class: "carousel-nav" },
-        h("div", { class: "media-tabs", role: "group", "aria-label": `${item.title} media` }, ...tabButtons),
-        h("div", { class: "carousel-dots", role: "group", "aria-label": `${item.title} slide indicators` }, ...dotButtons))),
     h("section", { class: "drawer-section dossier-palette", "aria-label": `${item.title} colour scheme` },
       h("div", { class: "drawer-section-head" },
         h("span", { class: "drawer-section-title" }, "Palette"),
@@ -701,30 +708,10 @@ function dossierEl(item, side) {
   const drawer = buildDrawer({
     side,
     label: "Inspect brand kit & notes",
-    hint: `${tabs.length} views · ${kit.colors.length} colours`,
+    hint: `${kit.colors.length} colours`,
     content: drawerContent,
-    onToggle: (open) => {
-      article.classList.toggle("is-expanded", open);
-      if (open && !drawerLoaded) {
-        drawerLoaded = true;
-        show(current, { autoplay: true });
-      } else if (open && current === "motion" && !reduceMotion.matches) {
-        frame.querySelector("video")?.play?.().catch(() => {});
-      }
-    },
+    onToggle: (open) => article.classList.toggle("is-expanded", open),
   });
-
-  // Hero visual on the initial tight comparison card
-  const heroImg = h("img", { class: "hero-img", src: kit.media.hero, alt: `${item.title}: desktop hero screenshot`, decoding: "async", draggable: "false" });
-  heroImg.addEventListener("error", () => heroImg.classList.add("failed"));
-  const hero = h("div", { class: "card-hero" },
-    h("button", {
-      class: "hero-open", type: "button",
-      "aria-label": `Expand ${item.title} desktop hero screenshot`,
-      onclick: (e) => { e.stopPropagation(); openLightbox(item, "hero"); },
-    },
-      heroImg,
-      h("span", { class: "hero-zoom-cue", "aria-hidden": "true" }, expandIcon())));
 
   const site = kit.site;
   const article = h("article", {
@@ -735,24 +722,21 @@ function dossierEl(item, side) {
     "aria-labelledby": titleId,
     "aria-describedby": item.body ? bodyId : null,
   },
-    hero,
+    media,
     h("div", { class: "card-summary" },
       h("header", { class: "dossier-head" },
         h("div", { class: "dossier-id" },
           h("h2", { class: "card-title", id: titleId }, item.title),
           h("a", { class: "site-link", href: site, target: "_blank", rel: "noopener noreferrer", title: `Open ${site} in a new tab` },
             h("span", {}, siteHost(site)), externalIcon(), h("span", { class: "visually-hidden" }, " (opens in a new tab)"))),
-        h("button", { class: "choose", type: "button", "data-action": side, "aria-label": `Choose ${item.title}` },
-          h("span", {}, "Choose"), side === "left" ? keyCap("A") : keyCap("B"))),
+        chooseButton(side, titleId)),
       item.body ? h("p", { class: "card-body", id: bodyId }, item.body) : null),
     drawer.toggle,
     drawer.panel);
 
-  $(".choose", article).addEventListener("click", (e) => { e.stopPropagation(); choose(side); });
   // A screenshot that fails to load shows the muted frame rather than a broken-image mark (DSN-8).
   frame.addEventListener("error", (e) => { if (e.target instanceof HTMLImageElement) e.target.classList.add("failed"); }, true);
-  // Pre-render the first carousel frame (non-autoplaying) so drawer structure is immediately ready.
-  show(current, { autoplay: false });
+  show(current);
   return article;
 }
 
@@ -825,15 +809,13 @@ function cardEl(item, side) {
             : item.origin
               ? h("span", { class: "card-source" }, item.origin)
               : null),
-        h("button", { class: "choose", type: "button", "data-action": side, "aria-label": `Choose ${item.title}` },
-          h("span", {}, "Choose"), side === "left" ? keyCap("A") : keyCap("B"))),
+        chooseButton(side, titleId)),
       item.body ? h("p", { class: "card-body", id: bodyId }, item.body) : null),
     drawer ? drawer.toggle : null,
     drawer ? drawer.panel : null);
 
   // A preview that fails to load falls back to the text form, with no error mark (DSN-8).
   preview?.querySelector("img")?.addEventListener("error", () => { preview.remove(); card.classList.remove("has-preview"); });
-  $(".choose", card).addEventListener("click", (e) => { e.stopPropagation(); choose(side); });
   // Clicking anywhere on the quiet summary surface (outside links/buttons) also casts the vote cleanly.
   $(".card-vote-surface", card).addEventListener("click", (e) => {
     if (e.target instanceof Element && e.target.closest("a, button")) return;
@@ -866,17 +848,20 @@ function buildLightbox() {
 function openLightbox(item, tab) {
   const lb = lightbox ?? buildLightbox();
   const kit = item.brandKit;
+  const tabs = mediaTabs(kit);
   lb.tabs.hidden = false;
   const render = (t) => {
-    const node = mediaNode(kit, t, item.title);
+    const view = tabs.find((entry) => entry.id === t);
+    const node = mediaNode(kit, view, item.title);
     node.classList.add("lightbox-node");
+    lb.media.querySelector("video")?.pause();
     lb.media.replaceChildren(node);
     lb.media.dataset.tab = t;
-    lb.caption.textContent = `${item.title} · ${MEDIA_TABS.find((x) => x.id === t).label}`;
+    lb.caption.textContent = `${item.title} · ${view.label}`;
     for (const b of lb.tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === t));
     if (t === "motion" && !reduceMotion.matches) node.play?.().catch(() => {});
   };
-  lb.tabs.replaceChildren(...MEDIA_TABS.filter((t) => kit.media[t.id]).map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, onclick: () => render(t.id) }, t.label)));
+  lb.tabs.replaceChildren(...tabs.map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, onclick: () => render(t.id) }, t.label)));
   render(tab);
   if (!lb.dialog.open) lb.dialog.showModal();
   lb.tabs.querySelector('[aria-pressed="true"]')?.focus();
@@ -898,10 +883,10 @@ function openPreviewLightbox(item) {
 /** Put a pair on screen. Keys open once it is at least half visible ([JUDGE-3]); earlier presses are dropped. */
 function showPair(pair, motion = "arrive") {
   state.pair = pair;
-  const dossier = Boolean(pair.left.brandKit && pair.right.brandKit);
+  const dossier = Boolean(pair.left.brandKit || pair.right.brandKit);
   els.stage.className = dossier ? "stage dossiers" : "stage";
   els.view.classList.toggle("has-dossiers", dossier);
-  const render = (item, side) => (dossier ? dossierEl(item, side) : cardEl(item, side));
+  const render = (item, side) => (item.brandKit ? dossierEl(item, side) : cardEl(item, side));
   els.stage.replaceChildren(render(pair.left, "left"), render(pair.right, "right"));
   if (motion) { void els.stage.offsetWidth; els.stage.classList.add(motion); }
   state.shownAt = performance.now();
@@ -1102,11 +1087,19 @@ function inTextField(target) {
 
 function onKeyDown(e) {
   if (e.key === "Escape" && !$("#menu-sheet").hidden) { closeMenu(); $("#menu-toggle").focus(); return; }
-  if (state.view !== "judge" || !els) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (inTextField(e.target) || $("#keys-sheet").open || lightbox?.dialog.open) return; // never while typing ([JUDGE-1])
   const action = KEYMAP[e.key];
   if (!action) return;
+  if (state.view === "duels" && (action === "left" || action === "right")) {
+    const button = $(`[data-duel-choice="${action}"]:enabled`, main);
+    if (!button) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) button.click();
+    return;
+  }
+  if (state.view !== "judge" || !els) return;
   // Claimed in the capture phase: a focused <video> (seek/play) or button never sees a judging key.
   e.preventDefault();
   e.stopPropagation();

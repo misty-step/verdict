@@ -381,6 +381,7 @@ export function publicBrandKit(kit) {
   return {
     site: kit.source_url,
     theme: kit.theme === "dark" ? "dark" : "light",
+    midTheme: kit.mid_theme === "dark" ? "dark" : null,
     capturedAt: typeof kit.captured_at === "string" ? kit.captured_at : null,
     note: typeof kit.capture_note === "string" ? kit.capture_note.slice(0, 300) : null,
     media: {

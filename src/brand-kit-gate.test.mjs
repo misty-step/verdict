@@ -138,11 +138,11 @@ test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen
   assert.doesNotMatch(read("0002_seed.sql") + read("0003_company_brand_kits.sql"), /superlogical/i, "late items never leak into frozen migrations");
 });
 
-test("after migrations 0001..0008, the live database passes the gate too", async () => {
+test("after migrations 0001..0009, the live database passes the gate too", async () => {
   const c = client();
   assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql",
   ]);
   for (const list of (await c.get("/api/lists")).json.lists) {
     const detail = (await c.get(`/api/lists/${list.id}`)).json;
@@ -160,6 +160,95 @@ function webpSize(file) {
   if (chunk === "VP8 ") return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
   throw new Error(`${file}: unknown WebP chunk ${chunk}`);
 }
+
+test("all eight blind Misty Step arena candidates have local brand kits and index.html links", async () => {
+  const c = client();
+  const url = "/api/lists/mistystep-persuasion-2026-12-04";
+  const { lenses, items } = (await c.get(url)).json;
+  assert.deepEqual(lenses.map((lens) => lens.id), ["persuasion", "craft"]);
+  const arms = [..."abcdefgh"];
+  assert.deepEqual(items.map((item) => item.id), arms.map((arm) => `arm-${arm}`));
+  for (const [i, arm] of arms.entries()) {
+    const item = items[i];
+    const dir = `/brand-kits/mistystep-arm-${arm}`;
+    const artifact = `https://artifacts.mistystep.io/a/mistystep-persuasion-arena-2026-12-04/arm-${arm}/index.html`;
+    const { brand_kit: kit, preview } = item.meta;
+    assert.equal(item.title, `Candidate ${arm.toUpperCase()}`);
+    assert.equal(item.body, "");
+    assert.equal(item.url, artifact);
+    assert.equal(kit.source_url, artifact);
+    assert.equal(preview, `${dir}/hero-desktop.webp`);
+    assert.deepEqual(Object.keys(item.meta).sort(), ["brand_kit", "preview"]);
+    assert.deepEqual(brandKitProblems(kit), []);
+    assert.equal(kit.kit, `${dir}/kit.json`);
+    const disk = JSON.parse(readFileSync(join(repo, "public", kit.kit), "utf8"));
+    assert.deepEqual(kit, { ...disk, mid_theme: "dark" });
+    for (const [key, file, viewport] of [
+      ["hero_desktop", "hero-desktop.webp", [1440, 900]],
+      ["mid_desktop", "mid-desktop.webp", [1440, 900]],
+      ["hero_mobile", "hero-mobile.webp", [390, 844]],
+    ]) {
+      assert.equal(kit[key], `${dir}/${file}`);
+      const [width, height] = webpSize(join(repo, "public", kit[key]));
+      assert.ok(width >= viewport[0] && height >= viewport[1], `${file} covers the captured viewport`);
+    }
+    assert.equal(kit.motion, `${dir}/motion.mp4`);
+    assert.equal(head(join(repo, "public", kit.motion)).subarray(4, 8).toString(), "ftyp");
+    for (const asset of [kit.hero_desktop, kit.mid_desktop, kit.hero_mobile, kit.motion, kit.kit]) {
+      assert.equal((await c.get(asset)).status, 200, asset);
+    }
+  }
+  for (const lens of lenses) {
+    const { pair } = (await c.get(`${url}/lenses/${lens.id}/pair`)).json;
+    for (const card of [pair.left, pair.right]) {
+      assert.equal(card.brandKit.media.hero, card.preview);
+      assert.equal(card.brandKit.site, card.url);
+      assert.equal(card.brandKit.midTheme, "dark");
+      assert.equal(card.details, null);
+    }
+  }
+});
+
+test("0009 upgrades existing blind candidates and open twin duel URLs idempotently", async () => {
+  const c = client();
+  const db = c.env.DB.sqlite;
+  const id = "mistystep-persuasion-2026-12-04";
+  const root = "https://artifacts.mistystep.io/a/mistystep-persuasion-arena-2026-12-04";
+  const migration = readFileSync(join(repo, "migrations", "0009_mistystep_arena_brand_kits.sql"), "utf8");
+  db.exec(`
+    UPDATE lists SET title = 'Existing list' WHERE id = '${id}';
+    UPDATE lenses SET question = 'Existing question' WHERE list_id = '${id}' AND id = 'craft';
+    UPDATE items SET title = 'Old title', body = 'Old body', url = '${root}/arm-a/', meta = '{"origin":"Old origin"}'
+    WHERE list_id = '${id}' AND id = 'arm-a';
+  `);
+  const insertDuel = db.prepare(`
+    INSERT INTO duels (id, title, lane, varied_factor, arm_a_json, arm_b_json, blind_order, status, created_at)
+    VALUES (?, 'Twin duel', 'human', 'model', ?, ?, '{"A":"a","B":"b"}', ?, '2026-12-04')
+  `);
+  const armA = JSON.stringify({ payload: { body: `Compare ${root}/arm-a/ with ${root}/arm-b/index.html.` } });
+  const armB = JSON.stringify({ payload: { body: `Compare ${root}/arm-h/ or https://example.com/arm-d/.` } });
+  const patchedA = JSON.stringify({ payload: { body: `Compare ${root}/arm-a/index.html with ${root}/arm-b/index.html.` } });
+  const patchedB = JSON.stringify({ payload: { body: `Compare ${root}/arm-h/index.html or https://example.com/arm-d/.` } });
+  for (const [duel, status] of [["p1", "open"], ["p4", "settled"], ["p5", "open"]]) {
+    insertDuel.run(`mistystep-twins-2026-12-04-${duel}`, armA, armB, status);
+  }
+  const { pair } = (await c.get(`/api/lists/${id}/lenses/craft/pair`)).json;
+  await c.post(`/api/lists/${id}/lenses/craft/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left" });
+  const votes = c.sql("SELECT * FROM votes");
+  db.exec(migration);
+  const items = c.sql(`SELECT * FROM items WHERE list_id = '${id}' ORDER BY id`);
+  assert.equal(items[0].title, "Candidate A");
+  assert.equal(items[0].url, `${root}/arm-a/index.html`);
+  assert.equal(items[0].body, "");
+  assert.equal(JSON.parse(items[0].meta).origin, undefined);
+  db.exec(migration);
+  assert.deepEqual(c.sql(`SELECT * FROM items WHERE list_id = '${id}' ORDER BY id`), items);
+  assert.deepEqual(c.sql("SELECT * FROM votes"), votes);
+  assert.equal(c.sql(`SELECT title FROM lists WHERE id = '${id}'`)[0].title, "Existing list");
+  assert.equal(c.sql(`SELECT question FROM lenses WHERE list_id = '${id}' AND id = 'craft'`)[0].question, "Existing question");
+  assert.deepEqual(c.sql("SELECT arm_a_json, arm_b_json FROM duels WHERE id LIKE 'mistystep-twins-%' ORDER BY id")
+    .map((row) => [row.arm_a_json, row.arm_b_json]), [[patchedA, patchedB], [armA, armB], [armA, armB]]);
+});
 
 test("Superlogical is in Admired companies AND Aesthetic references with a complete, live-captured brand kit; 0007 is idempotent", async () => {
   const c = client();
@@ -210,7 +299,7 @@ test("Superlogical is in Admired companies AND Aesthetic references with a compl
   const votes = c.sql("SELECT * FROM votes");
   const counts = () => c.sql("SELECT list_id, COUNT(*) AS n FROM items GROUP BY list_id ORDER BY list_id").map((r) => [r.list_id, r.n]);
   const before = counts();
-  assert.deepEqual(before, [["companies", 10], ["names", 32], ["references", 19]]);
+  assert.deepEqual(before, [["companies", 10], ["mistystep-persuasion-2026-12-04", 8], ["names", 32], ["references", 19]]);
   const sql = readFileSync(join(repo, "migrations", "0007_add_superlogical.sql"), "utf8");
   c.env.DB.sqlite.exec(sql);
   c.env.DB.sqlite.exec(sql);
@@ -240,7 +329,7 @@ test("import refuses bare text into an aesthetic list, writes nothing, and names
   const fresh = await c.post("/api/lists/import", { text: "- one\n- two", title: "Logos", lens: { title: "Aesthetic", question: "Which looks better?" } });
   assert.equal(fresh.status, 400);
   assert.equal(c.sql("SELECT COUNT(*) AS n FROM items")[0].n, before, "nothing was written");
-  assert.equal((await c.get("/api/lists")).json.lists.length, 3);
+  assert.equal((await c.get("/api/lists")).json.lists.length, 4);
 
   // With visual proof it goes through: an image, or a complete brand kit carried by a JSON import.
   const withImage = await c.post("/api/lists/import", { text: JSON.stringify([{ id: "linear-2", title: "Linear again", url: "https://linear.app", meta: { preview: "/media/references/linear.webp" } }]), list: "references" });
