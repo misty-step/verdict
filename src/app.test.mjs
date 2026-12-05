@@ -66,7 +66,7 @@ test("app shell styles, fonts and the recursive module graph load without an Acc
   }
   assert.ok(seen.has("/app.js"), "the shell loads the app entry module");
   for (const path of ["/app", "/app/", "/app/analyze", "/index.html", "/api", "/api/session", "/api/decks",
-    "/api/client-error", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/" ,
+    "/api/client-error", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/",
     "/gallery/%2e%2e%2fbrand-kits/warp/kit.json"]) {
     assert.equal((await c.get(path)).status, 401, path);
   }

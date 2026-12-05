@@ -1,0 +1,43 @@
+{
+  "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8",
+  "target": "local-wrangler",
+  "accessRequired": false,
+  "endpoints": {
+    "/healthz": {
+      "http": 200,
+      "body": {
+        "status": "ok",
+        "service": "verdict",
+        "environment": "local-wrangler",
+        "release": "26123cc",
+        "d1": "ok"
+      }
+    },
+    "/api/health": {
+      "http": 200,
+      "body": {
+        "status": "ok",
+        "service": "verdict",
+        "environment": "local-wrangler",
+        "release": "26123cc",
+        "d1": "ok"
+      }
+    }
+  },
+  "observedLocal": {
+    "logs": 1850,
+    "spans": 4821
+  },
+  "sentryEnvelope": "Mocked ingest, rate limiter, redaction and waitUntil in src/app.test.mjs",
+  "productionBaseline": {
+    "path": "/healthz",
+    "http": 200,
+    "body": {
+      "status": "ok",
+      "service": "verdict",
+      "environment": "production",
+      "release": "4feb7a8",
+      "d1": "ok"
+    }
+  }
+}

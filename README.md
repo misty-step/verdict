@@ -173,12 +173,17 @@ signed `Cf-Access-Jwt-Assertion`. The workspace will return 401 if either settin
 set `FRONTIER_JUDGES` as a Worker secret containing a JSON object mapping authenticated email identities to exact
 model IDs. Each Frontier seat needs a dedicated Access identity.
 
-Configure the Cloudflare Access application to allow workspace users. Exclude these public paths from the Access gate:
-`/`, `/healthz`, `/api/health`, `/api/public/showcase`, `/api/client-error`, `/index.md`, `/llms.txt`, `/favicon.svg`,
-`/app.css`, `/app.js`, the root `/app-*.js` modules, `/duels.js`, the root `/landing*.{html,css,js}` files,
-`/brand/*`, `/fonts/*`, `/media/landing/*`, and `/gallery` and `/gallery/*`. Keep `/app`, `/app/*`, the legacy workspace
-routes, `/brand-kits/*`, private media and the remaining `/api/*` routes protected. The Worker independently enforces
-the public routes and their permitted methods, including same-origin, bounded, rate-limited `POST /api/client-error`.
+Configure Cloudflare Access to allow workspace users and exclude the public paths below from the Access gate. Use
+public path overrides or more specific Access applications with Bypass policies. [Cloudflare Access application configuration](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/methods/update/)
+
+- Site and health `/`, `/healthz`, `/api/health`, `/api/public/showcase`, `/api/client-error`, `/index.md`, `/llms.txt` and `/favicon.svg`.
+- Workspace assets `/app.css`, `/app.js`, `/app-errors.js`, `/app-kit.js`, `/app-rank.js`, `/app-analyze.js` and `/duels.js`. Include new root `/app-*.js` modules as they are added.
+- Landing assets `/landing.html`, `/landing.css`, `/landing.js`, `/landing-theme.js`, `/landing-components.css` and `/landing-components.js`.
+- Shared assets `/brand/*`, `/fonts/*`, `/media/landing/*`, `/gallery` and `/gallery/*`.
+
+Keep `/app`, `/app/*`, the legacy workspace routes, `/brand-kits/*`, private media and the remaining `/api/*` routes
+protected. The Worker independently enforces the public routes and their permitted methods, including same-origin,
+bounded, rate-limited `POST /api/client-error`.
 
 Worker logs and traces are enabled. Set the optional `SENTRY_DSN` with `npx wrangler secret put SENTRY_DSN` to forward
 Worker 500s and browser errors. Events carry a fixed error category and known code location when available.
@@ -270,22 +275,9 @@ generates `0007_add_superlogical.sql`: one `INSERT … ON CONFLICT (list_id, id)
 meta (brand kit, plus a 960×600 preview derived from the hero for the references list). Re-applying it converges on one
 row per list and keeps an existing row's position, `retired` flag and votes.
 
-## v0.1 and the Folio
+## v0.5 implementation notes
 
-Where v0.1 differs from `PRODUCT.md`/`DESIGN.md`, the differences come from the owner's v0.1 brief or are not built
-yet. Each one is a Folio change to write, or work still to do:
-
-- **Owner's v0.1 rulings that differ from the Folio.** The log lives in a D1 `votes` table, kept append-only by triggers
-  and exported as `verdict.vote/v1` `votes.jsonl`, not in files. The keys differ: `1`/`2`/`a`/`l` choose and `Space`
-  skips, so the Folio's `l`/`1`–`9` lens keys and `Space` inspect are not used. **Skip** exists (an open question in
-  *Boundaries*). The leaderboard model is Elo with K 32, then 16 after 10 judgments (the Folio defaults to
-  Bradley-Terry). `elo/v1` exports use the lens's constant K, so `tools/elo` replays them exactly. Hosting is
-  Cloudflare behind Access (*Boundaries* says local-first).
-- **Brand-kit dossiers (this branch).** Items with a brand kit are chosen with a **Choose** button or the keys, not
-  by tapping anywhere on the card, so the media, swatches and link inside stay real controls. `b` (right) and `s`
-  (skip) join the keys. At 1440 × 900 both dossiers, the legend and the progress line still fit (DSN-1). At 390 × 844
-  the two dossiers stack and the page scrolls under the pinned thumb bar, which DSN-1 does not yet allow for.
-- **Not built yet:** the `verdict` CLI and `/v1/<verb>` twins, inspect, lens comparison, item detail,
-  retire/restore, lens archive and filter editing (filters are honoured if present), image and HTML items, folder,
-  Design Arena and `supercortex.elo/v1` deck import, URL-preview fetching, the pairing benchmark command, and
-  Bradley-Terry and Glicko-2.
+- The unified Deck Queue combines open Twincasts with the first active lens of each list. **Judge** handles both deck types and keeps rankings behind **Rank**.
+- Vote with the five conviction choices or an equal tie. The D1 logs remain append-only. List exports use `verdict.vote/v1` records with an optional conviction field. Elo uses the adaptive K schedule and conviction weighting in **Rank**. The `supercortex.elo/v1` export preserves legacy replay.
+- Visual entries show hero stills and motion on the card face. The **Inspect brand kit & notes** drawer exposes the complete dossier. On a phone, the judging controls stay pinned as you scroll.
+- Cloudflare Access protects the workspace and API. Agents discover Verdict through `/llms.txt` and use the authenticated HTTP API.
