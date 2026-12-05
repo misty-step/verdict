@@ -6,6 +6,7 @@
 //   { seq, kind: "retract", lens, judge, retracts: <seq of the vote it cancels>, at }
 
 export const BASE_RATING = 1500;
+const WEAK_WEIGHT = 0.5;
 /** Verdict's Elo schedule: K = 32 while an item is new, 16 once it has played 10 live games. */
 export const K_INITIAL = 32;
 export const K_SETTLED = 16;
@@ -27,6 +28,15 @@ export function scoreFor(outcome) {
   if (outcome === "right") return 0;
   if (outcome === "tie") return 0.5;
   throw new TypeError(`unknown outcome ${JSON.stringify(outcome)}`);
+}
+
+export const isBothWeak = (vote) => vote.conviction === "both_weak" || vote.outcome === "both_weak";
+export const convictionWeight = (conviction) => conviction === "edge" ? 0.5 : conviction === "both_weak" ? WEAK_WEIGHT : 1;
+
+/** Validate conviction after normalizing a Both Weak judgment to the existing tie slot. */
+export function validConviction(conviction, tied) {
+  return conviction == null || conviction === "clear" ||
+    (tied ? conviction === "both_weak" : conviction === "edge");
 }
 
 export const pairKey = (a, b) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
@@ -63,13 +73,12 @@ export function kFor(games, { k } = {}) {
 }
 
 function freshState(id) {
-  return { id, rating: BASE_RATING, wins: 0, losses: 0, ties: 0, games: 0 };
+  return { id, rating: BASE_RATING, wins: 0, losses: 0, ties: 0, bothWeak: 0, games: 0 };
 }
 
 /**
- * Replay live votes in seq order into Elo ratings. With `{ k }` the update is constant-K and zero-sum, exactly
- * `supercortex.elo/v1` `replay()` ([RANK-3]); without it each side uses its own scheduled K ([K_INITIAL] then
- * [K_SETTLED]). Items that never played keep the base rating. Returns Map id → state, plus the per-vote trace.
+ * Replay live votes in seq order. Each side uses its scheduled K unless a constant K is supplied.
+ * Both Weak records two half-K losses against the quality floor. Items new to the log start at 1500.
  */
 export function replayElo(votes, { items = [], k } = {}) {
   const state = new Map(items.map((id) => [id, freshState(id)]));
@@ -81,16 +90,27 @@ export function replayElo(votes, { items = [], k } = {}) {
   for (const v of votes) {
     const a = get(v.left);
     const b = get(v.right);
-    const sa = scoreFor(v.outcome);
+    const weak = isBothWeak(v);
+    const sa = weak ? 0 : scoreFor(v.outcome);
     const ea = expectedScore(a.rating, b.rating);
-    const ka = kFor(a.games, { k });
-    const kb = kFor(b.games, { k });
+    const weight = weak ? WEAK_WEIGHT : convictionWeight(v.conviction);
+    const ka = kFor(a.games, { k }) * weight;
+    const kb = kFor(b.games, { k }) * weight;
     const before = { left: a.rating, right: b.rating };
-    a.rating += ka * (sa - ea);
-    b.rating -= kb * (sa - ea);
+    if (weak) {
+      a.rating -= ka * expectedScore(a.rating, BASE_RATING);
+      b.rating -= kb * expectedScore(b.rating, BASE_RATING);
+      a.bothWeak += 1;
+      b.bothWeak += 1;
+    } else {
+      a.rating += ka * (sa - ea);
+      b.rating -= kb * (sa - ea);
+      if (sa === 1) { a.wins += 1; b.losses += 1; }
+      else if (sa === 0) { b.wins += 1; a.losses += 1; }
+      else { a.ties += 1; b.ties += 1; }
+    }
     a.games += 1;
     b.games += 1;
-    if (sa === 1) { a.wins += 1; b.losses += 1; } else if (sa === 0) { b.wins += 1; a.losses += 1; } else { a.ties += 1; b.ties += 1; }
     trace.push({ seq: v.seq, before, after: { left: a.rating, right: b.rating }, k: { left: ka, right: kb } });
   }
   return { ratings: state, trace };
@@ -103,10 +123,12 @@ export function replayElo(votes, { items = [], k } = {}) {
 export function standardErrors(votes, ratings) {
   const info = new Map([...ratings.keys()].map((id) => [id, 0.25]));
   for (const v of votes) {
-    const p = expectedScore(ratings.get(v.left).rating, ratings.get(v.right).rating);
-    const w = p * (1 - p);
-    info.set(v.left, info.get(v.left) + w);
-    info.set(v.right, info.get(v.right) + w);
+    const weak = isBothWeak(v);
+    const weight = weak ? WEAK_WEIGHT : convictionWeight(v.conviction);
+    for (const [id, opponent] of [[v.left, v.right], [v.right, v.left]]) {
+      const p = expectedScore(ratings.get(id).rating, weak ? BASE_RATING : ratings.get(opponent).rating);
+      info.set(id, info.get(id) + weight * p * (1 - p));
+    }
   }
   return new Map([...info].map(([id, i]) => [id, 1 / (LN10_OVER_400 * Math.sqrt(i))]));
 }
@@ -150,6 +172,7 @@ export function leaderboard(records, { items, lens, judge = null }) {
       wins: r.wins,
       losses: r.losses,
       ties: r.ties,
+      bothWeak: r.bothWeak,
       games: r.games,
       notes: [...new Set((notes.get(item.id) ?? []).map((n) => n.note).reverse())].slice(0, 3),
       _exact: r.rating,
@@ -163,6 +186,28 @@ export function leaderboard(records, { items, lens, judge = null }) {
     judgments: votes.length,
     rows: rows.map(({ _exact, ...row }, i) => ({ rank: i + 1, ...row })),
   };
+}
+
+/** A short judging round with a separate signal for confidence in the lead. */
+export function roundProgress({ items, votes }) {
+  const judged = votes.length;
+  const target = items.length < 2 ? 0 : Math.ceil(items.length * 1.5);
+  const { ratings } = replayElo(votes, { items });
+  const rows = [...ratings.values()].sort((a, b) => b.rating - a.rating);
+  const [first, second] = rows;
+  const errors = standardErrors(votes, ratings);
+  const upper = (r) => r.rating + 1.96 * errors.get(r.id);
+  const calibrated = rows.every((r) => r.games >= MIN_GAMES_CALIBRATED);
+  const covered = rows.filter((r) => r.games >= 2).length;
+  const converged = Boolean(second && calibrated &&
+    first.rating - 1.96 * errors.get(first.id) > Math.max(...rows.slice(1).map(upper)));
+  const complete = target > 0 && (judged >= target || converged);
+  let label = "Ranking taking shape";
+  if (converged) label = "Rankings converged";
+  else if (complete) label = "Rankings still provisional";
+  else if (second && judged >= Math.ceil(target * 0.75) && covered >= Math.ceil(items.length / 2)
+    && first.rating - second.rating >= K_SETTLED / 2) label = "Rankings stabilizing";
+  return { judged, target, complete, converged, label };
 }
 
 // ---- Pairing ([PAIR-1] … [PAIR-6], [JUDGE-7]) ----

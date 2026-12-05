@@ -20,6 +20,7 @@ const OUTCOMES = {
   left: { label: "Left", cls: "o-left" },
   right: { label: "Right", cls: "o-right" },
   tie: { label: "Tie", cls: "o-tie" },
+  both_weak: { label: "Both weak", cls: "o-tie" },
   control: { label: "Control", cls: "o-left" },
   treatment: { label: "Treatment", cls: "o-right" },
 };
@@ -55,7 +56,7 @@ function sankey({ columns, nodes, links, width, height, tooltip, onNode, focus, 
       y += hgt + pad;
     }
   });
-  const catOrder = ["left", "control", "tie", "right", "treatment"];
+  const catOrder = ["left", "control", "tie", "both_weak", "right", "treatment"];
   const sorted = [...links].sort((a, b) => pos.get(a.source).y - pos.get(b.source).y || pos.get(a.target).y - pos.get(b.target).y
     || catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat));
 
@@ -187,7 +188,7 @@ export async function showAnalyze(main, { api, isCurrent }) {
   const deckPanel = h("section", { class: "panel chart-panel", "aria-labelledby": "flow-title" },
     h("div", { class: "panel-head" },
       h("h2", { class: "panel-title", id: "flow-title" }, "Vote flow · judge → deck → verdict"),
-      legend(["left", "tie", "right"])),
+      legend(["left", "tie", "both_weak", "right"])),
     filters, chartHost, table);
 
   const duelHost = h("div", { class: "chart-host" });
@@ -195,7 +196,7 @@ export async function showAnalyze(main, { api, isCurrent }) {
   const duelPanel = h("section", { class: "panel chart-panel", "aria-labelledby": "duel-flow-title" },
     h("div", { class: "panel-head" },
       h("h2", { class: "panel-title", id: "duel-flow-title" }, "Blind duels · lane → varied factor → result"),
-      legend(["control", "tie", "treatment"])),
+      legend(["control", "tie", "both_weak", "treatment"])),
     h("p", { class: "panel-sub" }, "Settled duels only: open duels stay blind. Control and Treatment are revealed at settlement."),
     duelHost, duelTable);
 
@@ -219,7 +220,7 @@ export async function showAnalyze(main, { api, isCurrent }) {
       h("div", { class: "stat" }, h("span", { class: "stat-value" }, String(new Set(votes.map((v) => v.deck)).size)), h("span", { class: "stat-label" }, "decks with votes")),
       h("div", { class: "stat" }, h("span", { class: "stat-value" }, decisive.length ? percent(lefts / decisive.length) : "—"),
         h("span", { class: "stat-label" }, decisive.length ? `chose Left · side bias p ${p < 0.01 ? "< 0.01" : `= ${p.toFixed(2)}`}` : "chose Left")),
-      h("div", { class: "stat" }, h("span", { class: "stat-value" }, votes.length ? percent((votes.length - decisive.length) / votes.length) : "—"), h("span", { class: "stat-label" }, "ties")),
+      h("div", { class: "stat" }, h("span", { class: "stat-value" }, votes.length ? percent(votes.filter((v) => v.outcome === "tie" && v.conviction !== "both_weak").length / votes.length) : "—"), h("span", { class: "stat-label" }, "ties")),
       h("div", { class: "stat" }, h("span", { class: "stat-value" }, votes.length ? percent(votes.filter((v) => v.note).length / votes.length) : "—"), h("span", { class: "stat-label" }, "carry a gut note")));
 
     filters.replaceChildren(
@@ -247,23 +248,24 @@ export async function showAnalyze(main, { api, isCurrent }) {
     for (const v of votes) if (v.winner) winnerCounts.set(v.winner, (winnerCounts.get(v.winner) ?? 0) + 1);
     const topWinners = new Set([...winnerCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w]) => w));
     for (const v of votes) {
+      const outcome = v.conviction === "both_weak" ? "both_weak" : v.outcome;
       const j = `j:${v.judge}`; const d = `d:${v.deck}`;
       nodes.set(j, { label: v.judge === "human" ? "Human" : "Frontier", title: `${v.judge === "human" ? "Human" : "Frontier"} judges` });
       nodes.set(d, { label: v.deckTitle, title: v.deckTitle });
       let o;
       if (filterState.outcome === "side" || v.outcome === "tie") {
-        o = `o:${v.outcome}`;
-        nodes.set(o, { label: OUTCOMES[v.outcome].label, title: v.outcome === "tie" ? "Tie" : `Chose ${OUTCOMES[v.outcome].label}`, cls: OUTCOMES[v.outcome].cls });
+        o = `o:${outcome}`;
+        nodes.set(o, { label: OUTCOMES[outcome].label, title: OUTCOMES[outcome].label, cls: OUTCOMES[outcome].cls });
       } else {
         const w = topWinners.has(v.winner) ? v.winner : "Other entries";
         o = `w:${w}`;
         nodes.set(o, { label: w, title: `Won: ${w}` });
       }
       push(judgeIds, j); push(deckIds, d); push(outIds, o);
-      add(j, d, v.outcome, 1, [j, d, o]);
-      add(d, o, v.outcome, 1, [j, d, o]);
+      add(j, d, outcome, 1, [j, d, o]);
+      add(d, o, outcome, 1, [j, d, o]);
     }
-    const sideOrder = ["o:left", "o:tie", "o:right"];
+    const sideOrder = ["o:left", "o:tie", "o:both_weak", "o:right"];
     outIds.sort((a, b) => (sideOrder.includes(a) || sideOrder.includes(b)
       ? (sideOrder.indexOf(a) + 10 * !sideOrder.includes(a)) - (sideOrder.indexOf(b) + 10 * !sideOrder.includes(b))
       : (a === "w:Other entries") - (b === "w:Other entries") || (winnerCounts.get(b.slice(2)) ?? 0) - (winnerCounts.get(a.slice(2)) ?? 0)));
@@ -292,18 +294,19 @@ export async function showAnalyze(main, { api, isCurrent }) {
     const nodes = new Map(); const agg = new Map();
     const lanes = []; const factors = []; const results = [];
     for (const v of flows.duels) {
-      const a = `l:${v.judge}`; const f = `f:${v.varied_factor}`; const r = `r:${v.outcome}`;
+      const outcome = v.conviction === "both_weak" ? "both_weak" : v.outcome;
+      const a = `l:${v.judge}`; const f = `f:${v.varied_factor}`; const r = `r:${outcome}`;
       nodes.set(a, { label: v.judge === "human" ? "Human lane" : "Frontier lane", title: v.judge === "human" ? "Human lane" : "Frontier lane" });
       nodes.set(f, { label: `varies ${v.varied_factor}`, title: `Varied factor: ${v.varied_factor}` });
-      nodes.set(r, { label: OUTCOMES[v.outcome].label, title: OUTCOMES[v.outcome].label, cls: OUTCOMES[v.outcome].cls });
+      nodes.set(r, { label: OUTCOMES[outcome].label, title: OUTCOMES[outcome].label, cls: OUTCOMES[outcome].cls });
       for (const [arr, id] of [[lanes, a], [factors, f], [results, r]]) if (!arr.includes(id)) arr.push(id);
       for (const [src, dst] of [[a, f], [f, r]]) {
-        const key = `${src}\u0000${dst}\u0000${v.outcome}`;
-        const cur = agg.get(key) ?? { source: src, target: dst, cat: v.outcome, value: 0, path: [a, f, r] };
+        const key = `${src}\u0000${dst}\u0000${outcome}`;
+        const cur = agg.get(key) ?? { source: src, target: dst, cat: outcome, value: 0, path: [a, f, r] };
         cur.value += 1; agg.set(key, cur);
       }
     }
-    results.sort((x, y) => ["r:control", "r:tie", "r:treatment"].indexOf(x) - ["r:control", "r:tie", "r:treatment"].indexOf(y));
+    results.sort((x, y) => ["r:control", "r:tie", "r:both_weak", "r:treatment"].indexOf(x) - ["r:control", "r:tie", "r:both_weak", "r:treatment"].indexOf(y));
     const width = Math.max(560, Math.floor(duelHost.clientWidth || 900));
     const svg = sankey({ columns: [lanes, factors, results], nodes, links: [...agg.values()], width, height: 220, tooltip: tipDuel, labelChars: 30 });
     svg.setAttribute("aria-label", `Sankey diagram of ${plural(flows.duels.length, "settled duel vote")} by lane, varied factor and result.`);

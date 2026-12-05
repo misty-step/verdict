@@ -30,10 +30,10 @@
       <span class="brand-name">Verdict</span>
     </a>
     <nav class="verbs" id="verbs" aria-label="Verdict">
-      <a href="/app" data-link data-view="decks"><span class="verb-num" aria-hidden="true">00</span>Decks</a>
-      <a href="/app" data-link data-view="judge"><span class="verb-num" aria-hidden="true">01</span>Judge</a>
-      <a href="/app" data-link data-view="rank"><span class="verb-num" aria-hidden="true">02</span>Rank</a>
-      <a href="/app/analyze" data-link data-view="analyze"><span class="verb-num" aria-hidden="true">03</span>Analyze</a>
+      <a href="/app" data-link data-view="decks">Decks</a>
+      <a href="/app" data-link data-view="judge">Judge</a>
+      <a href="/app" data-link data-view="rank">Rank</a>
+      <a href="/app/analyze" data-link data-view="analyze">Analyze</a>
     </nav>
     <div class="bar-tools">
       <span class="judge-chip" id="judge-chip" hidden></span>
@@ -52,9 +52,12 @@
   <dialog class="sheet keys-sheet" id="keys-sheet" aria-labelledby="keys-title">
     <h2 class="sheet-title" id="keys-title">Keys</h2>
     <dl class="keys-list">
-      <div><dt><kbd>←</kbd> <kbd>a</kbd></dt><dd>Choose Left</dd></div>
-      <div><dt><kbd>→</kbd> <kbd>b</kbd></dt><dd>Choose Right</dd></div>
-      <div><dt><kbd>t</kbd> <kbd>↓</kbd></dt><dd>Tie: equally good, or too close to call</dd></div>
+      <div><dt><kbd>1</kbd> <kbd>Shift+←</kbd> <kbd>A</kbd></dt><dd>Clear Left</dd></div>
+      <div><dt><kbd>2</kbd> <kbd>←</kbd> <kbd>a</kbd></dt><dd>Edge Left</dd></div>
+      <div><dt><kbd>3</kbd> <kbd>↓</kbd> <kbd>w</kbd></dt><dd>Both Weak</dd></div>
+      <div><dt><kbd>4</kbd> <kbd>→</kbd> <kbd>b</kbd></dt><dd>Edge Right</dd></div>
+      <div><dt><kbd>5</kbd> <kbd>Shift+→</kbd> <kbd>B</kbd></dt><dd>Clear Right</dd></div>
+      <div><dt><kbd>t</kbd></dt><dd>Tie (Equal)</dd></div>
       <div><dt><kbd>u</kbd></dt><dd>Undo your last vote in this deck</dd></div>
       <div><dt><kbd>n</kbd></dt><dd>Add a one-line gut note; <kbd>Enter</kbd> stages it, <kbd>Esc</kbd> discards it</dd></div>
       <div><dt><kbd>s</kbd></dt><dd>Skip this pair without voting</dd></div>

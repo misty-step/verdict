@@ -37,30 +37,35 @@ const state = {
 };
 
 const rankingDecks = () => state.decks.filter((d) => d.kind === "ranking");
-const currentDeck = () => rankingDecks().find((d) => d.list === state.listId && d.lens === state.lensId) ?? null;
 const currentList = () => state.lists.find((l) => l.id === state.listId) ?? null;
-const currentLens = () => currentList()?.lenses.find((l) => l.id === state.lensId) ?? null;
 const isCurrentView = (gen, view, listId = state.listId, lensId = state.lensId) =>
   state.navGen === gen && state.view === view && state.listId === listId && state.lensId === lensId;
 const lensPath = (listId, lensId) => `/api/lists/${enc(listId)}/lenses/${enc(lensId)}`;
 const judgePath = (list, lens) => `/app/judge/${enc(list)}/${enc(lens)}`;
 const rankPath = (list, lens) => `/app/rank/${enc(list)}/${enc(lens)}`;
+const duelPath = (id, verb = "judge") => `/app/${verb}/duels/${enc(id)}`;
+const duelApi = (id) => `/api/duels/${enc(id)}`;
+const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
+  : deck.progress.round.target > 0 && !deck.progress.round.complete;
 
-/** Which deck a bare Judge/Rank should open: the one in hand, else the last one judged, else the first with work. */
 function resolveDeck(listId, lensId) {
   const decks = rankingDecks();
-  const exact = decks.find((d) => d.list === listId && d.lens === lensId);
-  if (exact) return exact;
-  const inList = decks.filter((d) => d.list === listId);
-  if (inList.length) return inList.find((d) => d.lens === store.get(`lens.${listId}`)) ?? inList[0];
+  const primary = decks.find((d) => d.list === listId);
+  if (primary) {
+    const lens = state.lists.find((list) => list.id === listId)?.lenses.find((l) => l.id === lensId);
+    if (!lens || lens.id === primary.lens) return primary;
+    return { ...primary, id: `${listId}/${lens.id}`, lens: lens.id, title: lens.title, question: lens.question, href: judgePath(listId, lens.id) };
+  }
   const last = store.get("deck");
-  return decks.find((d) => d.id === last) ?? decks.find((d) => d.unjudged > 0) ?? decks[0] ?? null;
+  return decks.find((d) => d.id === last) ?? decks.find(awaitingRound) ?? decks[0] ?? null;
 }
+
+const currentDeck = () => state.duelId ? state.decks.find((d) => d.duel === state.duelId)
+  : resolveDeck(state.listId, state.lensId);
 
 function remember() {
   if (!state.listId || !state.lensId) return;
   store.set("list", state.listId);
-  store.set(`lens.${state.listId}`, state.lensId);
   store.set("deck", `${state.listId}/${state.lensId}`);
 }
 
@@ -92,6 +97,8 @@ function parse(pathname, search = location.search, hash = location.hash) {
   const legacy = legacyParams(search, hash);
   if (parts[0] === "app") {
     const [, verb, a, b] = parts;
+    if (["judge", "rank"].includes(verb) && a === "duels" && b &&
+      !state.lists.some((list) => list.id === a && list.lenses.some((lens) => lens.id === b))) return { view: verb, duel: b };
     if (verb === "judge") return { view: "judge", list: a ?? legacy.list, lens: b ?? legacy.lens };
     if (verb === "rank") return { view: "rank", list: a ?? legacy.list, lens: b ?? legacy.lens };
     if (verb === "analyze" || verb === "science") return { view: "analyze" };
@@ -119,10 +126,12 @@ async function route() {
   state.inFlight = false;
   state.inFlightToken = null;
   const r = parse(location.pathname, location.search, location.hash);
-  const previousView = state.view;
   state.view = r.view;
   state.duelId = r.duel ?? null;
-  if (r.view === "judge" || r.view === "rank") {
+  state.duel = null;
+  state.duelSeat = null;
+  state.keepJudging = false;
+  if ((r.view === "judge" || r.view === "rank") && !r.duel) {
     const deck = resolveDeck(r.list, r.lens);
     if (!deck) { history.replaceState({}, "", "/app/new"); state.view = "new"; }
     else {
@@ -138,8 +147,8 @@ async function route() {
   }
   renderBar();
   if (state.view !== "judge") els = null;
-  if (state.view === "judge") await showJudge({ fresh: previousView !== "judge" });
-  else if (state.view === "rank") await showRankView();
+  if (state.view === "judge") await showJudge();
+  else if (state.view === "rank") await (state.duelId ? showDuelRank() : showRankView());
   else if (state.view === "analyze") await showAnalyze(main, { api, decks: state.decks, isCurrent: currentGuard("analyze") });
   else if (state.view === "duels") await showDuelsView();
   else if (state.view === "new") await showNew();
@@ -154,13 +163,14 @@ const currentGuard = (view) => {
 // ---- Chrome: the verbs bar and the flat Deck strip ----
 
 function renderBar() {
-  const deck = currentDeck() ?? resolveDeck(null, null);
+  const deck = currentDeck();
+  const next = state.decks.find((d) => awaitingRound(d) && d.canJudge !== false) ?? state.decks[0];
   const titles = { decks: "Deck Queue", judge: "Judge", rank: "Rank", analyze: "Analyze", duels: "Blind duels", new: "New deck" };
   document.title = `${titles[state.view] ?? "Verdict"}${deck && ["judge", "rank"].includes(state.view) ? ` · ${deck.collection} · ${deck.title}` : ""} · Verdict`;
   for (const a of document.querySelectorAll("#verbs [data-view]")) {
     const v = a.dataset.view;
-    if (deck && v === "judge") a.setAttribute("href", judgePath(deck.list, deck.lens));
-    if (deck && v === "rank") a.setAttribute("href", rankPath(deck.list, deck.lens));
+    if (v === "judge") a.setAttribute("href", state.duelId && state.view !== "duels" ? duelPath(state.duelId) : state.view === "decks" ? next?.href ?? "/app/new" : deck?.href ?? "/app/new");
+    if (v === "rank") a.setAttribute("href", state.duelId && state.view !== "duels" ? duelPath(state.duelId, "rank") : deck?.list ? rankPath(deck.list, deck.lens) : "/app/rank");
     const active = v === state.view || (v === "judge" && state.view === "duels") || (v === "decks" && state.view === "new");
     if (active) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -177,21 +187,24 @@ function renderBar() {
 function renderDeckStrip() {
   const bar = $("#deck-strip");
   const track = $("#deck-strip-track");
-  const show = ["judge", "rank"].includes(state.view) && rankingDecks().length > 0;
+  const decks = state.view === "rank" && !state.duelId ? rankingDecks() : state.decks;
+  const show = ["judge", "rank"].includes(state.view) && decks.length > 0;
   bar.hidden = !show;
   if (!show) { track.replaceChildren(); return; }
-  track.replaceChildren(...rankingDecks().map((d) => {
-    const active = d.list === state.listId && d.lens === state.lensId;
+  track.replaceChildren(...decks.map((d) => {
+    const active = state.duelId ? d.duel === state.duelId : d.list === state.listId;
+    const waiting = awaitingRound(d);
+    const href = state.view === "rank" ? d.duel ? duelPath(d.duel, "rank") : rankPath(d.list, d.lens) : d.href;
     return h("a", {
-      class: `deck-tab${active ? " is-active" : ""}${d.unjudged ? "" : " is-done"}`,
-      href: state.view === "rank" ? rankPath(d.list, d.lens) : judgePath(d.list, d.lens),
+      class: `deck-tab${active ? " is-active" : ""}${waiting ? "" : " is-done"}`,
+      href,
       role: "listitem", "data-link": true, "data-deck-tab": d.id,
       "aria-current": active ? "page" : null,
-      title: `${d.question} · ${plural(d.unjudged, "unjudged pair")}`,
+      title: d.question,
     },
       h("span", { class: "deck-tab-collection" }, d.collection),
-      h("span", { class: "deck-tab-name" }, d.title),
-      h("span", { class: "deck-tab-count", "aria-label": plural(d.unjudged, "unjudged pair") }, d.unjudged ? String(d.unjudged) : "✓"));
+      h("span", { class: "deck-tab-name" }, d.duel ? d.question : d.title),
+      h("span", { class: "deck-tab-count", "aria-hidden": "true" }, waiting ? String(d.duel ? 1 : d.progress.round.target - d.progress.round.judged) : "✓"));
   }));
   track.querySelector(".is-active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
@@ -216,23 +229,25 @@ function deckCard(d, index) {
       ...d.covers.map((src) => h("img", { src, alt: "", decoding: "async", loading: index > 5 ? "lazy" : "eager", draggable: "false" })))
     : h("div", { class: `deck-covers is-type${d.kind === "duel" ? " is-duel" : ""}`, "aria-hidden": "true" },
       h("span", { class: "deck-glyph" }, d.kind === "duel" ? "A · B" : "Aa"));
-  const pct = d.pairs ? Math.round(((d.pairs - d.unjudged) / d.pairs) * 100) : 0;
-  const status = d.kind === "duel"
-    ? (d.unjudged ? "1 blind pair waiting" : d.status === "open" ? "Your vote is in" : `Duel ${d.status}`)
-    : d.unjudged ? `${plural(d.unjudged, "unjudged pair")} of ${d.pairs}` : `All ${d.pairs} pairs judged`;
-  return h("article", { class: `deck-card${d.unjudged ? "" : " is-done"}`, "data-deck": d.id },
+  const round = d.progress?.round;
+  const waiting = awaitingRound(d);
+  const pct = d.duel ? d.myVotes * 100 : round?.complete ? 100 : Math.round(100 * round.judged / (round.target || 1));
+  const status = d.duel
+    ? d.myVotes ? "Your vote is in" : d.canJudge ? "1 blind pair waiting" : d.lane === "human" ? "Human judges only" : "Frontier judges only"
+    : round.complete ? "Round complete" : round.target ? `${round.judged} of ${round.target} pairs judged` : "Add at least two entries";
+  return h("article", { class: `deck-card${waiting ? "" : " is-done"}`, "data-deck": d.id },
     covers,
     h("div", { class: "deck-body" },
       h("ul", { class: "deck-tags", "aria-label": "Tags" }, ...d.tags.map((t) => h("li", {}, t))),
       h("h3", { class: "deck-question" },
         h("a", { href: d.href, "data-link": true, class: "deck-link" }, d.question)),
-      h("p", { class: "deck-meta" }, `${d.collection} · ${d.title}`),
+      d.duel ? null : h("p", { class: "deck-meta" }, d.collection),
       h("div", { class: "deck-progress" },
         h("span", { class: "deck-progress-bar", role: "img", "aria-label": `${pct}% of pairs judged` },
           h("span", { class: `deck-progress-fill ${presentation({ width: `${pct}%` })}` })),
         h("span", { class: "deck-progress-text" }, status)),
       h("div", { class: "deck-actions" },
-        h("a", { class: `pill ${d.unjudged ? "primary" : ""}`, href: d.href, "data-link": true }, d.unjudged ? "Judge" : "Judge again", h("span", { "aria-hidden": "true" }, " →")),
+        h("a", { class: `pill ${waiting && d.canJudge !== false ? "primary" : ""}`, href: d.href, "data-link": true }, d.duel && (!waiting || !d.canJudge) ? "View duel" : waiting ? "Judge" : "Open deck", h("span", { "aria-hidden": "true" }, " →")),
         d.kind === "ranking" ? h("a", { class: "pill quiet", href: rankPath(d.list, d.lens), "data-link": true }, "Rank") : null)));
 }
 
@@ -246,32 +261,30 @@ async function showDeckQueue() {
   }
   if (!guard()) return;
   renderBar();
-  const waiting = state.decks.filter((d) => d.unjudged > 0);
-  const done = state.decks.filter((d) => d.unjudged === 0);
-  const pairs = waiting.reduce((n, d) => n + d.unjudged, 0);
+  const waiting = state.decks.filter((d) => awaitingRound(d) && d.canJudge !== false);
   const next = waiting[0];
   main.replaceChildren(h("section", { class: "page queue", "aria-labelledby": "queue-title" },
     h("header", { class: "queue-head" },
       h("div", {},
-        h("p", { class: "eyebrow" }, "Deck Queue"),
-        h("h1", { class: "page-title", id: "queue-title" }, waiting.length ? "What needs your verdict?" : "Every deck is judged."),
-        h("p", { class: "page-sub" }, waiting.length
-          ? `${plural(waiting.length, "deck")} with ${plural(pairs, "unjudged pair")}. Unjudged first; calm, one question at a time.`
-          : "Nothing is waiting. Rank what you have, analyze the flow, or start a new deck.")),
+        h("h1", { class: "page-title", id: "queue-title" }, "Decks"),
+        h("p", { class: "page-sub" }, waiting.length ? `${plural(waiting.length, "deck")} ready to judge.` : "No decks waiting for your vote.")),
       h("div", { class: "queue-actions" },
         next ? h("a", { class: "pill primary large", href: next.href, "data-link": true, "data-queue-next": true }, "Judge next deck", h("span", { "aria-hidden": "true" }, " →")) : null,
         h("a", { class: "pill", href: "/app/new", "data-link": true }, "New deck"))),
-    waiting.length ? h("section", { class: "queue-group", "aria-labelledby": "q-waiting" },
-      h("h2", { class: "group-title", id: "q-waiting" }, "Unjudged", h("span", { class: "group-count" }, String(waiting.length))),
-      h("div", { class: "deck-grid" }, ...waiting.map(deckCard))) : null,
-    done.length ? h("section", { class: "queue-group", "aria-labelledby": "q-done" },
-      h("h2", { class: "group-title", id: "q-done" }, "Judged", h("span", { class: "group-count" }, String(done.length))),
-      h("div", { class: "deck-grid" }, ...done.map((d, i) => deckCard(d, i + waiting.length)))) : null));
+    h("div", { class: "deck-grid" }, ...state.decks.map(deckCard))));
 }
 
 // ---- Judge ----
 
 let els = null;
+const CHOICES = {
+  "clear-left": { label: "Clear Left", number: "1", keys: "1 Shift+ArrowLeft Shift+A", outcome: "left", conviction: "clear" },
+  "edge-left": { label: "Edge Left", number: "2", keys: "2 ArrowLeft A", outcome: "left", conviction: "edge" },
+  "both-weak": { label: "Both Weak", number: "3", keys: "3 ArrowDown W", outcome: "tie", conviction: "both_weak" },
+  "edge-right": { label: "Edge Right", number: "4", keys: "4 ArrowRight B", outcome: "right", conviction: "edge" },
+  "clear-right": { label: "Clear Right", number: "5", keys: "5 Shift+ArrowRight Shift+B", outcome: "right", conviction: "clear" },
+  tie: { label: "Tie (Equal)", number: "t", keys: "T", outcome: "tie", conviction: "clear" },
+};
 
 function buildJudge() {
   const noteInput = h("input", { id: "note-input", type: "text", maxlength: "500", autocomplete: "off", enterkeyhint: "done", placeholder: "One-line gut note · Enter to stage · Esc to discard" });
@@ -282,72 +295,150 @@ function buildJudge() {
   });
   noteInput.addEventListener("blur", () => { if (!noteForm.hidden) setTimeout(() => { if (document.activeElement !== noteInput) closeNote(); }, 0); });
 
-  const barButton = (action, label, key, extra = "") => h("button", {
+  const barButton = (action, label, key, extra = "", keys = key.toUpperCase()) => h("button", {
     type: "button", class: `act act-${action}${extra}`, "data-action": action, onclick: () => act(action),
-    "aria-keyshortcuts": { left: "ArrowLeft A", right: "ArrowRight B", tie: "T", undo: "U", note: "N", skip: "S", keys: "?" }[action],
-  }, action === "right" ? null : keyCap(key), h("span", {}, label), action === "right" ? keyCap(key) : null);
+    "aria-keyshortcuts": keys,
+  }, h("span", {}, label), keyCap(key));
+  const conviction = h("div", { class: "conviction", role: "group", "aria-label": "Conviction" },
+    ...Object.entries(CHOICES).filter(([id]) => id !== "tie").map(([id, c]) => barButton(id, c.label, c.number, " choice", c.keys)));
+  const extras = h("div", { class: "vote-extras" },
+    barButton("tie", CHOICES.tie.label, "t"),
+    barButton("undo", "Undo", "u", " list-action"),
+    barButton("note", "Gut note", "n", " list-action note-btn"),
+    barButton("skip", "Skip", "s", " list-action"),
+    barButton("keys", "Keys", "?"));
 
   const view = h("section", { class: "judge", "aria-labelledby": "question" },
     h("header", { class: "prompt" },
-      h("p", { class: "eyebrow", id: "deck-kicker" }),
+      h("div", { class: "judge-context" },
+        h("p", { class: "eyebrow", id: "deck-kicker" }),
+        h("div", { id: "judge-options" })),
       h("h1", { class: "question", id: "question" }),
       h("div", { class: "prompt-meta" },
-        h("span", { class: "progress-line", id: "progress-line" }),
+        h("div", { class: "round-progress", id: "round-progress" },
+          h("progress", { id: "progress-bar", max: "1", value: "0", "aria-labelledby": "progress-line" }),
+          h("span", { class: "progress-line", id: "progress-line" })),
         h("span", { class: "staged-note", id: "staged-note", hidden: true })),
       noteForm,
       h("p", { class: "error-line", id: "error-line", role: "alert", hidden: true })),
     h("div", { class: "stage", id: "stage", role: "group", "aria-labelledby": "question" }),
     h("footer", { class: "choice-bar", id: "legend", role: "toolbar", "aria-label": "Vote" },
-      barButton("left", "Choose Left", "←", " choice"),
-      barButton("tie", "Tie", "t", " choice"),
-      barButton("right", "Choose Right", "→", " choice"),
-      h("span", { class: "choice-sep", "aria-hidden": "true" }),
-      barButton("undo", "Undo", "u"),
-      barButton("note", "Gut note", "n", " note-btn"),
-      barButton("skip", "Skip", "s"),
-      barButton("keys", "Keys", "?"),
+      conviction, extras,
       h("p", { class: "legend-ack", id: "legend-ack", "aria-hidden": "true" })));
   main.replaceChildren(view);
   els = {
     view, kicker: $("#deck-kicker"), question: $("#question"), stage: $("#stage"), stagedNote: $("#staged-note"), noteForm, noteInput,
-    error: $("#error-line"), legend: $("#legend"), ack: $("#legend-ack"), progress: $("#progress-line"), noteBtn: $(".note-btn", view),
+    error: $("#error-line"), legend: $("#legend"), ack: $("#legend-ack"), progress: $("#progress-line"),
+    progressBar: $("#progress-bar"), options: $("#judge-options"), noteBtn: $(".note-btn", view),
   };
 }
 
-async function showJudge({ fresh = true } = {}) {
+async function showJudge() {
   const deck = currentDeck();
-  if (!els || fresh || !els.view.isConnected) buildJudge();
-  if (!deck) return;
-  const gen = state.navGen;
-  const reqSeq = ++state.requestSeq;
-  const listId = deck.list;
-  const lensId = deck.lens;
-  els.kicker.replaceChildren(h("span", {}, "Deck"), " · ", deck.collection, " · ", deck.title);
-  if (els.question.textContent !== deck.question) {
-    els.question.textContent = deck.question;
-    els.question.classList.remove("switching"); void els.question.offsetWidth; els.question.classList.add("switching");
-  }
-  setNote("");
-  hideError();
+  buildJudge();
+  const guard = currentGuard("judge");
   state.pair = null;
   state.locked = true;
-  if (!els.stage.children.length) els.stage.replaceChildren(h("div", { class: "stage-loading", "aria-hidden": "true" }, h("span"), h("span")));
-  try {
-    const data = await api(`${lensPath(listId, lensId)}/pair`);
-    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
-    if (data.lens?.question && els.question.textContent !== data.lens.question) els.question.textContent = data.lens.question;
-    state.progress = data.progress;
-    renderProgress();
-    if (!data.pair) return renderEmpty(data.empty);
-    showPair(data.pair, "arrive");
-  } catch (err) {
-    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
-    renderEmpty(`Couldn't load a pair. ${err.message}`);
+  state.progress = null;
+  els.legend.hidden = true;
+  setNote("");
+  els.question.textContent = deck?.question ?? "Blind comparison";
+  els.kicker.textContent = deck?.collection ?? "Twincast";
+  renderProgress();
+  els.stage.replaceChildren(h("div", { class: "stage-loading", "aria-hidden": "true" }, h("span"), h("span")));
+  if (state.duelId) return showDuelJudge(state.duelId, guard);
+  if (!deck) return renderEmpty("Choose a deck to start judging.");
+  const list = currentList();
+  if (list?.lenses.length > 1) {
+    const select = h("select", { "aria-label": "Judging lens", class: "judge-select" },
+      ...list.lenses.map((lens, index) => h("option", { value: lens.id, selected: lens.id === deck.lens }, index === 0 ? "Default lens" : lens.title)));
+    select.addEventListener("change", () => navigate(judgePath(deck.list, select.value)));
+    els.options.append(select);
   }
+  try {
+    const data = await api(`${lensPath(deck.list, deck.lens)}/pair`);
+    if (guard()) renderRound(data);
+  } catch (err) {
+    if (guard()) renderEmpty(`Couldn't load a pair. ${err.message}`);
+  }
+}
+
+async function showDuelJudge(id, guard) {
+  els.view.classList.add("duel-judge");
+  try {
+    const duel = await api(duelApi(id));
+    if (!guard()) return;
+    state.duel = duel;
+    els.question.textContent = duel.title;
+    els.kicker.textContent = `Twincast · ${duel.varied_factor.replace(/_/g, " ")}`;
+    const judged = Boolean(duel.my_vote);
+    state.progress = { round: { judged: Number(judged), target: 1, complete: judged, label: judged ? "Vote recorded" : "Blind comparison" } };
+    renderProgress();
+    if (duel.status !== "open") {
+      return renderComplete(duel.status === "settled" ? "This duel has been settled." : "This duel is closed.");
+    }
+    if (judged) return renderComplete("Your vote is recorded. The builders stay hidden until settlement.");
+    const frontier = duel.lane === "frontier_agent";
+    const preview = state.session.frontier_preview;
+    if (frontier && preview) {
+      const seats = h("select", { "aria-label": "Frontier judge seat", class: "judge-select" },
+        ...Object.keys(preview).map((model) => h("option", { value: model }, model)));
+      state.duelSeat = () => ({ judge_model: seats.value, judge_family: preview[seats.value] });
+      els.options.append(seats);
+    } else if (frontier && state.session.frontier_seat) {
+      state.duelSeat = () => state.session.frontier_seat;
+    }
+    const canVote = frontier ? Boolean(state.duelSeat) : !state.session.frontier_seat;
+    const [left, right] = duel.arms.map(({ slot, payload }) => ({ id: slot, ...payload }));
+    showPair({ left, right }, "arrive", canVote);
+    if (!canVote) showError(frontier ? "Voting requires an assigned Frontier judging seat." : "Voting requires a human Access identity.");
+  } catch (err) {
+    if (guard()) renderEmpty(`Couldn't load this duel. ${err.message}`);
+  }
+}
+
+function renderRound({ pair, progress, empty }) {
+  const wasConverged = state.progress?.round.converged;
+  state.progress = progress;
+  renderProgress();
+  if (!pair) return renderEmpty(empty);
+  const round = progress.round;
+  if (round.complete && (!state.keepJudging || (round.converged && !wasConverged))) {
+    return renderComplete(round.converged ? "The leading entry has separated from the field."
+      : "You’ve reached the round target. More judgments can clarify the lead.", pair);
+  }
+  showPair(pair, "arrive");
+}
+
+function renderComplete(message, pair = null) {
+  state.pair = null;
+  state.locked = true;
+  els.legend.hidden = true;
+  els.stage.className = "stage";
+  const deck = currentDeck();
+  const next = state.decks.find((d) => (state.duelId ? d.duel !== state.duelId : d.list !== state.listId) &&
+    awaitingRound(d) && d.canJudge !== false);
+  const rank = state.duelId ? duelPath(state.duelId, "rank") : rankPath(deck.list, deck.lens);
+  const heading = h("h2", { tabindex: "-1" }, state.duel && state.duel.status !== "open" && !state.duel.my_vote ? "Duel closed" : "Round complete");
+  els.stage.replaceChildren(h("section", { class: "round-complete" },
+    heading, h("p", {}, message),
+    h("div", { class: "deck-actions" },
+      h("a", { class: "pill primary", href: rank, "data-link": true }, "View Rankings"),
+      h("a", { class: "pill", href: next?.href ?? "/app", "data-link": true }, "Next Deck"),
+      pair ? h("button", { class: "pill quiet", type: "button", onclick: () => {
+        state.keepJudging = true;
+        renderProgress();
+        showPair(pair, "arrive");
+        els.legend.querySelector("button")?.focus();
+      } }, "Keep judging") : null,
+      pair ? h("button", { class: "pill quiet", type: "button", onclick: undo }, "Undo") : null)));
+  heading.focus();
+  announce(heading.textContent);
 }
 
 function renderEmpty(message) {
   state.pair = null;
+  els.legend.hidden = true;
   els.stage.className = "stage";
   els.stage.replaceChildren(h("div", { class: "empty-state" },
     h("p", {}, message),
@@ -389,16 +480,6 @@ function notesSection(item, extraLinks = []) {
     item.body ? h("p", { class: "drawer-full-body" }, item.body) : null,
     rows.length ? h("dl", { class: "drawer-kv" }, ...rows.map(([k, v]) => h("div", { class: "drawer-kv-row" }, h("dt", {}, k), h("dd", {}, v)))) : null,
     extraLinks.length ? h("div", { class: "drawer-links" }, ...extraLinks) : null);
-}
-
-function chooseButton(side, titleId) {
-  const left = side === "left";
-  return h("button", {
-    class: "choose", type: "button", "data-action": side,
-    "aria-label": left ? "Choose Left" : "Choose Right", "aria-describedby": titleId,
-    "aria-keyshortcuts": left ? "ArrowLeft A" : "ArrowRight B",
-    onclick: (e) => { e.stopPropagation(); choose(side); },
-  }, left ? keyCap("←") : null, h("span", {}, left ? "Choose Left" : "Choose Right"), left ? null : keyCap("→"));
 }
 
 // ---- Entry: visual dossier (brand kit) ----
@@ -485,8 +566,7 @@ function dossierEl(item, side) {
       h("div", { class: "entry-id" },
         h("span", { class: "entry-side", "aria-hidden": "true" }, side === "left" ? "Left" : "Right"),
         h("h2", { class: "card-title", id: titleId }, item.title),
-        liveLink(kit.site, siteHost(kit.site))),
-      chooseButton(side, titleId)),
+        liveLink(kit.site, siteHost(kit.site)))),
     drawer.toggle,
     drawer.panel);
   article.drawer = drawer;
@@ -514,21 +594,16 @@ function cardEl(item, side) {
   }) : null;
   const card = h("article", { class: `card entry comparison-card${item.preview ? " has-preview" : " is-text"}`, "data-side": side, "data-item": item.id, "aria-labelledby": titleId },
     face,
-    h("div", { class: "entry-meta card-vote-surface" },
+    h("div", { class: "entry-meta" },
       h("div", { class: "entry-id" },
         h("span", { class: "entry-side", "aria-hidden": "true" }, side === "left" ? "Left" : "Right"),
         h("h2", { class: "card-title", id: titleId }, item.title),
-        item.url ? liveLink(item.url, item.domain ?? siteHost(item.url)) : item.origin ? h("span", { class: "card-source" }, item.origin) : null),
-      chooseButton(side, titleId)),
+        item.url ? liveLink(item.url, item.domain ?? siteHost(item.url)) : item.origin ? h("span", { class: "card-source" }, item.origin) : null)),
     item.body ? h("p", { class: "card-body" }, item.body) : null,
     drawer?.toggle ?? null,
     drawer?.panel ?? null);
   card.drawer = drawer;
   face.querySelector("img")?.addEventListener("error", () => { face.classList.add("is-text"); face.replaceChildren(h("span", { class: "text-face" }, item.title)); });
-  $(".card-vote-surface", card).addEventListener("click", (e) => {
-    if (e.target instanceof Element && e.target.closest("a, button")) return;
-    choose(side);
-  });
   return card;
 }
 
@@ -581,29 +656,50 @@ function openPreviewLightbox(item) {
   lb.dialog.querySelector(".lightbox-close")?.focus();
 }
 
-/** Put a pair on screen. Keys open once it is at least half visible ([JUDGE-3]); earlier presses are dropped. */
-function showPair(pair, motion = "arrive") {
+function duelCard(arm, side) {
+  const titleId = `card-title-${side}`;
+  const links = arm.links ?? [];
+  const firstImage = links.find((link) => link.kind === "image");
+  const clip = links.find((link) => link.kind === "video");
+  const copy = arm.copy ?? arm.body;
+  return h("article", { class: "card entry duel-card", "data-side": side, "data-item": arm.id, "aria-labelledby": titleId },
+    h("div", { class: "entry-meta" }, h("div", { class: "entry-id" },
+      h("span", { class: "entry-side" }, side === "left" ? "Left" : "Right"),
+      h("h2", { class: "card-title", id: titleId }, arm.title))),
+    firstImage ? h("a", { class: "duel-image", href: firstImage.href, target: "_blank", rel: "noopener noreferrer" },
+      h("img", { src: firstImage.href, alt: `${arm.title} · ${firstImage.label}`, decoding: "async" })) : null,
+    clip ? motionVideo(clip.href, { label: `${arm.title} · ${clip.label}`, className: "duel-video" }) : null,
+    copy ? h("p", { class: "duel-copy" }, copy) : null,
+    links.length ? h("div", { class: "duel-links" }, ...links.map((link) => liveLink(link.href, link.label))) : null);
+}
+
+/** Wait until the comparison is visible before accepting keyboard input. */
+function showPair(pair, motion = "arrive", canVote = true) {
   state.pair = pair;
   const visual = Boolean(pair.left.brandKit || pair.right.brandKit || pair.left.preview || pair.right.preview);
   els.stage.className = `stage${visual ? " is-visual" : " is-text"}`;
-  const render = (item, side) => (item.brandKit ? dossierEl(item, side) : cardEl(item, side));
+  const render = state.duelId ? duelCard : (item, side) => (item.brandKit ? dossierEl(item, side) : cardEl(item, side));
   els.stage.replaceChildren(render(pair.left, "left"), render(pair.right, "right"));
   if (motion) { void els.stage.offsetWidth; els.stage.classList.add(motion); }
   state.shownAt = performance.now();
   state.locked = true;
+  els.legend.hidden = !canVote;
+  for (const control of els.legend.querySelectorAll(".list-action")) control.hidden = Boolean(state.duelId);
   const gen = state.navGen;
   const halfVisible = reduceMotion.matches ? 60 : 100;
-  setTimeout(() => { if (state.pair === pair && state.navGen === gen) state.locked = false; }, motion ? halfVisible : 0);
+  if (canVote) setTimeout(() => { if (state.pair === pair && state.navGen === gen) state.locked = false; }, motion ? halfVisible : 0);
 }
 
 function renderProgress() {
-  if (!els?.progress) return;
-  const deck = currentDeck();
-  const p = state.progress;
-  els.progress.replaceChildren(...[
-    deck ? h("span", { class: "progress-pill" }, plural(deck.unjudged, "unjudged pair")) : null,
-    p?.text ? h("span", {}, p.text) : null,
-  ].filter(Boolean));
+  const round = state.progress?.round;
+  const target = round?.target || 0;
+  els.progressBar.parentElement.hidden = !target;
+  if (!target) return;
+  els.progressBar.max = target;
+  els.progressBar.value = round.complete ? target : round.judged;
+  const prefix = round.complete ? state.keepJudging ? `${round.judged} pairs judged` : "Round complete"
+    : `Pair ${round.judged + 1} of ${target}`;
+  els.progress.textContent = `${prefix} · ${round.label}`;
 }
 
 function acknowledge(text, ms = 2400) {
@@ -653,50 +749,71 @@ function toggleDrawers() {
   for (const c of cards) c.drawer.setOpen(open);
 }
 
-/** Cast a Vote — left, right or tie — for the pair on screen now. Append-only on the server. */
-async function choose(outcome) {
+/** Append a conviction vote for the displayed comparison. */
+async function choose({ outcome, conviction, label }) {
   if (state.locked || state.inFlight || !state.pair) return;
   const pair = state.pair;
-  const gen = state.navGen;
+  const duelId = state.duelId;
   const listId = state.listId;
   const lensId = state.lensId;
   const reqSeq = ++state.requestSeq;
+  const guard = currentGuard("judge");
+  const isCurrent = () => guard() && state.requestSeq === reqSeq;
   state.inFlight = true;
   state.inFlightToken = reqSeq;
   state.locked = true;
   const ms = Math.round(performance.now() - state.shownAt);
   const [leftCard, rightCard] = els.stage.children;
-  if (outcome === "tie") { leftCard.classList.add("chosen"); rightCard.classList.add("chosen"); }
-  else {
+  if (outcome === "tie") {
+    const feedback = conviction === "both_weak" ? "weak" : "chosen";
+    leftCard.classList.add(feedback);
+    rightCard.classList.add(feedback);
+  } else {
     (outcome === "left" ? leftCard : rightCard).classList.add("chosen");
     (outcome === "left" ? rightCard : leftCard).classList.add("dimmed");
   }
   hideError();
   const started = performance.now();
-  const note = state.note;
   try {
-    const res = await api(`${lensPath(listId, lensId)}/votes`, { method: "POST", body: { left: pair.left.id, right: pair.right.id, outcome, note: note || undefined, ms } });
-    bumpDeck(listId, lensId, -1);
+    let next;
+    if (duelId) {
+      const winner_slot = outcome === "left" ? pair.left.id : outcome === "right" ? pair.right.id : "tie";
+      await api(`${duelApi(duelId)}/vote`, { method: "POST", body: { winner_slot, conviction, ...state.duelSeat?.() } });
+      const deck = state.decks.find((d) => d.duel === duelId);
+      if (deck) Object.assign(deck, { myVotes: 1, unjudged: 0 });
+    } else {
+      ({ next } = await api(`${lensPath(listId, lensId)}/votes`, {
+        method: "POST", body: { left: pair.left.id, right: pair.right.id, outcome, conviction, note: state.note || undefined, ms },
+      }));
+      const deck = state.decks.find((d) => d.id === `${listId}/${lensId}`);
+      if (deck) deck.progress = next.progress;
+    }
     refreshDecksSoon();
-    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
+    if (!isCurrent()) return;
     await sleep(Math.max(0, 120 - (performance.now() - started)));
-    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
+    if (!isCurrent()) return;
     setNote("");
-    const [w, l] = outcome === "right" ? [pair.right, pair.left] : [pair.left, pair.right];
-    const said = outcome === "tie" ? `${pair.left.title} and ${pair.right.title} tied` : `${w.title} over ${l.title}`;
-    const judgeKind = state.session?.frontier_seat ? "frontier" : "human";
-    acknowledge(`Vote · ${outcome} · ${judgeKind}${note ? " · note" : ""} — ${said} · u to undo`);
-    state.progress = res.next.progress;
-    renderProgress();
-    if (!res.next.pair) { renderEmpty(res.next.empty); announce(`${said}.`); return; }
-    showPair(res.next.pair, "arrive");
-    announce(`${outcome === "tie" ? said : `Chose ${said}`}. Press U to undo. New pair: ${res.next.pair.left.title} or ${res.next.pair.right.title}.`);
-  } catch {
-    if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
-    leftCard.classList.remove("chosen", "dimmed");
-    rightCard.classList.remove("chosen", "dimmed");
-    showError("Couldn't save that vote. It's back on screen; try again.");
-    announce("Couldn't save that vote. It's back on screen; try again.");
+    if (duelId) {
+      state.progress.round = { judged: 1, target: 1, complete: true, label: "Vote recorded" };
+      renderProgress();
+      return renderComplete(`${label} recorded. The builders stay hidden until settlement.`);
+    }
+    renderRound(next);
+    if (state.pair) {
+      acknowledge(`${label} recorded · u to undo`);
+      announce(`${label} recorded. New pair: ${next.pair.left.title} or ${next.pair.right.title}.`);
+    }
+  } catch (err) {
+    if (!isCurrent()) return;
+    leftCard.classList.remove("chosen", "dimmed", "weak");
+    rightCard.classList.remove("chosen", "dimmed", "weak");
+    if (duelId && err.status === 409) {
+      refreshDecksSoon();
+      await showDuelJudge(duelId, guard);
+      return;
+    }
+    const message = duelId ? err.message : "Couldn't save that vote. Try again.";
+    showError(message);
     state.locked = false;
   } finally {
     if (state.inFlightToken === reqSeq) { state.inFlight = false; state.inFlightToken = null; }
@@ -705,7 +822,7 @@ async function choose(outcome) {
 
 /** Undo: the server appends a retraction; the retracted pair returns with the same sides and note ([JUDGE-5]). */
 async function undo() {
-  if (state.inFlight) return;
+  if (state.duelId || state.inFlight) return;
   const gen = state.navGen;
   const listId = state.listId;
   const lensId = state.lensId;
@@ -736,7 +853,7 @@ async function undo() {
 
 /** Skip: show a different pair without recording anything. */
 async function skip() {
-  if (state.locked || state.inFlight || !state.pair) return;
+  if (state.duelId || state.locked || state.inFlight || !state.pair) return;
   const pair = state.pair;
   const gen = state.navGen;
   const listId = state.listId;
@@ -762,33 +879,30 @@ async function skip() {
   }
 }
 
-function bumpDeck(listId, lensId, delta) {
-  const deck = rankingDecks().find((d) => d.list === listId && d.lens === lensId);
-  if (!deck) return;
-  deck.unjudged = Math.max(0, deck.unjudged + delta);
-  renderDeckStrip();
-  if (els && state.listId === listId && state.lensId === lensId) renderProgress();
-}
-
 function act(action) {
-  if (action === "left" || action === "right" || action === "tie") return choose(action);
+  if (Object.hasOwn(CHOICES, action)) return choose(CHOICES[action]);
   if (action === "undo") return undo();
   if (action === "skip") return skip();
-  if (action === "note") return openNote();
+  if (action === "note" && !state.duelId) return openNote();
   if (action === "inspect") return toggleDrawers();
   if (action === "keys") return $("#keys-sheet").showModal();
 }
 
-// Zero letter collisions: a = left, b = right, t = tie. The arrows mirror them.
 const KEYMAP = {
-  ArrowLeft: "left", a: "left", A: "left", 1: "left",
-  ArrowRight: "right", b: "right", B: "right", 2: "right",
-  t: "tie", T: "tie", "=": "tie", ArrowDown: "tie",
+  ArrowLeft: "edge-left", a: "edge-left", A: "clear-left", 1: "clear-left", 2: "edge-left",
+  ArrowRight: "edge-right", b: "edge-right", B: "clear-right", 4: "edge-right", 5: "clear-right",
+  w: "both-weak", W: "both-weak", ArrowDown: "both-weak", 3: "both-weak",
+  t: "tie", T: "tie", "=": "tie",
   u: "undo", U: "undo", z: "undo", Z: "undo",
   n: "note", N: "note",
   " ": "skip", s: "skip", S: "skip",
   i: "inspect", I: "inspect",
   "?": "keys",
+};
+const LEGACY_DUEL_KEYS = {
+  ArrowLeft: "left", a: "left", A: "left", 1: "left",
+  ArrowRight: "right", b: "right", B: "right", 2: "right",
+  t: "tie", T: "tie", "=": "tie", ArrowDown: "tie",
 };
 
 const inTextField = (target) => target instanceof Element && Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']"));
@@ -796,9 +910,9 @@ const inTextField = (target) => target instanceof Element && Boolean(target.clos
 function onKeyDown(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (inTextField(e.target) || $("#keys-sheet").open || lightbox?.dialog.open) return; // never while typing ([JUDGE-1])
-  const action = KEYMAP[e.key];
-  if (!action) return;
-  if (state.view === "duels" && (action === "left" || action === "right" || action === "tie")) {
+  if (state.view === "duels") {
+    const action = LEGACY_DUEL_KEYS[e.key];
+    if (!action) return;
     const button = $(`[data-duel-choice="${action}"]:enabled`, main);
     if (!button) return;
     e.preventDefault();
@@ -807,6 +921,9 @@ function onKeyDown(e) {
     return;
   }
   if (state.view !== "judge" || !els) return;
+  const action = e.shiftKey && e.key === "ArrowLeft" ? "clear-left"
+    : e.shiftKey && e.key === "ArrowRight" ? "clear-right" : KEYMAP[e.key];
+  if (!action || (e.key === " " && (!state.pair || state.duelId))) return;
   // Claimed in the capture phase: a focused <video> (seek/play) or button never sees a judging key.
   e.preventDefault();
   e.stopPropagation();
@@ -815,10 +932,44 @@ function onKeyDown(e) {
 }
 
 function onKeyUp(e) {
-  if (state.view === "judge" && e.key === " " && !inTextField(e.target) && (e.target instanceof HTMLButtonElement || e.target instanceof HTMLMediaElement)) e.preventDefault();
+  if (state.view === "judge" && state.pair && !state.duelId && e.key === " " && !inTextField(e.target) && (e.target instanceof HTMLButtonElement || e.target instanceof HTMLMediaElement)) e.preventDefault();
 }
 
 // ---- Rank ----
+
+async function showDuelRank() {
+  const id = state.duelId;
+  const guard = currentGuard("rank");
+  const panel = h("section", { class: "page rank", "aria-busy": "true" }, h("p", { role: "status" }, "Loading results…"));
+  main.replaceChildren(panel);
+  try {
+    const duel = await api(duelApi(id));
+    if (!guard()) return;
+    const weak = duel.my_conviction === "both_weak";
+    const tied = duel.my_vote === "tie";
+    const winning = (arm) => duel.my_vote === arm.slot;
+    const arms = [...duel.arms].sort((a, b) => Number(winning(b)) - Number(winning(a)));
+    const result = !duel.my_vote ? "No vote recorded" : weak ? "Both Weak" : tied ? "Tie (Equal)"
+      : duel.my_conviction === "edge" ? "Edge win" : "Clear win";
+    panel.replaceChildren(
+      h("header", { class: "queue-head" }, h("div", {},
+        h("p", { class: "eyebrow" }, "Twincast · Your result"),
+        h("h1", { class: "page-title rank-question" }, duel.title),
+        h("p", { class: "page-sub" }, result)),
+      h("div", { class: "queue-actions" },
+        h("a", { class: "pill", href: duelPath(id), "data-link": true }, "Open duel"),
+        duel.status === "settled" ? h("a", { class: "pill", href: `/app/duels/${enc(id)}`, "data-link": true }, "View reveal") : null)),
+      h("div", { class: "board-wrap" }, h("table", { class: "board" },
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Rank"), h("th", { scope: "col" }, "Entry"))),
+        h("tbody", {}, ...arms.map((arm, index) => h("tr", {},
+          h("td", {}, weak || !duel.my_vote ? "—" : tied ? "1" : String(index + 1)),
+          h("td", {}, arm.payload.title)))))));
+  } catch (err) {
+    if (guard()) panel.replaceChildren(h("p", { role: "alert", class: "error-line" }, err.message));
+  } finally {
+    if (guard()) panel.removeAttribute("aria-busy");
+  }
+}
 
 async function showRankView() {
   const deck = currentDeck();

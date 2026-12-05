@@ -54,12 +54,7 @@
     <section class="hero" id="hero" aria-labelledby="hero-title">
       <div class="hero-stage-wrap">
         <canvas id="hero-stage" aria-hidden="true"></canvas>
-        <p class="vx-sr-only">Two entries hang from a calibrated balance beam. Choose a side and the beam tips toward it.</p>
-      </div>
-      <div class="hero-cockpit-hud" role="group" aria-label="Weigh the two entries">
-        <button type="button" class="hud-vote-btn" data-weigh="-1" aria-pressed="false">Lean left</button>
-        <button type="button" class="hud-vote-btn is-active" data-weigh="0" aria-pressed="true">Even</button>
-        <button type="button" class="hud-vote-btn" data-weigh="1" aria-pressed="false">Lean right</button>
+        <p class="vx-sr-only">Two entries hang from a gently swinging balance beam.</p>
       </div>
       <div class="hero-guide-v left" aria-hidden="true"></div>
       <div class="hero-guide-v right" aria-hidden="true"></div>
@@ -67,11 +62,11 @@
       <div class="hero-lower">
         <div class="hero-lower-left">
           <h1 class="hero-headline" id="hero-title">
-            <span class="line-mask"><span class="line-inner">Your verdict is</span></span>
-            <span class="line-mask"><span class="line-inner">the verdict.</span></span>
+            <span class="line-mask"><span class="line-inner">Pick what’s</span></span>
+            <span class="line-mask"><span class="line-inner">better.</span></span>
           </h1>
           <div class="hero-cta-wrap">
-            <a href="/app" class="pill-btn pill-cobalt">Start judging</a>
+            <a href="/app" class="pill-btn pill-cobalt">Judge now</a>
           </div>
         </div>
         <a href="#intro" class="hero-down-arrow" aria-label="Scroll to the introduction">
@@ -109,7 +104,7 @@
             <p>Add entries as screenshots, motion clips and live links. Verdict shows two at a time, nothing more. Your eye does the comparing. Your gut does the deciding.</p>
             <p>No rubric to game, no ratings on screen while you judge. Just two things, your attention, and one keystroke.</p>
           </div>
-          <div class="manual-cta"><a href="/app" class="pill-btn pill-oxblood-light">Open the Deck Queue</a></div>
+          <div class="manual-cta"><a href="/app" class="pill-btn pill-oxblood-light">Open Verdict</a></div>
         </div>
       </div>
     </section>
@@ -188,7 +183,7 @@
             <p>Human and frontier judges follow the same blind rules. Ratings stay off the judging screen, so nothing leans on your call.</p>
             <p>Every vote is replayed into Elo, so a pile of quick calls becomes a ranking you can defend.</p>
           </div>
-          <div class="why-cta"><a href="#what" class="pill-btn pill-white-cobalt">See the parts</a></div>
+          <div class="why-cta"><a href="#what" class="pill-btn pill-white-cobalt">Explore Verdict</a></div>
         </div>
       </div>
     </section>
@@ -316,17 +311,17 @@
         <ul class="footer-links-list">
           <li><a href="/index.md">Markdown</a></li>
           <li><a href="/llms.txt">LLMs</a></li>
-          <li><a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">Source ↗</a></li>
+          <li><a href="https://github.com/misty-step/verdict" target="_blank" rel="noopener noreferrer">View code ↗</a></li>
         </ul>
       </div>
       <div class="footer-cta">
         <span class="footer-col-label">Your call</span>
         <div class="footer-verdict-buttons" role="group" aria-label="Cast a footer verdict, just for fun">
-          <button type="button" class="footer-chip" data-footer-vote="left">Left</button>
-          <button type="button" class="footer-chip" data-footer-vote="tie">Tie</button>
-          <button type="button" class="footer-chip" data-footer-vote="right">Right</button>
+          <button type="button" class="footer-chip" data-footer-vote="left">Choose left</button>
+          <button type="button" class="footer-chip" data-footer-vote="tie">Call it even</button>
+          <button type="button" class="footer-chip" data-footer-vote="right">Choose right</button>
         </div>
-        <p class="footer-copy footer-feedback" id="footer-feedback" role="status">Every great page ends with a choice.</p>
+        <p class="footer-copy footer-feedback" id="footer-feedback" role="status">Which side wins?</p>
       </div>
     </div>
     <div class="footer-legal-row">

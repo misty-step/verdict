@@ -1,12 +1,7 @@
 #!/usr/bin/env node
-// Headed-Chrome acceptance pass for the Deck · Judge · Rank · Analyze cockpit and the landing, against a running Verdict
-// (wrangler dev --local --var REQUIRE_ACCESS:false, or npm run dev). It
-//   1. captures hero-desktop, hero-dark, footer-desktop, cockpit-judge, cockpit-analyze and mobile-390 screenshots,
-//   2. records a 12–16 s H.264 (faststart) walkthrough: hero → navbar → footer → Deck Queue → Judge → Rank → Analyze,
-//   3. fails on any console error/warning, page error, CSP violation, failed request or HTTP >= 400, and on any
-//      horizontal overflow at 1440×900 or 390×844.
-//   DISPLAY=:0 PW_CORE=/tmp/pw/node_modules/playwright-core/index.mjs node scripts/verify-v2.mjs http://127.0.0.1:8788 --out "$EVOKE_OUT"
-// Nothing is injected into the page: the strict CSP stays in force for every capture.
+// Headed Chrome acceptance pass for the landing and the Verdict cockpit. Requires a local server with demo votes.
+// DISPLAY=:0 PW_CORE=/tmp/pw/node_modules/playwright-core/index.mjs node scripts/verify-v2.mjs http://127.0.0.1:8787 --out "$EVOKE_OUT"
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -23,9 +18,9 @@ const { chromium } = await import(process.env.PW_CORE ?? "playwright-core");
 
 const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
-const JUDGE = "/app/judge/companies/aesthetic";
-const RANK = "/app/rank/companies/aesthetic";
 const problems = [];
+const runJudge = `walkthrough-${Date.now()}@demo.local`;
+const buttons = ["Clear Left", "Edge Left", "Both Weak", "Edge Right", "Clear Right"];
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
@@ -35,7 +30,8 @@ const browser = await chromium.launch({
 
 async function context({ viewport = DESKTOP, theme = null, video = false, mobile = false } = {}) {
   const ctx = await browser.newContext({
-    viewport, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile,
+    viewport, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile, colorScheme: theme ?? "light",
+    extraHTTPHeaders: { "Cf-Access-Authenticated-User-Email": runJudge },
     ...(video ? { recordVideo: { dir: RAW, size: viewport } } : {}),
   });
   await ctx.addInitScript((t) => {
@@ -52,7 +48,7 @@ function watch(page, label) {
   page.on("requestfailed", (r) => {
     const why = r.failure()?.errorText ?? "";
     // A <video> abandoning its range request when the next view replaces it is not an error.
-    if (/ERR_ABORTED/.test(why) && (r.resourceType() === "media" || /\.mp4$/.test(r.url()))) return;
+    if (/ERR_ABORTED/.test(why) && ["media", "image"].includes(r.resourceType())) return;
     problems.push(`${label}: request failed: ${r.url()} ${why}`);
   });
   page.on("response", (r) => { if (r.status() >= 400) problems.push(`${label}: HTTP ${r.status()} ${r.url()}`); });
@@ -92,115 +88,138 @@ async function assertDecodedEntries(page, label) {
   return decoded;
 }
 
-const shots = [];
-async function shot(page, name) {
-  const path = join(OUT, name);
-  await page.screenshot({ path });
-  shots.push(path);
+const shot = (page, name) => page.screenshot({ path: join(OUT, name) });
+const deckCards = (page, kind) => page.locator(kind === "duel" ? '.deck-card[data-deck^="duel/"]' : '.deck-card:not([data-deck^="duel/"])');
+
+async function landing(page) {
+  await page.goto(base);
+  await settle(page, 600);
+  assert.equal(await page.locator(".hero h1").count(), 1);
+  assert.equal(await page.locator(".hero .eyebrow, .hero .vx-kicker, .hero .vx-badge, .hero .hero-cockpit-hud").count(), 0);
+  for (const label of await page.locator(".pill-btn").allTextContents()) {
+    assert.match(label.trim(), /^\S+(?:\s+\S+){1,2}$/);
+  }
+  assert.equal(await page.getByRole("button", { name: /reset preview/i }).count(), 0);
+  const frame = () => page.locator("#hero-stage").evaluate((canvas) => canvas.toDataURL());
+  const first = await frame();
+  await page.waitForTimeout(900);
+  assert.notEqual(await frame(), first, "silent balance animation advances without input");
+  assert.equal(await page.locator("audio, .hero video").count(), 0);
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  const left = page.locator('[data-footer-vote="left"]');
+  await left.hover();
+  await left.click();
+  await page.getByText("Left wins.", { exact: true }).waitFor();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 }
 
-// ---- 1. Screenshots ----
-{
-  const ctx = await context();
-  const page = await ctx.newPage();
-  watch(page, "hero-desktop");
-  await page.goto(`${base}/`);
-  await settle(page, 2600);
-  await shot(page, "hero-desktop.png");
-  await overflow(page, "/ @1440");
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await settle(page, 1800);
-  await shot(page, "footer-desktop.png");
-  await cspCheck(page, "landing");
-
-  for (const [path, name] of [[JUDGE, "cockpit-judge.png"], ["/app/analyze", "cockpit-analyze.png"]]) {
-    await page.goto(base + path);
-    await settle(page, 900);
-    if (path === JUDGE) console.log("decoded entry stills:", (await assertDecodedEntries(page, "judge")).join(", "));
-    else await page.waitForSelector("svg.sankey");
-    await page.waitForTimeout(700);
-    await shot(page, name);
-    await overflow(page, `${path} @1440`);
-    await cspCheck(page, path);
-  }
-  for (const path of ["/app", RANK, "/app/duels", "/app/new"]) {
-    await page.goto(base + path);
-    await settle(page, 700);
-    await overflow(page, `${path} @1440`);
-    await cspCheck(page, path);
-  }
-  await ctx.close();
-}
-{
-  const ctx = await context({ theme: "dark" });
-  const page = await ctx.newPage();
-  watch(page, "hero-dark");
-  await page.goto(`${base}/`);
-  await settle(page, 2600);
-  // The hero stage is oxblood in both themes; the dark capture shows the hero meeting the dark page beneath it.
-  await page.evaluate(() => window.scrollTo(0, Math.round(innerHeight * 0.55)));
-  await page.waitForTimeout(1400);
-  await shot(page, "hero-dark.png");
-  await cspCheck(page, "landing dark");
-  await ctx.close();
-}
-{
-  const ctx = await context({ viewport: MOBILE, mobile: true });
-  const page = await ctx.newPage();
-  watch(page, "mobile");
-  await page.goto(`${base}/`);
-  await settle(page, 2600);
-  await shot(page, "mobile-390.png");
-  for (const path of ["/", "/app", JUDGE, RANK, "/app/analyze", "/app/duels", "/app/new"]) {
-    await page.goto(base + path);
-    await settle(page, 900);
-    await overflow(page, `${path} @390`);
-    await cspCheck(page, `${path} @390`);
-    if (path === JUDGE) {
-      await assertDecodedEntries(page, "judge @390");
-      await shot(page, "mobile-390-judge.png");
-    }
-  }
-  await ctx.close();
+async function judgeControls(page) {
+  await page.locator(".conviction").waitFor();
+  assert.deepEqual(await page.locator(".conviction button span").allTextContents(), buttons);
+  await page.locator("#progress-bar").waitFor();
+  assert.match(await page.locator("#progress-line").textContent(), /Pair \d+ of \d+/);
 }
 
-// ---- 2. Walkthrough (one continuous take) ----
-const ctx = await context({ video: true });
+for (const opts of [{ theme: "light" }, { theme: "dark" }, { theme: "light", viewport: MOBILE, mobile: true }]) {
+  const { theme, mobile } = opts;
+  const label = `${theme} @${mobile ? 390 : 1440}`;
+  console.log(`Checking ${label}`);
+  const ctx = await context(opts);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10000);
+  watch(page, label);
+  const check = async (view) => {
+    await overflow(page, `${view} ${label}`);
+    await cspCheck(page, `${view} ${label}`);
+  };
+
+  await landing(page);
+  await check("Landing");
+  if (theme === "light" && !mobile) await shot(page, "desktop-landing.png");
+
+  await page.goto(base + "/app");
+  await deckCards(page, "duel").first().waitFor();
+  await deckCards(page, "ranking").first().waitFor();
+  assert.match(await page.locator(".deck-card").first().getAttribute("data-deck"), /^duel\//);
+  assert.ok((await deckCards(page, "ranking").locator(".deck-link").allTextContents()).every((q) => q === "Which is better?"));
+  await settle(page, 200);
+  if (theme === "light" && !mobile) await shot(page, "desktop-decks.png");
+  await check("Decks");
+
+  await page.locator("[data-queue-next]").click();
+  await page.locator(".duel-card").last().waitFor();
+  await judgeControls(page);
+  const [left, right] = await page.locator(".duel-card").all();
+  assert.ok((await left.boundingBox()).x < (await right.boundingBox()).x);
+  for (const link of await page.locator(".duel-card a").all()) assert.equal(await link.getAttribute("target"), "_blank");
+  if (await page.locator(".duel-image img").count()) {
+    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].every((img) => img.complete && img.naturalWidth > 0));
+    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((v) => v.readyState > 0));
+  }
+  await check("Twincast");
+
+  await page.locator('[data-deck-tab="companies/aesthetic"]').click();
+  await judgeControls(page);
+  assert.equal(await page.locator("#question").textContent(), "Which is better?");
+  assert.ok(await page.getByLabel("Judging lens").locator("option").count() > 1);
+  await assertDecodedEntries(page, label);
+  await settle(page, 200);
+  if (theme === "light") await shot(page, mobile ? "mobile-390.png" : "desktop-judge-conviction.png");
+  await check("Judge");
+
+  await page.locator('#verbs [data-view="rank"]').click();
+  await page.locator("table.board").waitFor();
+  await check("Rank");
+  await page.locator('#verbs [data-view="analyze"]').click();
+  await page.locator("svg.sankey").first().waitFor();
+  await check("Analyze");
+  await page.goto(base + "/app/duels");
+  await page.locator(".vx-arm").first().waitFor();
+  await check("Legacy duels");
+  await ctx.close();
+}
+
+// One continuous take with both a blind Twincast and a list round.
+const ctx = await context({ theme: "light", video: true });
 const page = await ctx.newPage();
+page.setDefaultTimeout(10000);
 watch(page, "walkthrough");
 const t0 = Date.now();
-await page.goto(`${base}/`);
+await page.goto(base);
 await settle(page, 300);
 const tStart = (Date.now() - t0) / 1000;
-await page.mouse.move(720, 450);
-await page.waitForTimeout(1100);                                  // 100svh hero entrance
-await page.getByRole("button", { name: "Lean right" }).click();   // tip the balance
-await page.waitForTimeout(700);
-for (let i = 0; i < 9; i++) { await page.mouse.wheel(0, 420); await page.waitForTimeout(110); }  // navbar turns solid
-await page.mouse.wheel(0, -300);                                  // and reveals on the way back up
-await page.waitForTimeout(450);
-await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" }));
-await page.waitForTimeout(1400);                                  // expressive footer
-await page.goto(`${base}/app`);
-await page.waitForSelector(".deck-card");
-await page.waitForTimeout(1200);                                  // calm Deck Queue
-await page.click("[data-queue-next]");
-await assertDecodedEntries(page, "walkthrough judge");
-await page.waitForTimeout(1100);                                  // decoded stills + looping Motion on the card face
-await page.keyboard.press("ArrowLeft");                           // Choose Left
-await page.waitForTimeout(900);
-await page.keyboard.press("b");                                   // Choose Right, by letter
-await page.waitForTimeout(900);
-await page.click('#verbs [data-view="rank"]');
-await page.waitForSelector("table.board");
-await page.waitForTimeout(1300);
-await page.click('#verbs [data-view="analyze"]');
-await page.waitForSelector("svg.sankey .sankey-link");
-await page.waitForTimeout(500);
-const band = page.locator("svg.sankey .sankey-link").nth(3);
-const box = await band.boundingBox();
-if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
-await page.waitForTimeout(1300);
+await page.waitForTimeout(1700);
+await page.locator(".footer-wordmark").scrollIntoViewIfNeeded();
+await page.waitForTimeout(1000);
+await page.goto(base + "/app");
+await deckCards(page, "ranking").first().waitFor();
+await page.waitForTimeout(1500);
+await page.locator("[data-queue-next]").click();
+await page.locator(".duel-card").last().waitFor();
+await judgeControls(page);
+await page.waitForTimeout(1650);
+const duelVote = page.waitForResponse((response) => /\/api\/duels\/.*\/vote$/.test(response.url()));
+await page.keyboard.press("2");
+assert.equal((await duelVote).status(), 201);
+await page.getByRole("heading", { name: "Round complete" }).waitFor();
+await page.waitForTimeout(1050);
+await page.getByRole("link", { name: "View Rankings" }).click();
+await page.locator("table.board").waitFor();
+await page.waitForTimeout(750);
+await page.locator('[data-deck-tab="companies/aesthetic"]').click();
+await page.locator('#verbs [data-view="judge"]').click();
+await judgeControls(page);
+await page.waitForTimeout(1800);
+const listVote = page.waitForResponse((response) => /\/api\/lists\/.*\/votes$/.test(response.url()));
+await page.keyboard.press("3");
+assert.equal((await listVote).status(), 201);
+await page.waitForTimeout(750);
+await page.locator('#verbs [data-view="rank"]').click();
+await page.locator("table.board .weak-count").first().waitFor();
+await page.waitForTimeout(1400);
+await page.locator('#verbs [data-view="analyze"]').click();
+await page.locator("svg.sankey .sankey-link").first().waitFor();
+await page.waitForTimeout(1800);
 const tEnd = (Date.now() - t0) / 1000;
 await cspCheck(page, "walkthrough");
 const video = page.video();

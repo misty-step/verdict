@@ -66,26 +66,7 @@ function heroStage() {
   if (!canvas || !ctx) return;
   const load = (src) => { const img = new Image(); img.decoding = "async"; img.src = src; img.addEventListener("load", () => draw()); return img; };
   const images = [load("/media/landing/mouse-1.webp"), load("/media/landing/mouse-6.webp")];
-  let width = 0, height = 0, targetTilt = 0, currentTilt = 0, time = 0, visible = true, raf = 0;
-  const buttons = [...document.querySelectorAll(".hud-vote-btn")];
-
-  const weigh = (value) => {
-    targetTilt = value;
-    for (const b of buttons) {
-      const on = Number(b.dataset.weigh) === value;
-      b.classList.toggle("is-active", on);
-      b.setAttribute("aria-pressed", String(on));
-    }
-    if (reduceMotion.matches) { currentTilt = targetTilt; draw(); } else wake();
-  };
-  buttons.forEach((b) => b.addEventListener("click", () => weigh(Number(b.dataset.weigh))));
-  // The same keys as the cockpit, while the hero is on screen: ← / a, → / b, t.
-  window.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || !visible || window.scrollY > hero.offsetHeight * 0.6) return;
-    if (e.target instanceof Element && e.target.closest("input, textarea, select")) return;
-    const map = { ArrowLeft: -1, a: -1, A: -1, ArrowRight: 1, b: 1, B: 1, t: 0, T: 0 };
-    if (e.key in map) weigh(map[e.key]);
-  });
+  let width = 0, height = 0, time = 0, lastFrame = 0, visible = true, raf = 0;
 
   function resize() {
     const rect = canvas.parentElement.getBoundingClientRect();
@@ -143,12 +124,11 @@ function heroStage() {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
-    const breath = reduceMotion.matches ? 0 : Math.sin(time * 0.015) * 0.035;
-    currentTilt += (targetTilt - currentTilt) * 0.08;
-    const angle = currentTilt * 0.14 + breath;
+    const tilt = reduceMotion.matches ? 0 : Math.sin(time / 12000 * 2 * Math.PI);
+    const angle = tilt * 0.075;
     const narrow = width < 700;
     const cx = width * 0.5;
-    const cy = narrow ? height * 0.30 : height * 0.30;
+    const cy = height * 0.30;
     const span = Math.min(width * (narrow ? 0.27 : 0.25), 320);
 
     ctx.save();
@@ -168,15 +148,15 @@ function heroStage() {
     const bx = cx + Math.cos(angle) * span, by = cy + Math.sin(angle) * span;
     const w = Math.min(width * (narrow ? 0.4 : 0.2), 250);
     const h = Math.min(height * 0.3, w * 0.95);
-    // The chosen side sinks: a left verdict (tilt −1) lowers the left plate.
-    plate(ax, ay + 24 + h / 2, w, h, "ENTRY A · LEFT", images[0], -currentTilt);
-    plate(bx, by + 24 + h / 2, w, h, "ENTRY B · RIGHT", images[1], currentTilt);
+    plate(ax, ay + 24 + h / 2, w, h, "ENTRY A · LEFT", images[0], -tilt);
+    plate(bx, by + 24 + h / 2, w, h, "ENTRY B · RIGHT", images[1], tilt);
   }
 
-  function tick() {
+  function tick(now) {
     raf = 0;
-    if (!visible || document.hidden) return;
-    time += 1;
+    if (!visible || document.hidden) { lastFrame = 0; return; }
+    if (lastFrame) time += Math.min(50, now - lastFrame);
+    lastFrame = now;
     draw();
     if (!reduceMotion.matches) raf = requestAnimationFrame(tick);
   }
@@ -187,8 +167,7 @@ function heroStage() {
   document.addEventListener("visibilitychange", wake);
   resize();
   wake();
-  // The left/right verdict is the default story: tip once, gently, after the entrance.
-  if (!reduceMotion.matches) setTimeout(() => { if (targetTilt === 0) weigh(-1); }, 1700);
+  reduceMotion.addEventListener("change", () => { draw(); wake(); });
 }
 try { heroStage(); } catch { /* the oxblood ground stays */ }
 
@@ -228,7 +207,7 @@ if (duelPanel) {
 // ---- Footer: a tiny verdict of your own ----
 const footerFeedback = document.querySelector("#footer-feedback");
 const chips = [...document.querySelectorAll("[data-footer-vote]")];
-const lines = { left: "Left it is. Bold.", tie: "A tie. Diplomatic.", right: "Right. Decisive." };
+const lines = { left: "Left wins.", tie: "Both sides hold.", right: "Right wins." };
 for (const chip of chips) {
   chip.setAttribute("aria-pressed", "false");
   chip.addEventListener("click", () => {

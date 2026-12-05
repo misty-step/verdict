@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   BASE_RATING, K_INITIAL, K_SETTLED, confidenceBand, expectedScore, kFor, latestLiveVote, leaderboard, liveVotes, makeRng,
-  pairKey, progress, replayElo, selectPair, standardErrors,
+  pairKey, progress, replayElo, roundProgress, selectPair, standardErrors,
 } from "./elo.mjs";
 
 const SUPERCORTEX_ELO = process.env.SUPERCORTEX_REF
@@ -24,6 +24,45 @@ test("expected scores are symmetric and a tie between equals moves nothing", () 
   assert.equal(ratings.get("a").rating, BASE_RATING);
   assert.equal(ratings.get("b").rating, BASE_RATING);
   assert.equal(ratings.get("a").ties, 1);
+});
+
+test("clear and historical null use full K, edges use half K on either side", () => {
+  for (const [outcome, direction] of [["left", 1], ["right", -1]]) {
+    for (const [conviction, move] of [[null, 16], ["clear", 16], ["edge", 8]]) {
+      const { ratings } = replayElo([vote("a", "b", outcome, { conviction })]);
+      assert.equal(ratings.get("a").rating, 1500 + direction * move);
+      assert.equal(ratings.get("b").rating, 1500 - direction * move);
+    }
+  }
+});
+
+test("Both Weak lowers each rating against the quality floor even at unequal ratings", () => {
+  const log = [vote("a", "b", "left"), vote("a", "b", "tie", { conviction: "both_weak" }), vote("a", "b", "both_weak")];
+  const { ratings, trace } = replayElo(log);
+  for (const step of trace.slice(1)) {
+    for (const side of ["left", "right"]) {
+      assert.equal(step.after[side], step.before[side] - 16 * expectedScore(step.before[side], BASE_RATING));
+      assert.ok(step.after[side] < step.before[side]);
+    }
+  }
+  for (const row of ratings.values()) assert.deepEqual([row.bothWeak, row.ties, row.games], [2, 0, 3]);
+});
+
+test("rounds use ceil(1.5 × entries) and report confidence separately from completion", () => {
+  const ids = items(8).map((i) => i.id);
+  const log = ids.map((id, i) => vote(id, ids[(i + 1) % ids.length], "tie"));
+  log.push(vote(ids[0], ids[1], "left"));
+  assert.equal(roundProgress({ items: ids, votes: log.slice(0, 5) }).label, "Ranking taking shape");
+  assert.equal(roundProgress({ items: ids, votes: log }).label, "Rankings stabilizing");
+  log.push(...Array.from({ length: 3 }, () => vote(ids[0], ids[1], "tie")));
+  assert.deepEqual(roundProgress({ items: ids, votes: log }), {
+    judged: 12, target: 12, complete: true, converged: false, label: "Rankings still provisional",
+  });
+  const clearLead = Array.from({ length: 200 }, () => vote("a", "b", "left"));
+  assert.equal(roundProgress({ items: ["a", "b"], votes: clearLead }).label, "Rankings converged");
+  assert.equal(roundProgress({ items: ["a", "b", "c"], votes: clearLead }).converged, false);
+  assert.equal(roundProgress({ items: ["a", "b", "c"], votes: [] }).target, 5);
+  assert.equal(roundProgress({ items: ["a"], votes: [] }).complete, false);
 });
 
 test("K is 32 for an item's first 10 games, then 16", () => {

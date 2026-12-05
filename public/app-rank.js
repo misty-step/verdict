@@ -24,7 +24,7 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
       h("div", { class: "queue-actions" }, h("a", { class: "pill primary", href: judgeHref, "data-link": true }, "Judge this deck", h("span", { "aria-hidden": "true" }, " →")), exports)),
     meta,
     h("div", { class: "rank-layout" }, board, inspector),
-    h("p", { class: "board-foot" }, "Elo replayed from the vote log: K 32 for an entry's first 10 votes, then 16. The bar is a 95% interval; ",
+    h("p", { class: "board-foot" }, "Clear wins use full Elo weight and edge wins use half. Both Weak lowers both ratings. The bar is a 95% interval. ",
       h("span", { class: "band-label" }, "uncalibrated"), " under 3 votes, ", h("span", { class: "band-label settled" }, "settled"), " within ±100 points.")));
 
   let data;
@@ -76,6 +76,7 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
           h("div", { class: "item-text" },
             h("div", { class: "item-name" }, r.title),
             h("span", { class: "item-sub" }, `${r.wins}–${r.losses}–${r.ties}`, h("span", { class: "visually-hidden" }, " wins, losses, ties"), ` · ${plural(r.games, "vote")}`),
+            r.bothWeak ? h("span", { class: "weak-count" }, `Both weak · ${r.bothWeak}`) : null,
             r.notes.length ? h("ul", { class: "item-notes", "aria-label": "Gut notes" }, ...r.notes.map((n) => h("li", {}, n))) : null))),
       h("td", { class: "col-rating" },
         h("div", { class: "rating-cell" },

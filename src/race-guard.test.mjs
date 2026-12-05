@@ -28,7 +28,7 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
 
   const namesList = await (await fetch(`${srv.url}/api/lists/names`)).json();
   const nameIds = new Set(namesList.items.map((i) => i.id));
-  const namesQuestion = namesList.lenses.find((l) => l.id === "product-name").question;
+  const namesQuestion = "Which is better?";
 
   // Hold the vote response for Deck A (companies) until after Deck B (names) is active.
   const voteStarted = deferred();
@@ -51,7 +51,7 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
   assert.ok(beforeIds.every((id) => COMPANY_IDS.has(id)), `initial cards are companies: ${beforeIds}`);
 
   // Cast a vote on Deck A (companies) — response is held in-flight.
-  await page.click('#stage .card[data-side="left"] .choose');
+  await page.getByRole("button", { name: /Clear Left/ }).click();
   await voteStarted.promise;
   assert.equal(voteStatus, 201, "Deck A vote succeeded on the server with HTTP 201");
 
@@ -82,7 +82,7 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
   assert.ok(listBCardsAfterRelease.every((id) => nameIds.has(id) && !COMPANY_IDS.has(id)));
 
   // List B must still accept votes cleanly (inFlight/locked not stuck by List A).
-  await page.click('#stage .card[data-side="left"] .choose');
+  await page.getByRole("button", { name: /Clear Left/ }).click();
   await page.waitForFunction(
     (prevKey) => {
       const cards = [...document.querySelectorAll("#stage .card")];
@@ -124,7 +124,7 @@ test("stale in-flight pair and leaderboard fetches never clobber a newly selecte
   await page.goto(`${srv.url}/app/judge/companies/aesthetic`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
 
-  await page.click('[data-deck-tab="companies/work"]');
+  await page.getByLabel("Judging lens").selectOption("work");
   await pairStarted.promise;
 
   await page.click('[data-deck-tab="references/editorial"]');
