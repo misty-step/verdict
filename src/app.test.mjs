@@ -436,7 +436,7 @@ test("the app shell serves every client route; assets 404 cleanly; fonts are imm
   for (const u of urls) assert.ok(u.startsWith("/") || u.startsWith("data:"), `CSS loads ${u}: only same-origin or data: URLs are allowed`);
 });
 
-test("with Access JWT verification configured, only a valid signed token names the judge", async () => {
+test("with Access JWT verification configured, only a valid signed token names the judge", async (t) => {
   const { clearAccessCache } = await import("./access.mjs");
   clearAccessCache();
   const team = "verdict-test.cloudflareaccess.com";
@@ -468,6 +468,27 @@ test("with Access JWT verification configured, only a valid signed token names t
   const [h, , s] = token.split(".");
   assert.equal((await as(`${h}.${b64({ ...good, email: "mallory@evil.example" })}.${s}`)).status, 401, "tampered payload");
   assert.equal((await as("not-a-jwt")).status, 401);
+
+  await t.test("verified Access service tokens authenticate duels and lists", async () => {
+    const service = { aud: [aud], iss: good.iss, exp: good.exp, iat: now, type: "app", common_name: "test-client.access" };
+    const serviceToken = await sign(service);
+    const [header, , signature] = serviceToken.split(".");
+    const rejected = [
+      ["tampered payload", `${header}.${b64({ ...service, common_name: "other-client.access" })}.${signature}`],
+      ["wrong audience", await sign({ ...service, aud: ["someone-else"] })],
+      ["expired", await sign({ ...service, exp: now - 10 })],
+    ];
+
+    assert.equal((await as(serviceToken)).json.judge, "service:test-client.access");
+    assert.equal((await as(await sign({ ...service, email: good.email }))).json.judge, "owner@example.test");
+    for (const path of ["/api/duels", "/api/lists"]) {
+      assert.equal((await c.get(path, { headers: { "Cf-Access-Jwt-Assertion": serviceToken } })).status, 200, path);
+      for (const [reason, token] of rejected) {
+        assert.equal((await c.get(path, { headers: { "Cf-Access-Jwt-Assertion": token } })).status, 401, `${path}: ${reason}`);
+      }
+    }
+  });
+
   assert.equal(certFetches, 1, "certs are cached between requests");
   assert.equal((await c.get("/healthz")).status, 200, "/healthz needs no identity");
 });

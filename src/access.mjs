@@ -19,7 +19,7 @@ async function teamKeys(team, fetchImpl) {
   return keys;
 }
 
-/** The verified email from an Access JWT, or null if the token is missing, malformed, expired or not for us. */
+/** The verified email or service identity from an Access JWT, or null if no verified identity is available. */
 export async function verifyAccessJwt(token, { team, aud, now = Date.now(), fetchImpl = fetch }) {
   if (!token || !team || !aud) return null;
   const parts = token.split(".");
@@ -39,7 +39,9 @@ export async function verifyAccessJwt(token, { team, aud, now = Date.now(), fetc
     const t = Math.floor(now / 1000);
     if (typeof payload.exp !== "number" || payload.exp <= t) return null;
     if (typeof payload.nbf === "number" && payload.nbf > t + 60) return null;
-    return typeof payload.email === "string" && payload.email ? payload.email : null;
+    if (typeof payload.email === "string" && payload.email) return payload.email;
+    if (typeof payload.common_name === "string" && payload.common_name) return `service:${payload.common_name}`;
+    return null;
   } catch {
     return null;
   }
