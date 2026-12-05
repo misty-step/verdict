@@ -123,11 +123,13 @@ test("v0.3: all lists expose sharpened distinct ranking questions, fallback work
   assert.deepEqual(c.sql("SELECT * FROM votes"), beforeVotes);
 });
 
-test("v0.3: app shell and client expose all-lists switcher, progressive disclosure drawer, and carousel controls", async () => {
+test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the drawer, the carousel and the theme cycle", async () => {
   const c = client();
   const html = (await c.get("/app")).text;
-  assert.match(html, /id="list-switcher-bar"/);
-  assert.match(html, /id="list-switcher"/);
+  for (const view of ["decks", "judge", "rank", "analyze"]) assert.match(html, new RegExp(`data-view="${view}"`));
+  assert.match(html, /id="deck-strip"/);
+  assert.match(html, /data-theme-cycle/);
+  assert.doesNotMatch(html, /style=|<script>(?!<\/script>)|https?:\/\/(?!www\.w3)/, "no inline styles or scripts, nothing off-origin");
   const js = (await c.get("/app.js")).text;
   assert.match(js, /Inspect brand kit & notes/);
   assert.match(js, /disclosure-toggle/);
@@ -135,8 +137,60 @@ test("v0.3: app shell and client expose all-lists switcher, progressive disclosu
   assert.match(js, /carousel-prev/);
   assert.match(js, /carousel-next/);
   assert.match(js, /carousel-dot/);
-  assert.match(js, /renderListSwitcher/);
-  assert.doesNotMatch(js, /\.innerHTML\s*=/, "no innerHTML assignment anywhere in client code");
+  assert.match(js, /renderDeckStrip/);
+  assert.match(js, /Choose Left/);
+  assert.match(js, /Choose Right/);
+  assert.match(js, /motion-pip/, "the Motion clip plays on the card face");
+  assert.doesNotMatch(js, /\bl: "right"|L: "right"/, "no letter collision: l never means right");
+  assert.doesNotMatch(js, /startViewTransition/);
+  for (const path of ["/app.js", "/app-kit.js", "/app-rank.js", "/app-analyze.js", "/duels.js"]) {
+    const src = (await c.get(path)).text;
+    assert.doesNotMatch(src, /\.innerHTML\s*=/, `${path}: no innerHTML assignment`);
+    assert.doesNotMatch(src, /\.setAttribute\(\s*["']style["']/, `${path}: no inline style attributes`);
+  }
+  for (const path of ["/app/judge/companies/aesthetic", "/app/rank/names/product-name", "/app/analyze", "/app/duels", "/app/duels/demo-retry-copy", "/app/new"]) {
+    assert.equal((await c.get(path)).status, 200, path);
+  }
+});
+
+test("GET /api/decks flattens lists × lenses and duels into Decks, unjudged first, without touching the vote log", async () => {
+  const c = client();
+  const before = c.sql("SELECT COUNT(*) AS n FROM votes")[0].n;
+  const { decks } = (await c.get("/api/decks")).json;
+  const ranking = decks.filter((d) => d.kind === "ranking");
+  const duels = decks.filter((d) => d.kind === "duel");
+  assert.ok(ranking.length >= 10 && duels.length >= 3);
+  const aesthetic = ranking.find((d) => d.id === "companies/aesthetic");
+  assert.equal(aesthetic.entries, 10);
+  assert.equal(aesthetic.pairs, 45);
+  assert.equal(aesthetic.unjudged, 45);
+  assert.equal(aesthetic.href, "/app/judge/companies/aesthetic");
+  assert.ok(aesthetic.covers.length > 0 && aesthetic.covers.every((src) => src.startsWith("/brand-kits/")));
+  assert.ok(aesthetic.tags.includes("visual"));
+  assert.ok(!/\b(rating|elo)\b/i.test(JSON.stringify(decks)), "decks never leak ratings");
+  // A vote takes one pair off this judge's queue; a judged-out deck sinks below the unjudged ones.
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "tie" });
+  const after = (await c.get("/api/decks")).json.decks;
+  assert.equal(after.find((d) => d.id === "companies/aesthetic").unjudged, 44);
+  assert.equal(after.find((d) => d.id === "companies/aesthetic").myVotes, 1);
+  const firstDone = after.findIndex((d) => d.unjudged === 0);
+  if (firstDone >= 0) assert.ok(after.slice(firstDone).every((d) => d.unjudged === 0), "unjudged decks come first");
+  const settled = after.find((d) => d.kind === "duel" && d.status === "settled");
+  assert.equal(settled.unjudged, 0);
+  assert.equal(c.sql("SELECT COUNT(*) AS n FROM votes")[0].n, before + 1, "only the explicit vote was written");
+});
+
+test("GET /api/flows traces deck votes (judge kind, side, winner) and only settled duels", async () => {
+  const c = client();
+  const { pair } = (await c.get(`${LENS}/pair`)).json;
+  await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "right", note: "calmer" });
+  const flows = (await c.get("/api/flows")).json;
+  assert.deepEqual(flows.votes, [{ deck: "companies/aesthetic", deckTitle: "Admired companies · Aesthetic craft", judge: "human", outcome: "right", winner: pair.right.title, note: true }]);
+  assert.ok(flows.duels.length > 0 && flows.duels.every((d) => ["human", "frontier"].includes(d.judge) && ["control", "treatment", "tie"].includes(d.outcome)));
+  // Undo retracts it from the flow (append-only log, live view).
+  await c.post(`${LENS}/undo`, {});
+  assert.deepEqual((await c.get("/api/flows")).json.votes, []);
 });
 
 test("migration 0003 attaches a captured brand kit to every company, idempotently, without touching votes", async () => {

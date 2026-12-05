@@ -4,8 +4,29 @@ Verdict (Supreme Verdict) turns any list into a fast, quiet run of *this or that
 immutable vote log. It handles companies, names, aesthetic references, Design Arena proposals, headlines and more,
 judged under as many lenses as you like.
 
-v0.4 adds blind one-variable duels and paired science to the list workspace. It runs on **Cloudflare Workers + D1**
-with a public landing at `/` and an Access-protected workspace at `/app`. Both work on Node locally.
+v0.5 reorganises the workspace around three nouns and three verbs. It runs on **Cloudflare Workers + D1**
+with a public landing at `/` and an Access-protected cockpit at `/app`. Both work on Node locally.
+
+## Three nouns, three verbs (v0.5)
+
+| | |
+| :--- | :--- |
+| **Entry** | One thing to judge: hero, dark/mid-page and mobile screenshots plus a looping H.264 Motion clip on the card face, and a live link (new tab, `noopener noreferrer`). |
+| **Deck** | A flat set of entries under ONE question, with a few tags. A deck is a list × lens, or a one-pair blind duel. |
+| **Vote** | Immutable, append-only `left \| right \| tie`, cast by a `human` or `frontier` judge, with an optional varied factor (duels) and a one-line gut note. |
+| **Judge** | `/app/judge/<list>/<lens>`: Choose Left (`←` or `a`), Choose Right (`→` or `b`), Tie (`t`); `u` undo, `n` note, `s` skip, `i` inspect. |
+| **Rank** | `/app/rank/<list>/<lens>`: live Elo with 95% bands and a visual dossier for the selected entry. |
+| **Analyze** | `/app/analyze`: SVG Sankey flows (judge → deck → verdict; lane → factor → result) plus the paired statistics. |
+
+`/app` opens on the **Deck Queue**, unjudged pairs first. The schema, migrations `0001`–`0009` and every existing
+`/api/*` route are unchanged; two read-only projections were added: `GET /api/decks` and `GET /api/flows`. Old paths
+(`/judge/…`, `/leaderboard/…`, `/lists`, `/app/science`) still resolve and are canonicalised by the client.
+
+```sh
+node scripts/demo-votes.mjs http://127.0.0.1:8787     # local only: reproducible demo votes so Rank and Analyze have data
+DISPLAY=:0 node scripts/verify-v2.mjs http://127.0.0.1:8787 --out artifacts/v2
+# headed Chrome: screenshots, a 12–16 s H.264 walkthrough, and a hard fail on any console/CSP/HTTP error or overflow
+```
 
 ## Active Folio
 

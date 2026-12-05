@@ -16,7 +16,7 @@ export async function showScience(panel, api) {
 }
 
 export async function showDuels(panel, api, session, selection) {
-  const title = workspaceTitle("Blind duels", "Compare two outcomes with one factor changed.");
+  const title = workspaceTitle("Blind duels", "One-pair decks: two outcomes, exactly one factor changed, builders hidden until settled.");
   panel.replaceChildren(title, node("p", { role: "status" }, "Loading duels…"));
   let duels;
   try {
@@ -24,6 +24,12 @@ export async function showDuels(panel, api, session, selection) {
   } catch (error) {
     panel.replaceChildren(title, node("p", { role: "alert" }, error.message));
     return;
+  }
+  const focus = selection.focus && duels.find((duel) => duel.id === selection.focus);
+  if (focus) {
+    selection.lane = focus.lane;
+    selection.ids[focus.lane] = focus.id;
+    selection.focus = null;
   }
   const laneBar = node("div", { class: "vx-actions vx-lanes", role: "group", "aria-label": "Judging lane" });
   const detail = node("div", { class: "vx-duel-detail" });
@@ -88,9 +94,9 @@ export async function showDuels(panel, api, session, selection) {
     if (duel.status === "open" && !duel.my_vote && canVote) {
       if (frontier && seats) controls.append(node("label", { class: "vx-picker vx-seat" }, "Local judge seat", seats));
       for (const slot of ["A", "B", "tie"]) {
-        const side = { A: "left", B: "right" }[slot];
-        const keys = { A: "ArrowLeft A", B: "ArrowRight B" }[slot];
-        const hint = side ? node("kbd", { "aria-hidden": "true" }, side === "left" ? "←" : "→") : null;
+        const side = { A: "left", B: "right", tie: "tie" }[slot];
+        const keys = { A: "ArrowLeft A", B: "ArrowRight B", tie: "T" }[slot];
+        const hint = node("kbd", { "aria-hidden": "true" }, { left: "a", right: "b", tie: "t" }[side]);
         const button = node("button", {
           class: "vx-button", type: "button", "data-duel-choice": side, "aria-keyshortcuts": keys,
         }, choiceLabel(slot), hint);
