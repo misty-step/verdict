@@ -132,10 +132,13 @@ function duelView(row, { judge, local = false, forceBlind = false } = {}) {
   const manifests = armsOf(row);
   const status = forceBlind ? "open" : row.status;
   const revealed = status === "settled";
-  const arms = Object.entries(order).map(([slot, key]) => ({
-    slot, label: `Arm ${slot}`, payload: manifests[key].payload,
-    ...(revealed ? { role: key === "a" ? "control" : "treatment", manifest: manifests[key] } : {}),
-  }));
+  const arms = ["A", "B"].map((slot) => {
+    const key = order[slot];
+    return {
+      slot, label: `Arm ${slot}`, payload: manifests[key].payload,
+      ...(revealed ? { role: key === "a" ? "control" : "treatment", manifest: manifests[key] } : {}),
+    };
+  });
   return {
     id, title, lane, varied_factor, status, created_at, arms,
     ...(forceBlind ? {} : { my_vote: row.my_vote, can_settle: status === "open" && ownsDuel(row, judge, local) }),

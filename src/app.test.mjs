@@ -66,20 +66,21 @@ test("the judge is the Cloudflare Access identity, else local-judge; production 
   assert.equal((await prod.get("/healthz")).status, 200);
 });
 
-test("migrations seed three lists with three lenses each, and seeding again is idempotent", async () => {
+test("migrations seed the reference lists and the Misty Step arena, and seeding again is idempotent", async () => {
   const c = client();
   const { lists } = (await c.get("/api/lists")).json;
   assert.deepEqual(lists.map((l) => [l.id, l.itemCount, l.lenses.map((x) => x.id)]), [
     ["companies", 10, ["aesthetic", "product", "work"]],
     ["names", 32, ["product-name", "systems-tool", "memorable"]],
     ["references", 19, ["editorial", "density", "warmth"]],
+    ["mistystep-persuasion-2026-12-04", 8, ["persuasion", "craft"]],
   ]);
   const companies = (await c.get("/api/lists/companies")).json.items.map((i) => i.title);
   for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery", "Superlogical"]) assert.ok(companies.includes(name), name);
   assert.equal((await c.get("/api/lists/companies/lenses/work/pair")).json.lens.question, "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?");
   const again = await c.post("/api/seed");
   assert.equal(again.status, 200);
-  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [10, 32, 19]);
+  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [10, 32, 19, 8]);
   const check = spawnSync(process.execPath, [join(repo, "scripts", "seed.mjs"), "check"], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
   assert.equal(readFileSync(join(repo, "seed", "seed.sql"), "utf8"), readFileSync(join(repo, "migrations", "0002_seed.sql"), "utf8"));
@@ -89,10 +90,10 @@ test("v0.3: all lists expose sharpened distinct ranking questions, fallback work
   const c = client();
   assert.ok(c.sql("SELECT name FROM d1_migrations").some((r) => r.name === "0005_lens_questions.sql"));
   const { lists } = (await c.get("/api/lists")).json;
-  assert.equal(lists.length, 3);
+  assert.equal(lists.length, 4);
   const seenQuestions = new Set();
   for (const list of lists) {
-    assert.ok(list.lenses.length >= 3, `${list.id} has lenses`);
+    assert.ok(list.lenses.length >= 2, `${list.id} has lenses`);
     for (const lens of list.lenses) {
       assert.ok(typeof lens.question === "string" && lens.question.trim().length > 20, `${list.id}/${lens.id} has sharp question`);
       assert.ok(!seenQuestions.has(lens.question), `question is unique: ${lens.question}`);
@@ -177,7 +178,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0008 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0008 databases", async () => {
+test("migrations 0005..0009 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0009 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -193,17 +194,17 @@ test("migrations 0005..0008 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql"]);
 
-  // (b) Fresh D1 applying 0001..0008 from scratch.
+  // (b) Fresh D1 applying 0001..0009 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0008", upgraded], ["fresh 0001..0008", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0009", upgraded], ["fresh 0001..0009", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
@@ -216,7 +217,8 @@ test("migrations 0005..0008 upgrade existing 0001..0004 D1 databases AND match f
     assert.deepEqual(meta.brand_kit.colors, anthropicKit.colors.map(({ role, hex, usage }) => ({ role, hex, usage })));
 
     const dbLenses = Object.fromEntries(
-      db.sqlite.prepare("SELECT list_id, id, question FROM lenses").all().map((r) => [`${r.list_id}/${r.id}`, r.question]),
+      db.sqlite.prepare("SELECT list_id, id, question FROM lenses WHERE list_id IN ('companies', 'names', 'references')")
+        .all().map((r) => [`${r.list_id}/${r.id}`, r.question]),
     );
     assert.equal(Object.keys(dbLenses).length, 9, `${label}: all 9 lenses present`);
     assert.deepEqual(dbLenses, SHARPENED_LENS_QUESTIONS, `${label}: all 9 sharpened lens questions stored in DB`);
@@ -224,7 +226,8 @@ test("migrations 0005..0008 upgrade existing 0001..0004 D1 databases AND match f
     const env = { DB: db, ASSETS: assetsFromDir(join(repo, "public")), ENVIRONMENT: "local", RELEASE: "dev", REQUIRE_ACCESS: "false" };
     const apiLists = await (await handle(new Request(`${ORIGIN}/api/lists`), env)).json();
     const apiLenses = Object.fromEntries(
-      apiLists.lists.flatMap((l) => l.lenses.map((x) => [`${l.id}/${x.id}`, x.question])),
+      apiLists.lists.filter((l) => l.id !== "mistystep-persuasion-2026-12-04")
+        .flatMap((l) => l.lenses.map((x) => [`${l.id}/${x.id}`, x.question])),
     );
     assert.deepEqual(apiLenses, SHARPENED_LENS_QUESTIONS, `${label}: all 9 sharpened lens questions exposed via API`);
   }
@@ -354,7 +357,7 @@ test("import: preview writes nothing; import creates a list; re-import syncs ins
   const preview = await c.post("/api/lists/import", { text, preview: true });
   assert.equal(preview.status, 200);
   assert.equal(preview.json.items.length, 10);
-  assert.equal((await c.get("/api/lists")).json.lists.length, 3, "preview wrote nothing");
+  assert.equal((await c.get("/api/lists")).json.lists.length, 4, "preview wrote nothing");
 
   const select = preview.json.items.filter((i) => i.kind === "url").map((i) => i.index);
   const created = await c.post("/api/lists/import", { text, select, lens: { title: "Craft", question: "Whose craft would you rather study?" } });

@@ -128,7 +128,10 @@ async function run(browser, combo) {
   try {
     await page.goto(`${base}/judge/companies/aesthetic`);
     await page.waitForSelector("#stage .dossier");
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage .card-hero img")].every((i) => i.complete && i.naturalWidth > 0));
+    await page.waitForFunction(() => {
+      const heroes = [...document.querySelectorAll("#stage .media-frame[data-tab=hero] img")];
+      return heroes.length === 2 && heroes.every((i) => i.complete && i.naturalWidth > 0);
+    });
     await page.waitForTimeout(400);
     await noteOverflow("judge");
     if (combo.name === "desktop-light" || combo.name === "desktop-dark" || combo.name === "mobile-light") await page.screenshot({ path: join(SCREENS, `${combo.name}.png`) });
