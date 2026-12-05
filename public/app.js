@@ -2,7 +2,7 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, api, chevronDownIcon, darkPreviews, duelClip, duelScreenshot, enc, expandIcon, externalIcon, h, keyCap, liveLink, mediaNode, mediaTabs, metadataRows,
+  $, announce, api, chevronDownIcon, darkPreviews, duelClip, duelScreenshot, enc, expandIcon, externalIcon, h, keyCap, liveLink, mediaNode, mediaTabs, metadataRows, proxyMediaUrl,
   motionVideo, nextIcon, playIcon, plural, presentation, prevIcon, reduceMotion, siteHost, specimenRow, store, swatchEl, syncVideoControls, toggleSyncedVideos,
 } from "./app-kit.js";
 
@@ -606,7 +606,7 @@ function cardEl(item, side) {
     ? h("div", { class: "entry-face" },
       h("div", { class: "media-frame", "data-tab": "hero" },
         h("button", { class: "media-open", type: "button", "aria-label": `Expand ${item.title} preview`, onclick: (e) => { e.stopPropagation(); openComparison(); } },
-          h("img", { class: "media-img", src: item.preview, alt: `${item.title} preview`, decoding: "async", draggable: "false" }))))
+          h("img", { class: "media-img", src: proxyMediaUrl(item.preview), alt: `${item.title} preview`, decoding: "async", draggable: "false" }))))
     : h("div", { class: "entry-face is-text", "aria-hidden": "true" }, h("span", { class: "text-face" }, item.title));
   const hasDrawer = Boolean(item.url || rows.length || (item.body && item.body.length > 140));
   const drawer = hasDrawer ? buildDrawer({
@@ -687,7 +687,7 @@ function openComparison(mode = state.viewport) {
   lb.tabs.replaceChildren();
   lb.media.replaceChildren(...images.map(({ src, side }) =>
     h("figure", {}, h("figcaption", {}, `${side === "left" ? "Left" : "Right"}`),
-      h("img", { class: "lightbox-node", src, alt: `${side} screenshot`, decoding: "async" }))));
+      h("img", { class: "lightbox-node", src: proxyMediaUrl(src), alt: `${side} screenshot`, decoding: "async" }))));
   lb.media.dataset.tab = images.length === 2 ? "comparison" : "hero";
   lb.caption.textContent = "Screenshot comparison";
   if (!lb.dialog.open) {
@@ -711,7 +711,7 @@ function hideMediaControls() {
 function duelCard(arm, side) {
   const titleId = `card-title-${side}`;
   const links = arm.links ?? [];
-  const imageSrc = screenshot(arm, state.viewport);
+  const imageSrc = proxyMediaUrl(screenshot(arm, state.viewport));
   const image = imageSrc ? h("img", { src: imageSrc, alt: `${side === "left" ? "Left" : "Right"} screenshot`, decoding: "async" }) : null;
   const clip = duelClip(arm);
   const visual = Boolean(image || clip);
@@ -728,7 +728,7 @@ function duelCard(arm, side) {
     copy ? h("p", { class: "duel-copy" }, copy) : null,
     !visual && links.length ? h("div", { class: "duel-links" }, ...links.map((link) => liveLink(link.href, link.label))) : null);
   if (image) card.showViewport = (mode) => {
-    const src = screenshot(arm, mode);
+    const src = proxyMediaUrl(screenshot(arm, mode));
     if (image.getAttribute("src") !== src) image.src = src;
     image.classList.toggle("is-mobile", Boolean(mode === "mobile" && screenshot(arm, mode, false)));
   };

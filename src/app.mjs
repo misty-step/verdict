@@ -166,6 +166,68 @@ function judgeParam(url, judge) {
 
 const fileSafe = (s) => String(s).replace(/[^A-Za-z0-9._-]+/g, "-");
 
+const ARTIFACT_ORIGIN = "https://artifacts.mistystep.io";
+const EVOKE_ORIGIN = "https://evoke.mistystep.io";
+const MEDIA_REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+async function proxyMedia(request, env, raw) {
+  const invalid = new HttpError(400, "Invalid media URL.");
+  let upstream;
+  try {
+    upstream = new URL(raw);
+    // URL normalizes dot segments, so check the original path as well.
+    const rawPath = raw.match(/^https:\/\/[^/?#\\\s]+(\/[^?#]*)?/i)?.[1];
+    if (!rawPath || /\.\.|\\/.test(decodeURIComponent(rawPath)) || /[\t\r\n]/.test(raw)) throw invalid;
+  } catch {
+    throw invalid;
+  }
+  const { origin, pathname, username, password } = upstream;
+  const artifact = origin === ARTIFACT_ORIGIN && pathname.startsWith("/a/");
+  const evoke = origin === EVOKE_ORIGIN && pathname.startsWith("/v1/blobs/");
+  if ((!artifact && !evoke) || username || password) throw invalid;
+
+  const headers = new Headers();
+  const range = request.headers.get("Range");
+  if (range !== null) headers.set("Range", range);
+  if (artifact && env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) {
+    headers.set("CF-Access-Client-Id", env.CF_ACCESS_CLIENT_ID);
+    headers.set("CF-Access-Client-Secret", env.CF_ACCESS_CLIENT_SECRET);
+  }
+  if (evoke && env.EVOKE_API_TOKEN) headers.set("Authorization", `Bearer ${env.EVOKE_API_TOKEN}`);
+
+  const unavailable = new HttpError(502, "Upstream media is unavailable.");
+  const fetchMedia = env.MEDIA_FETCH ?? fetch;
+  for (let hop = 0; hop <= 5; hop++) {
+    let response;
+    try {
+      // Check each destination before making a request with upstream credentials.
+      response = await fetchMedia(upstream.href, { headers, redirect: "manual" });
+      if (MEDIA_REDIRECTS.has(response.status)) {
+        await response.body?.cancel();
+        const location = response.headers.get("Location");
+        if (!location) throw unavailable;
+        upstream = new URL(location, upstream);
+        if (upstream.protocol !== "https:" || upstream.origin !== origin || upstream.username || upstream.password) throw unavailable;
+        continue;
+      }
+    } catch {
+      throw unavailable;
+    }
+
+    if (!response.ok || !/^(image|video)\//i.test(response.headers.get("Content-Type") ?? "")) {
+      await response.body?.cancel().catch(() => {});
+      throw unavailable;
+    }
+    const mediaHeaders = new Headers({ "Cache-Control": "private, max-age=300" });
+    for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"]) {
+      const value = response.headers.get(name);
+      if (value !== null) mediaHeaders.set(name, value);
+    }
+    return new Response(response.body, { status: response.status, headers: mediaHeaders });
+  }
+  throw unavailable;
+}
+
 async function api(request, env, url, judge) {
   const db = env.DB;
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -174,6 +236,8 @@ async function api(request, env, url, judge) {
   // parts: ["lists", list, "lenses", lens, action...]
 
   if (method !== "GET" && method !== "HEAD") assertSameOrigin(request, url);
+
+  if (path === "/api/media" && method === "GET") return proxyMedia(request, env, url.searchParams.get("url"));
 
   if (path === "/api/session" && method === "GET") {
     return json({ judge, environment: env.ENVIRONMENT ?? "local", release: env.RELEASE ?? "dev",

@@ -34,6 +34,79 @@ function client(vars = {}, ctx) {
 }
 
 const LENS = "/api/lists/companies/lenses/aesthetic";
+const mediaPath = (url) => `/api/media?url=${encodeURIComponent(url)}`;
+const ARTIFACT_MEDIA = "https://artifacts.mistystep.io/a/test/media/hero.png";
+
+test("the media proxy requires Access and rejects URLs outside the media allowlist", async () => {
+  const unexpectedFetch = () => assert.fail("Invalid or unauthenticated requests must not fetch upstream");
+  const protectedClient = client({ REQUIRE_ACCESS: "true", MEDIA_FETCH: unexpectedFetch });
+  assert.equal((await protectedClient.get(mediaPath(ARTIFACT_MEDIA), { judge: "forged@example.test" })).status, 401);
+
+  const c = client({ MEDIA_FETCH: unexpectedFetch });
+  assert.equal((await c.get("/api/media")).status, 400);
+  for (const url of [
+    "https://evil.example/x.png",
+    "http://artifacts.mistystep.io/a/test/media/hero.png",
+    "https://artifacts.mistystep.io/v/test/media/hero.png",
+    "https://artifacts.mistystep.io/a/test/%2e%2e/test/media/hero.png",
+    "https://name:password@artifacts.mistystep.io/a/test/media/hero.png",
+    "https://evoke.mistystep.io/v1/other/hero.png",
+  ]) {
+    assert.equal((await c.get(mediaPath(url))).status, 400, url);
+  }
+});
+
+test("the media proxy follows same-origin redirects and streams ranged images with Access credentials", async () => {
+  const redirected = "https://artifacts.mistystep.io/v/test/media/hero.png";
+  const requests = [];
+  const c = client({
+    CF_ACCESS_CLIENT_ID: "test-id", CF_ACCESS_CLIENT_SECRET: "test-secret", EVOKE_API_TOKEN: "evoke-token",
+    MEDIA_FETCH: async (url, options) => {
+      requests.push(url);
+      assert.equal(options.redirect, "manual");
+      assert.deepEqual(Object.fromEntries(options.headers), {
+        "cf-access-client-id": "test-id", "cf-access-client-secret": "test-secret", range: "bytes=0-2",
+      });
+      if (url === ARTIFACT_MEDIA) return new Response(null, { status: 302, headers: { Location: new URL(redirected).pathname } });
+      const body = new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("PNG")); controller.close(); } });
+      return new Response(body, { status: 206, headers: {
+        "Content-Type": "image/png", "Content-Length": "3", "Content-Range": "bytes 0-2/12", "Accept-Ranges": "bytes",
+      } });
+    },
+  });
+  const res = await c.get(mediaPath(ARTIFACT_MEDIA), { headers: { Range: "bytes=0-2", Cookie: "access=browser-cookie" } });
+  assert.deepEqual(requests, [ARTIFACT_MEDIA, redirected]);
+  assert.equal(res.status, 206);
+  assert.equal(res.text, "PNG");
+  for (const [name, value] of Object.entries({
+    "Content-Type": "image/png", "Content-Length": "3", "Content-Range": "bytes 0-2/12", "Accept-Ranges": "bytes",
+    "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff",
+  })) assert.equal(res.headers.get(name), value, name);
+});
+
+test("the media proxy scopes bearer auth to Evoke and rejects login responses", async () => {
+  const evoke = "https://evoke.mistystep.io/v1/blobs/test.mp4";
+  const requests = [];
+  const c = client({
+    CF_ACCESS_CLIENT_ID: "test-id", CF_ACCESS_CLIENT_SECRET: "test-secret", EVOKE_API_TOKEN: "evoke-token",
+    MEDIA_FETCH: async (url, { headers }) => {
+      requests.push(url);
+      if (url === evoke) {
+        assert.deepEqual(Object.fromEntries(headers), { authorization: "Bearer evoke-token" });
+        return new Response("clip", { headers: { "Content-Type": "video/mp4" } });
+      }
+      if (url === ARTIFACT_MEDIA) return new Response("<html>Sign in</html>", { headers: { "Content-Type": "text/html" } });
+      return new Response(null, { status: 302, headers: { Location: "https://team.cloudflareaccess.com/login" } });
+    },
+  });
+  const video = await c.get(mediaPath(evoke));
+  assert.equal(video.status, 200);
+  assert.equal(video.text, "clip");
+  assert.equal((await c.get(mediaPath(ARTIFACT_MEDIA))).status, 502);
+  const redirect = ARTIFACT_MEDIA + "?redirect=yes";
+  assert.equal((await c.get(mediaPath(redirect))).status, 502);
+  assert.deepEqual(requests, [evoke, ARTIFACT_MEDIA, redirect]);
+});
 
 test("both health endpoints report service, environment, release and D1, unauthenticated", async () => {
   const c = client({ ENVIRONMENT: "production", RELEASE: "abc1234", REQUIRE_ACCESS: "true" });

@@ -149,10 +149,17 @@ export function duelClip(item) {
     ?? item.links?.find((link) => link.kind === "video" || (/^https:/i.test(link.href) && isClip(link.href)))?.href;
 }
 
+export function proxyMediaUrl(url) {
+  if (url?.startsWith("https://artifacts.mistystep.io/a/") || url?.startsWith("https://evoke.mistystep.io/v1/blobs/")) {
+    return `/api/media?url=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
 export function motionVideo(src, { poster, label, controls = true, autoplay = false, preload = autoplay ? "auto" : "metadata", className = "media-video" } = {}) {
   const video = h("video", {
-    class: className, src, muted: true, loop: true, playsinline: true, controls, preload,
-    poster, "aria-label": label, disablepictureinpicture: true, controlslist: "nodownload noremoteplayback",
+    class: className, src: proxyMediaUrl(src), muted: true, loop: true, playsinline: true, controls, preload,
+    poster: proxyMediaUrl(poster), "aria-label": label, disablepictureinpicture: true, controlslist: "nodownload noremoteplayback",
   });
   video.muted = true; // the attribute alone does not mute a node created from script
   video.addEventListener("pointerup", () => setTimeout(() => video.blur(), 0));
@@ -166,7 +173,7 @@ export function motionVideo(src, { poster, label, controls = true, autoplay = fa
 export function mediaNode(kit, { id, alt }, title) {
   const src = kit.media[id];
   if (id === "motion") return motionVideo(src, { poster: kit.media.hero, label: `${title} ${alt}`, autoplay: true });
-  return h("img", { class: `media-img${id === "mobile" ? " is-mobile" : ""}`, src, alt: `${title}: ${alt}`, decoding: "async", draggable: "false" });
+  return h("img", { class: `media-img${id === "mobile" ? " is-mobile" : ""}`, src: proxyMediaUrl(src), alt: `${title}: ${alt}`, decoding: "async", draggable: "false" });
 }
 
 export function swatchEl(color, title, onCopy) {
