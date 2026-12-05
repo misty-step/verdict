@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "kit": "/brand-kits/mistystep-arm-a/kit.json",
+  "captured_at": "2026-12-05T00:26:00.000Z",
+  "source_url": "https://artifacts.mistystep.io/a/mistystep-persuasion-arena-2026-12-04/arm-a/index.html",
+  "used_fallback": false,
+  "theme": "light",
+  "hero_desktop": "/brand-kits/mistystep-arm-a/hero-desktop.webp",
+  "mid_desktop": "/brand-kits/mistystep-arm-a/mid-desktop.webp",
+  "hero_mobile": "/brand-kits/mistystep-arm-a/hero-mobile.webp",
+  "motion": "/brand-kits/mistystep-arm-a/motion.mp4",
+  "colors": [
+    {
+      "role": "background",
+      "hex": "#f4f5f6",
+      "usage": "Stone canvas (Light)"
+    },
+    {
+      "role": "surface",
+      "hex": "#10141c",
+      "usage": "Slate plane (Dark)"
+    },
+    {
+      "role": "ink-primary",
+      "hex": "#171717",
+      "usage": "Primary ink"
+    },
+    {
+      "role": "ink-secondary",
+      "hex": "#44403c",
+      "usage": "Muted ink"
+    },
+    {
+      "role": "accent",
+      "hex": "#0562ef",
+      "usage": "Signal Cobalt action"
+    }
+  ],
+  "typography": {
+    "h1": {
+      "family": "Instrument Serif",
+      "stack": "\"Instrument Serif\", serif",
+      "weight": 400,
+      "size_px": 72,
+      "line_height_px": 68,
+      "letter_spacing": "-0.015em",
+      "text_transform": "none",
+      "sample": "We build systems with your operators."
+    },
+    "body": {
+      "family": "IBM Plex Sans",
+      "stack": "\"IBM Plex Sans\", sans-serif",
+      "weight": 400,
+      "size_px": 17,
+      "line_height_px": 26,
+      "letter_spacing": "normal",
+      "text_transform": "none",
+      "sample": "14-Day AI Transformation Sprint — $7,500 fixed."
+    },
+    "code": {
+      "family": "IBM Plex Mono",
+      "stack": "\"IBM Plex Mono\", monospace",
+      "weight": 400,
+      "size_px": 13,
+      "line_height_px": 19,
+      "letter_spacing": "0.02em",
+      "text_transform": "none",
+      "sample": "DAY 14 · FULL CODE & IP HANDOFF"
+    }
+  }
+}
