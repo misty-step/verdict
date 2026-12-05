@@ -1,0 +1,431 @@
+{
+  "schema": "mirari.gallery/v1",
+  "screens": [
+    {
+      "id": "landing",
+      "title": "Verdict landing",
+      "route": "/",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-landing.png",
+        "sha256": "19eb61b34a1b90172eb176fc678deb25aed08dda2b425e7457cb891a2e53df2c",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-landing.png",
+        "sha256": "a5c55ce4109fad2db342fc48465235b05aa2cebc30b7c592ebff031ba8be9175",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/landing.html",
+        "public/landing.css",
+        "public/landing.js",
+        "public/landing-theme.js",
+        "public/landing-components.css",
+        "public/landing-components.js",
+        "public/media/landing"
+      ],
+      "captured_at": "2026-12-05T06:32:12.277Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "deck-queue",
+      "title": "Unified Deck Queue",
+      "route": "/app",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-app-decks.png",
+        "sha256": "a50531b4e77a621fab7680198016c0a40d1d7e398c4a75728501cef6d3578234",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-app-390.png",
+        "sha256": "23a66ca688eee10e634f8d133da5003330ef66135ca2573056d7c40fed3e8268",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits",
+        "public/media/references"
+      ],
+      "captured_at": "2026-12-05T06:32:13.260Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "judge",
+      "title": "Judge with five conviction choices",
+      "route": "/app/judge/companies/aesthetic",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-judge-conviction.png",
+        "sha256": "28c81c40962add3c27e4f092e923f05216f2d16c401696359a050d451b389a10",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-judge-conviction.png",
+        "sha256": "81095b07f136e83f11025867326a5744a41903aa8c54a44398ffb19540361ae3",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits"
+      ],
+      "captured_at": "2026-12-05T06:32:14.039Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "brand-kit",
+      "title": "Judge with the Brand Kit open",
+      "route": "/app/judge/companies/aesthetic",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-brand-kit.png",
+        "sha256": "41dafb5f2578b594264c29aecb4bac2041237c95314d722fc08bb2bb14344146",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-brand-kit.png",
+        "sha256": "98bcf0a952c273076da70561e89fe8361dbacb6dc91ced37eb180d4fa536b24b",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits"
+      ],
+      "captured_at": "2026-12-05T06:32:14.684Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "rank",
+      "title": "Rank with Elo and entry dossiers",
+      "route": "/app/rank/companies/aesthetic",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-rank.png",
+        "sha256": "31759b784badeab245db1075d1a3c8f1e95447a2ec212229115e471acf12e7ed",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-rank.png",
+        "sha256": "93609b9118533f6e6f870b6664673e386ba545940430ef962db8fd87b1463b2a",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits"
+      ],
+      "captured_at": "2026-12-05T06:32:14.882Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "analyze",
+      "title": "Analyze vote flows",
+      "route": "/app/analyze",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-analyze.png",
+        "sha256": "d2eb04210362ca1be85bdbe74ff3d2df94a6c5c69ee1e717d38274762839a861",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-analyze.png",
+        "sha256": "dafc9a293d96026158659380212bf09401339d9d404c25a74e356a382a4c07e0",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations"
+      ],
+      "captured_at": "2026-12-05T06:32:15.072Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "twincast",
+      "title": "Judge a blind Twincast",
+      "route": "/app/judge/duels/demo-retry-copy",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-twincast.png",
+        "sha256": "5a5192bf6d30e60dfcc3921336ced3043d33c6a237bd5e4a1b65f16a581237bb",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-twincast.png",
+        "sha256": "130286c31ca7cbb5d2de7d83e14b82841062c5325b1b1a9c465965805ec5f084",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations"
+      ],
+      "captured_at": "2026-12-05T06:32:13.391Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "new-deck",
+      "title": "Create or import a deck",
+      "route": "/app/new",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-new-deck.png",
+        "sha256": "03aeabdd8ca03ccdb895236a23b876744916ffb8e49250e2d5c8a2a7077cc551",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-new-deck.png",
+        "sha256": "e533db4a1710d9325dc962c75879bf28dd0d1052f8374f44d4780df445132c0c",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations"
+      ],
+      "captured_at": "2026-12-05T06:32:15.291Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "duels",
+      "title": "Browse blind duels",
+      "route": "/app/duels",
+      "promise": "foundations/stories/living-visual-gallery",
+      "viewport_desktop": {
+        "path": "gallery/screens/desktop-duels.png",
+        "sha256": "671aea12de01b8f398335497af43f7e478460b46626271b3794894d451c30cba",
+        "width": 1440,
+        "height": 900
+      },
+      "viewport_mobile": {
+        "path": "gallery/screens/mobile-duels.png",
+        "sha256": "364c56c9d92eb543452b38a58d8240745726afb1d4d029460ee9af5959b8ed6e",
+        "width": 390,
+        "height": 844
+      },
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "public/landing-components.js",
+        "public/landing-components.css",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits"
+      ],
+      "captured_at": "2026-12-05T06:32:15.593Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    }
+  ],
+  "stories": [
+    {
+      "id": "verdict-desktop-walkthrough",
+      "title": "Verdict walkthrough on desktop",
+      "promise": "foundations/invariants/video-walkthrough-proof",
+      "video": {
+        "path_or_url": "gallery/walkthrough.mp4",
+        "media_type": "video/mp4",
+        "duration_sec": 13.32,
+        "sha256": "4da543b8fa49fafbbc24e5a802171f60226603fc049e0d5e96270fcda4aaa1be"
+      },
+      "poster": "gallery/screens/desktop-app-decks.png",
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/landing.html",
+        "public/landing.css",
+        "public/landing.js",
+        "public/landing-theme.js",
+        "public/landing-components.css",
+        "public/landing-components.js",
+        "public/media/landing",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits",
+        "public/media/references",
+        "scripts/verify-v2.mjs",
+        "wrangler.toml"
+      ],
+      "captured_at": "2026-12-05T06:32:49.119Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    },
+    {
+      "id": "verdict-phone-walkthrough",
+      "title": "Verdict walkthrough on a phone",
+      "promise": "foundations/invariants/video-walkthrough-proof",
+      "video": {
+        "path_or_url": "gallery/walkthrough-mobile.mp4",
+        "media_type": "video/mp4",
+        "duration_sec": 12.72,
+        "sha256": "d516c698b0727ccf4cc5aeb95750596107db6a3b535f22a46d90c0025d844b45"
+      },
+      "poster": "gallery/screens/mobile-app-390.png",
+      "covers": [
+        "public/brand",
+        "public/fonts",
+        "src/app.mjs",
+        "public/landing.html",
+        "public/landing.css",
+        "public/landing.js",
+        "public/landing-theme.js",
+        "public/landing-components.css",
+        "public/landing-components.js",
+        "public/media/landing",
+        "public/index.html",
+        "public/app.js",
+        "public/app.css",
+        "public/app-kit.js",
+        "public/app-rank.js",
+        "public/app-analyze.js",
+        "public/duels.js",
+        "src/decks.mjs",
+        "src/duels.mjs",
+        "src/elo.mjs",
+        "migrations",
+        "public/brand-kits",
+        "public/media/references",
+        "scripts/verify-v2.mjs",
+        "wrangler.toml"
+      ],
+      "captured_at": "2026-12-05T06:33:02.945Z",
+      "commit": "26123cc2edb786a47b40c1f861a25c052a2377f8"
+    }
+  ]
+}

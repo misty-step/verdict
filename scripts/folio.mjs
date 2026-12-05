@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Active Folio compiler: intent/NN-*.md (Atomic Intent Units) -> PRODUCT.md, plus the design/tokens.json contract.
+// Active Folio compiler: folio/NN-*.md (Atomic Intent Units) -> PRODUCT.md, plus the design/tokens.json contract.
 // Zero dependencies (Node >= 22). `build` rewrites PRODUCT.md; `check` exits 1 on any drift or broken contract.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -82,12 +82,12 @@ export function designCriteria(text) {
 }
 
 export function loadUnits(root) {
-  const dir = join(root, "intent");
+  const dir = join(root, "folio");
   const files = readdirSync(dir).filter((f) => f !== "README.md").sort();
   const stray = files.filter((f) => !UNIT_FILE.test(f));
-  if (stray.length) throw new FolioError(`intent/: unexpected file(s) ${stray.join(", ")} (units are NN-slug.md)`);
-  if (!files.length) throw new FolioError("intent/: no units");
-  const units = files.map((f) => parseUnit(`intent/${f}`, readFileSync(join(dir, f), "utf8")));
+  if (stray.length) throw new FolioError(`folio/: unexpected file(s) ${stray.join(", ")} (units are NN-slug.md)`);
+  if (!files.length) throw new FolioError("folio/: no units");
+  const units = files.map((f) => parseUnit(`folio/${f}`, readFileSync(join(dir, f), "utf8")));
   const seen = new Map();
   for (const u of units) {
     if (seen.has(u.id)) throw new FolioError(`${u.file}: id ${u.id} already used by ${seen.get(u.id)}`);
@@ -109,7 +109,7 @@ export function compile(units) {
     "# Verdict — PRODUCT",
     "",
     "> Active Folio, part 1 of 2: what Verdict promises. `DESIGN.md` is part 2: how it looks, moves and feels.",
-    "> Compiled from the Atomic Intent Units in [`intent/`](intent/) by `node scripts/folio.mjs build`. Do not edit",
+    "> Compiled from the Atomic Intent Units in [`folio/`](folio/) by `node scripts/folio.mjs build`. Do not edit",
     "> this file by hand; edit a unit and rebuild. Code that disagrees with the Folio is a bug in the code, or a Folio",
     "> change that has not been written yet.",
     "",
@@ -178,7 +178,7 @@ export function check(root) {
     let design = "";
     try { design = readFileSync(join(root, "DESIGN.md"), "utf8"); } catch { problems.push("DESIGN.md is missing"); }
     const known = criteriaById(units);
-    if (known.has(DESIGN_ID)) throw new FolioError(`intent/: unit id ${DESIGN_ID} is reserved for DESIGN.md's own criteria`);
+    if (known.has(DESIGN_ID)) throw new FolioError(`folio/: unit id ${DESIGN_ID} is reserved for DESIGN.md's own criteria`);
     known.set(DESIGN_ID, designCriteria(design));
     checkReferences("DESIGN.md", design, known);
     let actual = "";
@@ -208,7 +208,7 @@ function main([cmd, rootArg]) {
   if (cmd === "check") {
     const problems = check(root);
     for (const p of problems) console.error(`folio: ${p}`);
-    if (!problems.length) console.log("folio: PRODUCT.md matches intent/; design/tokens.json meets its contract");
+    if (!problems.length) console.log("folio: PRODUCT.md matches folio/; design/tokens.json meets its contract");
     return problems.length ? 1 : 0;
   }
   console.error("usage: node scripts/folio.mjs build|check [repo-root]");

@@ -13,13 +13,13 @@ import { SHARPENED_LENS_QUESTIONS } from "./seed.mjs";
 const repo = resolve(fileURLToPath(import.meta.url), "..", "..");
 const ORIGIN = "http://verdict.test";
 
-function client(vars = {}) {
+function client(vars = {}, ctx) {
   const env = createEnv({ dbPath: ":memory:", vars });
   const call = async (method, path, { body, headers = {}, judge } = {}) => {
     const h = { ...headers };
     if (body !== undefined) h["Content-Type"] ??= "application/json";
     if (judge) h[ACCESS_HEADER] = judge;
-    const res = await handle(new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), env);
+    const res = await handle(new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), env, ctx);
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch {}
@@ -35,12 +35,76 @@ function client(vars = {}) {
 
 const LENS = "/api/lists/companies/lenses/aesthetic";
 
-test("/healthz reports service, environment, release and D1, unauthenticated", async () => {
+test("both health endpoints report service, environment, release and D1, unauthenticated", async () => {
   const c = client({ ENVIRONMENT: "production", RELEASE: "abc1234", REQUIRE_ACCESS: "true" });
-  const res = await c.get("/healthz");
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.json, { status: "ok", service: "verdict", environment: "production", release: "abc1234", d1: "ok" });
-  assert.equal(res.headers.get("Cache-Control"), "no-store");
+  for (const path of ["/healthz", "/api/health"]) {
+    const res = await c.get(path);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json, { status: "ok", service: "verdict", environment: "production", release: "abc1234", d1: "ok" });
+    assert.equal(res.headers.get("Cache-Control"), "no-store");
+  }
+});
+
+test("app shell styles, fonts and the recursive module graph load without an Access JWT", async () => {
+  const c = client({ REQUIRE_ACCESS: "true" });
+  const shell = readFileSync(join(repo, "public/index.html"), "utf8");
+  const seen = new Set();
+  async function checkAsset(reference, parent) {
+    const url = new URL(reference, ORIGIN + parent);
+    if (url.origin !== ORIGIN || seen.has(url.pathname)) return;
+    const path = url.pathname;
+    seen.add(path);
+    const res = await c.get(path);
+    assert.equal(res.status, 200, `${parent} → ${path}`);
+    const imports = path.endsWith(".js")
+      ? /\b(?:import\s*(?:[^;'"`]+?\s+from\s*)?|export\s+(?:\*[^;'"`]*?|\{[^}]*\})\s+from\s*|import\s*\(\s*)["']((?:\.{1,2}\/|\/)[^"']+)["']/g
+      : path.endsWith(".css") ? /(?:url\(\s*["']?([^\s"')]+)|@import\s+["']([^"']+)["'])/g : null;
+    if (imports) for (const match of res.text.matchAll(imports)) await checkAsset(match[1] ?? match[2], path);
+  }
+  for (const match of shell.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi)) {
+    await checkAsset(match[1], "/app");
+  }
+  assert.ok(seen.has("/app.js"), "the shell loads the app entry module");
+  for (const path of ["/app", "/app/", "/app/analyze", "/index.html", "/api", "/api/session", "/api/decks",
+    "/api/client-error", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/",
+    "/gallery/%2e%2e%2fbrand-kits/warp/kit.json"]) {
+    assert.equal((await c.get(path)).status, 401, path);
+  }
+  assert.equal((await c.post(`${LENS}/votes`)).status, 401);
+  assert.equal((await c.post("/api/public/showcase")).status, 401);
+});
+
+test("Sentry receives only structured errors and browser ingress validates and rate limits", async (t) => {
+  const reports = [];
+  const jobs = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(String(url), "https://ingest.example.test/api/42/envelope/");
+    assert.match(options.headers["X-Sentry-Auth"], /sentry_key=testkey$/);
+    reports.push(options.body.split("\n").map(JSON.parse));
+    return new Response(null, { status: 200 });
+  });
+  const log = t.mock.method(console, "error", () => {});
+  const c = client({ REQUIRE_ACCESS: "true", SENTRY_DSN: "https://testkey@ingest.example.test/42",
+    CLIENT_ERROR_LIMITER: { limit: async ({ key }) => ({ success: key === "verdict-browser-error" && reports.length < 2 }) },
+  }, { waitUntil: (job) => jobs.push(job) });
+  const privateData = "private@example.test cookie=secret-token";
+  const opts = { headers: { Origin: ORIGIN, Cookie: privateData, Authorization: privateData } };
+  const post = (body, options = opts) => c.post(`/api/client-error?token=${encodeURIComponent(privateData)}`, body, options);
+  assert.equal((await post({ kind: "error" }, { headers: { Origin: "https://other.example.test" } })).status, 403);
+  assert.equal((await post({ kind: "error" }, { headers: { ...opts.headers, "Content-Type": "text/plain" } })).status, 415);
+  for (const payload of [{ kind: "unknown" }, { kind: "error", message: privateData }, { kind: "error", filename: privateData, line: 1, column: 1 }, " ".repeat(256) + "{}", "invalid json"]) {
+    assert.equal((await post(payload)).status, 400);
+  }
+  assert.equal((await post({ kind: "error", filename: "app-kit.js", line: 54, column: 3 })).status, 204);
+  c.env.ASSETS = { fetch() { throw new TypeError(privateData); } };
+  assert.equal((await c.get(`/app.js?token=${encodeURIComponent(privateData)}`, opts)).status, 500);
+  assert.equal((await post({ kind: "unhandledrejection" })).status, 429);
+  assert.equal(jobs.length, 2);
+  await Promise.all(jobs);
+  assert.deepEqual(reports.map(([, item, event]) => [item.type, event.tags.runtime]), [["event", "browser"], ["event", "worker"]]);
+  assert.equal(reports[0][2].exception.values[0].stacktrace.frames[0].filename, "app-kit.js");
+  assert.doesNotMatch(JSON.stringify(reports), /private@example|secret-token|testkey|"request"|"user"/);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /private@example|secret-token/);
 });
 
 test("every response carries the strict CSP and security headers", async () => {
@@ -180,7 +244,8 @@ test("GET /api/decks opens with open Twincasts and one default question per list
   await c.post(`${LENS}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "tie" });
   const after = (await c.get("/api/decks")).json.decks;
   assert.equal(after[0].duel, duels[1].duel);
-  assert.equal(after[1].unjudged, 0);
+  assert.equal(after.at(-1).id, firstDuel.id, "an already-voted duel follows pending list rounds");
+  assert.equal(after.at(-1).unjudged, 0);
   assert.equal(after.find((d) => d.id === "companies/aesthetic").unjudged, 54);
   assert.equal(after.find((d) => d.id === "companies/aesthetic").progress.round.judged, 1);
   assert.equal(c.sql("SELECT COUNT(*) AS n FROM votes")[0].n, before + 1);

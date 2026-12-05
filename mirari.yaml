@@ -1,0 +1,11 @@
+cross_family: optional
+packages:
+  - name: foundations
+    repo: https://github.com/misty-step/mirari.git
+    ref: ce2d2e18bb35e2a5c279fa6cc25d45e25117feb7
+    subdir: foundations
+waivers:
+  - intent_id: foundations/constraints/headless-agent-cli
+    reason: Verdict intentionally uses its authenticated HTTP API for automation and publishes /llms.txt for discovery. It does not ship a local CLI binary.
+    approved_by: misty-step
+    review_by: 2027-01-31

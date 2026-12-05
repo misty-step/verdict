@@ -215,12 +215,13 @@ test("production serves only public GETs without a valid Access JWT and verifies
     FRONTIER_JUDGES: JSON.stringify({ [agent]: "gemini-4-carbon-high" }),
   });
   for (const path of ["/", "/llms.txt", "/index.md", "/healthz", "/landing.html", "/landing.js", "/landing.css", "/landing-theme.js",
-    "/landing-components.js", "/landing-components.css", "/brand/tokens.css", "/brand/logo-mark.svg", "/fonts/ibm-plex-mono-latin-400-normal.woff2", "/api/public/showcase"]) {
+    "/landing-components.js", "/landing-components.css", "/brand/tokens.css", "/brand/logo-mark.svg", "/fonts/ibm-plex-mono-latin-400-normal.woff2",
+    "/app.js", "/app.css", "/api/public/showcase", "/api/health"]) {
     assert.equal((await send(path)).status, 200, path);
   }
   assert.match((await send("/")).text, /href="\/app"/);
   assert.match((await send("/index.md")).headers.get("Content-Type"), /^text\/markdown/);
-  for (const path of ["/app", "/app/science", "/judge/companies/aesthetic", "/index.html", "/app.js", "/brand-kits/anthropic/kit.json", "/api/session",
+  for (const path of ["/app", "/app/science", "/judge/companies/aesthetic", "/index.html", "/brand-kits/anthropic/kit.json", "/api/session",
     "/api/lists", "/api/votes", "/api/duels", `/api/duels/${demos.human}`, "/api/science", "/fonts/%2e%2e%2findex.html"]) {
     assert.equal((await send(path, { judge: "forged@example.test" })).status, 401, path);
   }

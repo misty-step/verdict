@@ -1,0 +1,43 @@
+{
+  "runtime": "wrangler dev --local",
+  "requireAccess": true,
+  "jwtSent": false,
+  "privateRoutes401": [
+    "/app",
+    "/app/analyze",
+    "/api/decks",
+    "/api/lists/companies/votes.jsonl",
+    "/brand-kits/warp/kit.json",
+    "/media/references/"
+  ],
+  "publicRoutes200": [
+    "/app.js",
+    "/app.css",
+    "/app-errors.js",
+    "/app-kit.js",
+    "/app-rank.js",
+    "/app-analyze.js",
+    "/duels.js",
+    "/llms.txt",
+    "/index.md",
+    "/api/health",
+    "/healthz",
+    "/api/public/showcase",
+    "/gallery/manifest.json"
+  ],
+  "gallery": {
+    "headless": false,
+    "screenshotsAndLogoAndVideosLoaded": 21,
+    "viewports": [
+      1440,
+      390
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "reducedMotion": true,
+    "errors": 0,
+    "horizontalOverflow": 0
+  }
+}

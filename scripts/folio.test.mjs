@@ -13,7 +13,7 @@ const repo = resolve(fileURLToPath(import.meta.url), "..", "..");
 /** A scratch copy of the Folio sources, so tests can break it freely. */
 function scratch() {
   const dir = mkdtempSync(join(tmpdir(), "folio-"));
-  for (const p of ["intent", "design", "PRODUCT.md", "DESIGN.md"]) cpSync(join(repo, p), join(dir, p), { recursive: true });
+  for (const p of ["folio", "design", "PRODUCT.md", "DESIGN.md"]) cpSync(join(repo, p), join(dir, p), { recursive: true });
   return dir;
 }
 
@@ -32,7 +32,7 @@ test("compile is deterministic and every criterion appears verbatim in PRODUCT.m
 
 test("check reports a stale PRODUCT.md after a unit changes", () => {
   const dir = scratch();
-  appendFileSync(join(dir, "intent", "00-verdict.md"), "\nOne more sentence.\n");
+  appendFileSync(join(dir, "folio", "00-verdict.md"), "\nOne more sentence.\n");
   assert.match(check(dir).join("\n"), /PRODUCT\.md is stale/);
 });
 
@@ -62,15 +62,15 @@ test("units reject compiler-owned headings and unknown front matter", () => {
 
 test("duplicate ids, stray files and dangling references fail the load", () => {
   let dir = scratch();
-  writeFileSync(join(dir, "intent", "99-dup.md"), "---\nid: CORE\ntitle: Again\n---\n");
+  writeFileSync(join(dir, "folio", "99-dup.md"), "---\nid: CORE\ntitle: Again\n---\n");
   assert.throws(() => loadUnits(dir), /already used/);
 
   dir = scratch();
-  writeFileSync(join(dir, "intent", "notes.md"), "scratch");
+  writeFileSync(join(dir, "folio", "notes.md"), "scratch");
   assert.throws(() => loadUnits(dir), /unexpected file/);
 
   dir = scratch();
-  appendFileSync(join(dir, "intent", "00-verdict.md"), "\nSee [PAIR-99].\n");
+  appendFileSync(join(dir, "folio", "00-verdict.md"), "\nSee [PAIR-99].\n");
   assert.throws(() => loadUnits(dir), /\[PAIR-99\] does not exist/);
 });
 
@@ -127,11 +127,11 @@ test("a reference with a mistyped or unknown prefix fails, in DESIGN.md and in u
     assert.match(problems, new RegExp(`DESIGN\\.md:\\d+: reference \\${typo.slice(0, -1)}\\] names no unit`), typo);
   }
   const dir = scratch();
-  appendFileSync(join(dir, "intent", "00-verdict.md"), "\nSee [JUDG-2].\n");
-  assert.throws(() => loadUnits(dir), /intent\/00-verdict\.md:\d+: reference \[JUDG-2\] names no unit/);
+  appendFileSync(join(dir, "folio", "00-verdict.md"), "\nSee [JUDG-2].\n");
+  assert.throws(() => loadUnits(dir), /folio\/00-verdict\.md:\d+: reference \[JUDG-2\] names no unit/);
   // DESIGN.md's own criteria are citable only from DESIGN.md.
   const units = scratch();
-  appendFileSync(join(units, "intent", "00-verdict.md"), "\nSee [DSN-1].\n");
+  appendFileSync(join(units, "folio", "00-verdict.md"), "\nSee [DSN-1].\n");
   assert.throws(() => loadUnits(units), /\[DSN-1\] names no unit/);
 });
 

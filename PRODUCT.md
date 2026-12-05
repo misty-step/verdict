@@ -1,7 +1,7 @@
 # Verdict — PRODUCT
 
 > Active Folio, part 1 of 2: what Verdict promises. `DESIGN.md` is part 2: how it looks, moves and feels.
-> Compiled from the Atomic Intent Units in [`intent/`](intent/) by `node scripts/folio.mjs build`. Do not edit
+> Compiled from the Atomic Intent Units in [`folio/`](folio/) by `node scripts/folio.mjs build`. Do not edit
 > this file by hand; edit a unit and rebuild. Code that disagrees with the Folio is a bug in the code, or a Folio
 > change that has not been written yet.
 
@@ -23,7 +23,7 @@
 
 ## 1. What Verdict is
 
-<sub>`CORE` · source: [`intent/00-verdict.md`](intent/00-verdict.md)</sub>
+<sub>`CORE` · source: [`folio/00-verdict.md`](folio/00-verdict.md)</sub>
 
 Verdict turns any list into a fast, quiet run of two-way choices, and the choices into a ranking you can trust.
 Shown two things at once, you know which one you prefer. Ask yourself to rank fifty things and you stall. Verdict asks
@@ -74,7 +74,7 @@ Verdict was built for one owner judging alone, at a desk or on a phone. It is no
 
 ## 2. Lists and items
 
-<sub>`LIST` · source: [`intent/01-lists.md`](intent/01-lists.md)</sub>
+<sub>`LIST` · source: [`folio/01-lists.md`](folio/01-lists.md)</sub>
 
 A list is a folder of plain files that a person can read, diff and commit next to the material it ranks.
 
@@ -146,7 +146,7 @@ them). The kind decides what the judge sees:
 
 ## 3. Lenses
 
-<sub>`LENS` · source: [`intent/02-lenses.md`](intent/02-lenses.md)</sub>
+<sub>`LENS` · source: [`folio/02-lenses.md`](folio/02-lenses.md)</sub>
 
 A lens is one question asked of a list. The same companies can be judged for *Aesthetic craft*, *Product
 inspiration* and *Want to work there*, and each lens gives its own ranking. No item is copied.
@@ -183,7 +183,7 @@ Lenses are defined in `list.json`. Adding a lens, editing its title or question,
 
 ## 4. Judging
 
-<sub>`JUDGE` · source: [`intent/03-judging.md`](intent/03-judging.md)</sub>
+<sub>`JUDGE` · source: [`folio/03-judging.md`](folio/03-judging.md)</sub>
 
 Judging is the product. The screen shows the lens question and two items. The judge answers, the next pair is
 already there, and the rhythm is never broken by a spinner, a modal, or a score.
@@ -238,7 +238,7 @@ already there, and the rhythm is never broken by a spinner, a modal, or a score.
 
 ## 5. Adaptive pairing
 
-<sub>`PAIR` · source: [`intent/04-pairing.md`](intent/04-pairing.md)</sub>
+<sub>`PAIR` · source: [`folio/04-pairing.md`](folio/04-pairing.md)</sub>
 
 The next pair is the one whose answer will teach the most. Early on, that means coverage: items nobody has
 judged yet. Later it means close calls between items whose places are still uncertain. Blowouts and repeats teach
@@ -295,7 +295,7 @@ for both items it involves (`2 × judgments / items`).
 
 ## 6. The vote log
 
-<sub>`LOG` · source: [`intent/05-vote-log.md`](intent/05-vote-log.md)</sub>
+<sub>`LOG` · source: [`folio/05-vote-log.md`](folio/05-vote-log.md)</sub>
 
 `votes.jsonl` is the only record of judgment. Each line is one JSON record, appended and never rewritten. Every
 other number Verdict shows is computed from it, so a better model next year re-reads the same raw choices and loses
@@ -354,7 +354,7 @@ Ratings are deliberately absent: `before` and `after` ratings belong to a model,
 
 ## 7. Rankings
 
-<sub>`RANK` · source: [`intent/06-rankings.md`](intent/06-rankings.md)</sub>
+<sub>`RANK` · source: [`folio/06-rankings.md`](folio/06-rankings.md)</sub>
 
 A leaderboard is a view over one lens of the log. It says where each item stands and how sure Verdict is, and it can
 be recomputed with a different model at any time.
@@ -403,7 +403,7 @@ one judgment does not jump to the top or the bottom.
 
 ## 8. Interop and headless use
 
-<sub>`API` · source: [`intent/07-interop.md`](intent/07-interop.md)</sub>
+<sub>`API` · source: [`folio/07-interop.md`](folio/07-interop.md)</sub>
 
 Verdict is a small program that agents, scripts and the app all drive through the same verbs. The web app adds no
 action that the command line lacks.
@@ -480,7 +480,7 @@ Export writes two rows per live judgment, one for each item, so `tools/eval-pipe
 
 ## 9. Boundaries
 
-<sub>`EDGE` · source: [`intent/08-boundaries.md`](intent/08-boundaries.md)</sub>
+<sub>`EDGE` · source: [`folio/08-boundaries.md`](folio/08-boundaries.md)</sub>
 
 What Verdict deliberately is not, and what it never does.
 
