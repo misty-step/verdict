@@ -76,6 +76,92 @@ test("duel creation fails closed on zero or multiple differences, missing factor
   assert.equal((await send("/api/duels", { body: null })).status, 400);
 });
 
+test("human ingest rejects placeholder titles, runner output and arms without visual media or prose", async (t) => {
+  const { send, sql } = client(t);
+  for (const title of ["", "  ", " bUiLd CoMpArIsOn "]) {
+    const body = input();
+    delete body.lane;
+    assert.equal((await send("/api/duels", { body: { ...body, title } })).status, 422);
+  }
+  for (const payload of [
+    { title: " BUILD RESULT " },
+    { body: '{"exitCode":0,"type":"exit"}' },
+    { body: { exitCode: 0, type: "exit" } },
+    { body: 'Runner output: {"stderrOffset" : 8}' },
+    { body: 'Runner output: {"stdoutOffset":8}' },
+    { body: 'Runner output: {"type" : "exit"}' },
+    { body: '{"s":"long value","status":"complete"}' },
+    { body: '{"t\\u0079pe":"finished"}' },
+    { body: 'See [details of the build](https://example.test/work).' },
+    { body: 'OK {"nested":{"value":"This is only JSON."}}' },
+    { body: "" },
+  ]) {
+    const body = input();
+    Object.assign(body.arm_b_manifest.payload, payload);
+    assert.equal((await send("/api/duels", { body })).status, 422, JSON.stringify(payload));
+  }
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM duels").get().n, 3);
+
+  const body = input();
+  body.lane = "frontier_agent";
+  body.title = "Build comparison";
+  Object.assign(body.arm_a_manifest.payload, { title: "Build result", body: '{"exitCode":0,"type":"exit"}' });
+  assert.equal((await send("/api/duels", { body })).status, 201);
+});
+
+test("rich and legacy media ingest, project and backfill without changing original manifests", async (t) => {
+  const { send, sql } = client(t);
+  const body = input();
+  delete body.lane;
+  const media = {
+    desktop: "https://assets.example.test/wide.webp?size=1440",
+    desktop_dark: "/media/pair/night.webp",
+    mobile: "/media/pair/mobile.webp",
+    images: ["https://assets.example.test/detail.webp"],
+    video: "/media/pair/walkthrough.mp4",
+    preview_url: "https://assets.example.test/preview",
+  };
+  body.arm_a_manifest.payload = { title: "First concept", media };
+  body.arm_b_manifest.payload = {
+    title: "Second concept",
+    body: "![Mobile](https://assets.example.test/mobile.png) https://assets.example.test/demo.mp4",
+    links: ["https://assets.example.test/preview"],
+  };
+  const rejected = structuredClone(body);
+  rejected.arm_a_manifest.payload.title = "Build result";
+  assert.equal((await send("/api/duels", { body: rejected })).status, 422);
+  rejected.arm_a_manifest.payload.title = "First concept";
+  rejected.arm_a_manifest.payload.body = '{"exitCode":0,"type":"exit"}';
+  assert.equal((await send("/api/duels", { body: rejected })).status, 422);
+
+  const created = await send("/api/duels", { body, judge: "creator" });
+  assert.equal(created.status, 201, created.text);
+  assert.equal(created.value.lane, "human");
+  const rich = created.value.arms.find((arm) => arm.payload.title === "First concept");
+  const legacy = created.value.arms.find((arm) => arm !== rich);
+  assert.deepEqual(rich.payload.media, media);
+  assert.deepEqual(legacy.payload.links.map(({ kind }) => kind), ["image", "video", "image"]);
+
+  const path = `/api/duels/${created.value.id}`;
+  const update = { [legacy.slot]: { desktop: "/media/pair/updated.webp" } };
+  assert.equal((await send(`${path}/media`, { body: update, judge: "reader" })).status, 403);
+  const unsafe = { [legacy.slot]: { desktop: "https://assets.example.test/example-builder/shot.webp" } };
+  assert.equal((await send(`${path}/media`, { body: unsafe, judge: "creator" })).status, 400);
+  const original = () => sql.prepare("SELECT arm_a_json, arm_b_json FROM duels WHERE id = ?").get(created.value.id);
+  const before = original();
+  assert.equal((await send(`${path}/media`, { body: update, judge: "creator" })).status, 200);
+  assert.equal((await send(`${path}/media`, { body: { [legacy.slot]: { mobile: "/media/pair/new-mobile.webp" } }, judge: "creator" })).status, 200);
+  const view = (await send(path)).value;
+  assert.deepEqual(view.arms.find((arm) => arm.slot === legacy.slot).payload.media,
+    { desktop: "/media/pair/updated.webp", mobile: "/media/pair/new-mobile.webp" });
+  assert.equal((await send(`${path}/media`, {
+    body: { [rich.slot]: { desktop: "/media/pair/updated.webp" } }, judge: "creator",
+  })).status, 200);
+  assert.deepEqual((await send(path)).value.arms.find((arm) => arm.slot === rich.slot).payload.media,
+    { ...media, desktop: "/media/pair/updated.webp" });
+  assert.deepEqual(original(), before);
+});
+
 test("human duel is blind until creator settlement, with one signed immutable vote per identity", async (t) => {
   const { send, sql } = client(t);
   const created = await send("/api/duels", { body: input(), judge: "creator" });
@@ -128,12 +214,12 @@ test("open Twincasts project media and conviction without exposing provenance", 
     capture_note: "Generated by Gemini",
   };
   const leaked = structuredClone(body);
-  leaked.arm_a_manifest.payload.body = "See https://assets.example.test/%65xample-builder/a.webp";
+  leaked.arm_a_manifest.payload.body = "Read the attached artwork at https://assets.example.test/%65xample-builder/a.webp";
   assert.equal((await send("/api/duels", { body: leaked })).status, 400);
   const { status, value: duel } = await send("/api/duels", { body });
   assert.equal(status, 201);
   assert.doesNotMatch(JSON.stringify(duel), /capture_note|gemini|builder|claude|fast-copy|exact-copy/);
-  assert.deepEqual(duel.arms.flatMap((arm) => arm.payload.links).map((link) => link.kind).sort(), ["image", "link", "video"]);
+  assert.deepEqual(duel.arms.flatMap((arm) => arm.payload.links).map((link) => link.kind).sort(), ["image", "image", "video"]);
   const path = `/api/duels/${duel.id}`;
   assert.equal((await send(`${path}/vote`, { body: { winner_slot: "A", conviction: "both_weak" } })).status, 400);
   const receipt = (await send(`${path}/vote`, { body: { winner_slot: "tie", conviction: "both_weak" } })).value;

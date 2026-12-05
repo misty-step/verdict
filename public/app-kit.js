@@ -126,6 +126,29 @@ export function roleLabel(role) {
 }
 
 /** A muted, looping H.264 clip. Never keeps keyboard focus after a pointer interaction: keys belong to judging. */
+const isClip = (url) => /\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(url ?? "");
+export const darkPreviews = matchMedia("(prefers-color-scheme: dark)");
+const usesDarkPreview = () => document.documentElement.dataset.theme === "dark"
+  || (document.documentElement.dataset.theme !== "light" && darkPreviews.matches);
+
+export function duelScreenshot(item, mode, fallback = true) {
+  const links = item.links?.filter((link) => link.kind === "image" ||
+    (link.kind === "link" && /^https:/i.test(link.href) && /\.(?:webp|png|jpe?g|gif|avif|svg)(?:[?#]|$)/i.test(link.href))) ?? [];
+  const media = item.media;
+  const mobile = media?.mobile ?? links.find((link) => /\bmobile\b/i.test(link.label) || /[-_/]mobile(?:[.\-_/]|$)/i.test(link.href))?.href;
+  const desktop = (usesDarkPreview() ? media?.desktop_dark : null) ?? media?.desktop ?? media?.desktop_dark
+    ?? media?.images?.[0] ?? (isClip(media?.preview_url) ? null : media?.preview_url)
+    ?? links.find((link) => /\bdesktop preview\b/i.test(link.label))?.href
+    ?? links.find((link) => link.href !== mobile)?.href ?? item.preview;
+  if (mode === "mobile") return mobile ?? (fallback ? desktop : null);
+  return desktop ?? (fallback ? mobile : null);
+}
+
+export function duelClip(item) {
+  return item.media?.video ?? (isClip(item.media?.preview_url) ? item.media.preview_url : null)
+    ?? item.links?.find((link) => link.kind === "video" || (/^https:/i.test(link.href) && isClip(link.href)))?.href;
+}
+
 export function motionVideo(src, { poster, label, controls = true, autoplay = false, preload = autoplay ? "auto" : "metadata", className = "media-video" } = {}) {
   const video = h("video", {
     class: className, src, muted: true, loop: true, playsinline: true, controls, preload,
@@ -217,7 +240,51 @@ export function liveLink(url, label, className = "site-link") {
 
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const syncedStages = new WeakMap();
+
+export function syncVideoControls(stage) {
+  const videos = [...stage.querySelectorAll("video")];
+  const duration = (video) => Number.isFinite(video.duration) ? video.duration : Infinity;
+  const leader = () => videos.reduce((shortest, video) => duration(video) < duration(shortest) ? video : shortest);
+  const propagatedPauses = new WeakSet();
+  const pause = () => {
+    for (const video of videos) {
+      if (video.paused) continue;
+      propagatedPauses.add(video);
+      video.pause();
+    }
+  };
+  const align = (video, time) => {
+    if (Math.abs(video.currentTime - time) > 0.06) video.currentTime = time;
+  };
+  const play = (source) => {
+    const time = source.currentTime < duration(leader()) - 0.1 ? source.currentTime : 0;
+    for (const video of videos) {
+      align(video, time);
+      if (video.paused) video.play().catch(() => {});
+    }
+  };
+  for (const video of videos) {
+    video.addEventListener("play", () => { if (!video.paused && videos.some((peer) => peer.paused)) play(video); });
+    video.addEventListener("pause", () => {
+      if (!propagatedPauses.delete(video) && video.paused) pause();
+    });
+    video.addEventListener("timeupdate", () => {
+      if (!stage.isConnected || !stage.contains(video)) { pause(); return; }
+      if (video !== leader() || video.paused) return;
+      for (const peer of videos) if (peer !== video && !peer.seeking) align(peer, video.currentTime);
+    });
+  }
+  syncedStages.set(stage, () => {
+    if (!videos.length) return;
+    if (videos.some((video) => !video.paused)) pause();
+    else play(leader());
+  });
+}
+
 export function toggleSyncedVideos(stage) {
+  const synced = syncedStages.get(stage);
+  if (synced) return synced();
   const videos = [...stage.querySelectorAll("video")].filter((video) => video.getClientRects().length > 0);
   if (!videos.length) return;
   if (videos.some((video) => !video.paused)) {

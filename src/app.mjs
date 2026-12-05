@@ -5,7 +5,7 @@ import { TASTE_TAGS, validateTaste } from "./taste.mjs";
 // env: DB (D1 binding), ASSETS (static assets fetcher), ENVIRONMENT, RELEASE, REQUIRE_ACCESS ("true" in production).
 import { verifyAccessJwt } from "./access.mjs";
 import {
-  createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, voteOnDuel,
+  archiveDuel, createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, updateDuelMedia, voteOnDuel,
 } from "./duels.mjs";
 import { listDecks, voteFlows } from "./decks.mjs";
 import { leaderboard, liveVotes, pairKey, progress, roundProgress, selectPair, validConviction } from "./elo.mjs";
@@ -28,6 +28,9 @@ export const CSP = [
   "form-action 'self'",
   "object-src 'none'",
 ].join("; ");
+
+export const WORKSPACE_CSP = CSP.replace("img-src 'self' data:", "img-src 'self' data: https:")
+  .replace("media-src 'self'", "media-src 'self' https:");
 
 export const SECURITY_HEADERS = {
   "Content-Security-Policy": CSP,
@@ -189,6 +192,8 @@ async function api(request, env, url, judge) {
     const [, id, action] = parts;
     if (parts.length === 2 && method === "GET") return json(await getDuel(db, id, judge, env));
     if (parts.length === 3 && method === "POST") {
+      if (action === "archive") return json(await archiveDuel(db, id, judge, env));
+      if (action === "media") return json(await updateDuelMedia(db, id, await readJson(request), judge, env));
       if (action === "vote") return json(await voteOnDuel(db, id, await readJson(request), judge, env), 201);
       if (action === "settle") {
         await readJson(request);
@@ -337,6 +342,7 @@ async function asset(request, env, url, isPublic, https) {
   if (res.status === 404) return withHeaders(json({ error: "Not found." }, 404), {}, { https });
   const cache = !isPublic ? "private, no-store" : path.startsWith("/fonts/") ? "public, max-age=31536000, immutable" : "no-cache";
   const extra = { "Cache-Control": cache };
+  if (path === "/index.html") extra["Content-Security-Policy"] = WORKSPACE_CSP;
   if (path === "/index.md") extra["Content-Type"] = "text/markdown; charset=utf-8";
   return withHeaders(res, extra, { https });
 }

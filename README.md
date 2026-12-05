@@ -14,13 +14,13 @@ with a public landing at `/` and an Access-protected cockpit at `/app`. Both wor
 | **Entry** | One thing to judge: hero, dark/mid-page and mobile screenshots plus a looping H.264 Motion clip on the card face, and a live link (new tab, `noopener noreferrer`). |
 | **Deck** | One default question per list, plus one deck per open Twincast. |
 | **Vote** | An append-only judgment with clear, edge or both weak conviction. |
-| **Judge** | Use `1`–`5` to select conviction, then `Enter` to submit. A click submits immediately. Use `t` for an equal tie. Use `n` to focus the taste note. List decks also support `u` to undo, `s` to skip, and `i` to inspect. |
+| **Judge** | Use `1`–`5` to select conviction, then `Enter` to submit. A click submits immediately. Use `t` for an equal tie. Select **Add note…** or press `n` to open the optional taste note. List decks also support `u` to undo, `s` to skip, and `i` to inspect. |
 | **Rank** | Live Elo with 95% intervals, counts for Both Weak, and a visual dossier for the selected entry. A Twincast shows your result under its blind labels. |
 | **Analyze** | SVG Sankey diagrams for deck votes and settled duels, plus paired statistics and taste feedback. |
 
 `/app` opens the unified Deck Queue. Twincasts awaiting your vote appear first, followed by list decks with a round in progress. Voted Twincasts and completed list rounds follow. List decks ask **Which is better?** and use the first active lens. The Judge header offers any other lenses. A list round targets `ceil(1.5 × active entries)` judgments. Verdict calls the lead converged when every entry has at least three judgments and the leader’s 95% interval clears every other entry’s interval.
 
-Migration `0011_conviction_voting.sql` adds conviction to both immutable vote logs. Older votes retain full weight under the original Elo schedule. Migration `0012_taste_notes.sql` adds optional taste fields to both logs. Apply migrations before deploying the Worker.
+Migration `0011_conviction_voting.sql` adds conviction to both immutable vote logs. Older votes retain full weight under the original Elo schedule. Migration `0012_taste_notes.sql` adds optional taste fields to both logs. Migration `0013_duel_archive.sql` adds archive timestamps and display media overrides. Apply migrations before deploying the Worker.
 
 ```sh
 node scripts/demo-votes.mjs http://127.0.0.1:8787     # local only: reproducible demo votes so Rank and Analyze have data
@@ -129,24 +129,28 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 
 | Route | Request or result |
 | :--- | :--- |
-| `POST /api/duels` | `{title, lane, varied_factor, base_sha?, arm_a_manifest, arm_b_manifest}` |
+| `POST /api/duels` | `{title, lane?, varied_factor, base_sha?, arm_a_manifest, arm_b_manifest}` |
 | `GET /api/duels` · `GET /api/duels/:id` | Blinded slots, the visible comparison, and the current judge's vote. Settled duels include full arm manifests. |
 | `POST /api/duels/:id/vote` | `{winner_slot: "A" \| "B" \| "tie", conviction?, rationale?, judge_model?, judge_family?, taste_note?, taste_tags?}` |
 | `POST /api/duels/:id/settle` | The creator sends `{}` to close an open duel with votes and reveal the arms. |
+| `POST /api/duels/:id/archive` | The creator hides the duel from the open queue and can still retrieve it by ID. Repeated calls return the original `archived_at`. |
+| `POST /api/duels/:id/media` | The creator can backfill display media on an active open duel with `{A?: media, B?: media}`, keyed by the visible slots. Supplied fields replace existing values while preserving the original manifests and votes. |
 | `GET /api/science` | Elo leaderboards per lane and varied factor, and paired comparisons per ordered control/treatment contrast. |
 | `GET /api/public/showcase` | Fixed demo duel and statistics from a seeded experiment. |
 
 Both voting APIs accept a one-line `taste_note` up to 280 characters and `taste_tags` as an array of supported labels from `GET /api/session`. Tags summarize the verdict across the comparison.
 
-Use `human` or `frontier_agent` for `lane`. Both manifests must provide `builder_family`, a `factors` object of
+The default lane is `human`. Use `frontier_agent` for Frontier judging. Both manifests must provide `builder_family`, a `factors` object of
 named string values, and a plain-text `payload: {title, body}`. Optional `builder_model` and `builder_id` provide
 builder provenance. Factor keys must match and only the value of `varied_factor` may differ. The submitted first arm
 is the control. The API assigns visible slots at random and withholds factor values until settlement.
 
-Arms can include HTTP(S) links in the body or a `payload.links` array. The Judge view opens artifact links in a new tab.
-For inline previews, send same-origin assets under `/brand-kits/` or `/media/`, either as links or in
-`payload.brand_kit` fields `hero_desktop`, `hero_mobile`, `mid_desktop` and `motion`. Open duels expose only the
-blinded copy and vetted media links.
+For human duels, supply a descriptive title and either visual media or at least 12 characters of prose in each arm.
+Placeholder build titles, runner output and arms with neither prose nor media return HTTP 422.
+An arm with media can omit its body. Inline previews accept HTTPS media URLs and same-origin assets under
+`/brand-kits/` or `/media/`. Set `payload.media` fields `desktop`, `desktop_dark`, `mobile`, `video`,
+`images` (an array of URLs) or `preview_url`. URLs in the body or `payload.links` and legacy `payload.brand_kit`
+fields also work. Serve walkthroughs as H.264 MP4 for Chrome playback.
 
 Clear and edge wins use full and half K respectively. Both Weak uses `winner_slot: "tie"` with
 `conviction: "both_weak"` and applies half-K losses against a virtual 1500 opponent to both arms.
