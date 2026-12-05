@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startServer } from "../src/dev-server.mjs";
+import { SEED_LISTS } from "../src/seed.mjs";
 
 const root = resolve(fileURLToPath(import.meta.url), "..", "..");
 const argv = process.argv.slice(2);
@@ -24,8 +25,8 @@ const COMBOS = [
   { name: "mobile-light", viewport: { width: 390, height: 844 }, scheme: "light", touch: true },
   { name: "mobile-dark", viewport: { width: 390, height: 844 }, scheme: "dark", touch: true },
 ];
-const COMPANIES = ["flexport", "peregrine", "palantir", "anthropic", "openai", "google-deepmind", "warp", "factory", "chai-discovery", "superlogical"];
-const REFERENCES = 19;
+const COMPANIES = new Map(SEED_LISTS.lists.find((list) => list.id === "companies").items.map((item) => [item.id, item.meta.brand_kit]));
+const REFERENCES = SEED_LISTS.lists.find((list) => list.id === "references").items;
 
 const results = [];
 let failures = 0;
@@ -89,13 +90,15 @@ async function inspectDossier(page, side, combo) {
   });
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   const specLabels = details.spec.map((s) => s.label);
+  const expectedType = COMPANIES.get(id).typography;
+  const expectedLabels = ["Display", ...(expectedType.h2 ? ["Heading"] : []), "Body", ...(expectedType.code ? ["Mono"] : [])];
   const ok = {
     hero: media.hero?.w === 1440, mid: media.mid?.w === 1440, mobile: media.mobile?.w === 390,
     motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && media.motion.controls && media.motion.preload === "metadata"),
     dots: details.dots === 4,
     palette: details.swatches.length >= 2 && details.swatches.every((s) => /^#[0-9a-f]{6}$/.test(s.hex) && s.bg === rgb(s.hex) && s.role),
     roles: ["Background", "Surface", "Ink"].every((r) => details.swatches.some((s) => s.role === r)),
-    type: ["Display", "Body", "Mono"].every((l) => specLabels.includes(l)) && details.spec[0].meta && details.spec.find((s) => s.label === "Body")?.meta && details.spec[0].family,
+    type: expectedLabels.join() === specLabels.join() && details.spec.every((s) => s.meta && s.family),
     link: /^https:\/\//.test(details.link.href) && details.link.target === "_blank" && /noopener/.test(details.link.rel) && /noreferrer/.test(details.link.rel),
   };
   const bad = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
@@ -140,9 +143,9 @@ async function run(browser, combo) {
       check(combo.name, "both dossiers (collapsed), legend and progress line fit in 1440×900 without scrolling (DSN-1)", fits);
     }
 
-    // ---- Every company, by skipping (nothing recorded) until all ten have been on screen ----
+    // ---- Every company, by skipping until each has been on screen ----
     const seen = new Set();
-    for (let i = 0; i < 30 && seen.size < COMPANIES.length; i++) {
+    for (let i = 0; i < 60 && seen.size < COMPANIES.size; i++) {
       for (const side of ["left", "right"]) {
         const id = await page.$eval(`#stage .card[data-side=${side}]`, (e) => e.dataset.item);
         if (seen.has(id)) continue;
@@ -150,13 +153,13 @@ async function run(browser, combo) {
         seen.add(id);
         await noteOverflow(`dossier ${id}`);
       }
-      if (seen.size === COMPANIES.length) break;
+      if (seen.size === COMPANIES.size) break;
       const pair = await pairKey(page);
       if (combo.touch) await page.tap(".thumb-bar [data-action=skip]");
       else await page.keyboard.press("s");
       await nextPair(page, pair);
     }
-    check(combo.name, `all ${COMPANIES.length} companies inspected`, COMPANIES.every((c) => seen.has(c)), [...seen].join(", "));
+    check(combo.name, `all ${COMPANIES.size} companies inspected`, [...COMPANIES.keys()].every((id) => seen.has(id)), [...seen].join(", "));
     check(combo.name, "skipping recorded nothing", (await log(base)).length === 0);
 
     if (!combo.touch) {
@@ -247,18 +250,20 @@ async function run(browser, combo) {
     // ---- Leaderboard: thumbnails for every company ----
     await page.goto(`${base}/leaderboard/companies/aesthetic`);
     await page.waitForSelector(".board tbody tr");
-    await page.waitForFunction((n) => [...document.querySelectorAll(".item-thumb")].length === n && [...document.querySelectorAll(".item-thumb")].every((i) => i.complete && i.naturalWidth > 0), COMPANIES.length, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction((n) => [...document.querySelectorAll(".item-thumb")].length === n && [...document.querySelectorAll(".item-thumb")].every((i) => i.complete && i.naturalWidth > 0), COMPANIES.size, { timeout: 8000 }).catch(() => {});
     const thumbs = await page.$$eval(".item-thumb", (els) => els.map((i) => i.naturalWidth));
-    check(combo.name, `leaderboard: all ${COMPANIES.length} rows show their hero screenshot`, thumbs.length === COMPANIES.length && thumbs.every((w) => w > 0), JSON.stringify(thumbs));
+    check(combo.name, `leaderboard: all ${COMPANIES.size} rows show their hero screenshot`, thumbs.length === COMPANIES.size && thumbs.every((w) => w > 0), JSON.stringify(thumbs));
     await noteOverflow("leaderboard");
     await page.waitForTimeout(600); // rows fade in
     if (combo.name === "desktop-light") await page.screenshot({ path: join(SCREENS, "rankings.png") });
 
-    // ---- Aesthetic references: every reference has a preview (xAI Grok included); Superlogical also carries its kit ----
+    // ---- Aesthetic references: previews and shared brand kits ----
     const refs = await (await fetch(`${base}/api/lists/references`)).json();
-    check(combo.name, `aesthetic references: all ${REFERENCES} items carry a preview`, refs.items.length === REFERENCES && refs.items.every((i) => i.preview), refs.items.filter((i) => !i.preview).map((i) => i.id).join(", "));
-    const sl = refs.items.find((i) => i.id === "superlogical");
-    check(combo.name, "aesthetic references: Superlogical carries its live-captured brand kit", Boolean(sl?.meta?.brand_kit?.motion && sl.meta.brand_kit.hero_desktop === "/brand-kits/superlogical/hero-desktop.webp"));
+    check(combo.name, `aesthetic references: all ${REFERENCES.length} items carry a preview`, refs.items.length === REFERENCES.length && refs.items.every((i) => i.preview), refs.items.filter((i) => !i.preview).map((i) => i.id).join(", "));
+    for (const reference of REFERENCES.filter((item) => item.meta.brand_kit)) {
+      const kit = refs.items.find((item) => item.id === reference.id)?.meta?.brand_kit;
+      check(combo.name, `aesthetic references: ${reference.title} carries its live-captured brand kit`, kit?.motion === reference.meta.brand_kit.motion && kit?.hero_desktop === reference.meta.brand_kit.hero_desktop);
+    }
 
     check(combo.name, "0px horizontal overflow everywhere", overflowSeen.length === 0, overflowSeen.join("; "));
   } catch (err) {

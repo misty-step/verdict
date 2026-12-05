@@ -204,7 +204,10 @@ async function kits() {
   for (const late of LATE_ITEMS.filter((l) => l.list !== "companies" && l.kit)) {
     const item = seed.lists.find((l) => l.id === late.list)?.items.find((it) => it.id === late.item);
     const kit = item && brandKit(late.kit);
-    if (kit) item.meta = { ...item.meta, preview: previewFromKit(late.kit, item.id), brand_kit: kit };
+    if (kit) {
+      const preview = item.meta?.preview === kit.hero_desktop ? kit.hero_desktop : previewFromKit(late.kit, item.id);
+      item.meta = { ...item.meta, preview, brand_kit: kit };
+    }
     console.log(`${late.list}/${late.item}: ${kit ? `brand kit (${kit.colors.length} colours) + preview` : "no complete brand kit; unchanged"}`);
   }
   writeFileSync(SEED_JSON, JSON.stringify(seed, null, 2) + "\n");

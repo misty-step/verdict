@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startServer } from "../src/dev-server.mjs";
+import { SEED_LISTS } from "../src/seed.mjs";
 
 const root = resolve(fileURLToPath(import.meta.url), "..", "..");
 const OUT = join(root, "artifacts", "browser");
@@ -21,6 +22,7 @@ const COMBOS = [
   { name: "phone-dark", viewport: { width: 390, height: 844 }, scheme: "dark", touch: true },
 ];
 const SWEEP = [320, 360, 390, 414, 600, 759, 760, 1024, 1280, 1440, 1920];
+const COMPANY_COUNT = SEED_LISTS.lists.find((list) => list.id === "companies").items.length;
 
 const results = [];
 let failures = 0;
@@ -316,7 +318,7 @@ async function run(browser, combo) {
     await page.waitForSelector(".board tbody tr");
     const rows = await page.$$eval(".board tbody tr", (trs) => trs.map((tr) => ({ title: tr.querySelector(".item-name").textContent, rating: Number(tr.querySelector(".num").textContent), band: tr.querySelector(".band-label").textContent, notes: [...tr.querySelectorAll(".item-notes li")].map((l) => l.textContent) })));
     const ratingFont = await page.$eval(".board .num", (e) => getComputedStyle(e).fontFamily);
-    check(combo.name, "leaderboard: 10 companies with Elo ratings that moved", rows.length === 10 && rows[0].rating > 1500 && rows.at(-1).rating < 1500 && rows.every((r, i) => i === 0 || rows[i - 1].rating >= r.rating), rows.map((r) => `${r.title} ${r.rating}`).join(", "));
+    check(combo.name, `leaderboard: ${COMPANY_COUNT} companies with Elo ratings that moved`, rows.length === COMPANY_COUNT && rows[0].rating > 1500 && rows.at(-1).rating < 1500 && rows.every((r, i) => i === 0 || rows[i - 1].rating >= r.rating), rows.map((r) => `${r.title} ${r.rating}`).join(", "));
     check(combo.name, "leaderboard: ratings in IBM Plex Mono with confidence bands", ratingFont.startsWith('"IBM Plex Mono"') && rows.every((r) => ["uncalibrated", "settling", "settled"].includes(r.band)));
     check(combo.name, "leaderboard: the note shows on its items", rows.some((r) => r.notes.includes("the type does the work at last")));
     const summary = await page.innerText(".meta-line");
@@ -340,7 +342,7 @@ async function run(browser, combo) {
       const trial = (await dl("Export eval-trial/v1")).trim().split("\n").map(JSON.parse);
       check(combo.name, "export eval-trial/v1: two rows per live judgment", trial.length === 2 * liveAesthetic && trial.every((r) => r.schema === "eval-trial/v1"), `${trial.length} rows`);
       const deck = JSON.parse(await dl("Export elo/v1"));
-      check(combo.name, "export elo/v1: a supercortex.elo/v1 deck", deck.schema === "supercortex.elo/v1" && deck.votes.length === liveAesthetic && deck.items.length === 10);
+      check(combo.name, "export elo/v1: a supercortex.elo/v1 deck", deck.schema === "supercortex.elo/v1" && deck.votes.length === liveAesthetic && deck.items.length === COMPANY_COUNT);
     }
     await page.selectOption("#lens-select", "product");
     await page.waitForURL("**/leaderboard/companies/product");

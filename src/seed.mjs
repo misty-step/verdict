@@ -55,6 +55,8 @@ const isLatePreview = (listId, itemId) => LATE_PREVIEWS.some((p) => p.list === l
 export const LATE_ITEMS = [
   { list: "companies", item: "superlogical", kit: "superlogical", addedAt: "2026-12-04T00:00:00.000Z", migration: "0007_add_superlogical.sql" },
   { list: "references", item: "superlogical", kit: "superlogical", addedAt: "2026-12-04T00:00:00.000Z", migration: "0007_add_superlogical.sql" },
+  { list: "companies", item: "slopcannon", kit: "slopcannon", addedAt: "2026-12-05T00:00:00.000Z", migration: "0010_add_slopcannon.sql" },
+  { list: "references", item: "slopcannon", kit: "slopcannon", addedAt: "2026-12-05T00:00:00.000Z", migration: "0010_add_slopcannon.sql" },
 ];
 const lateItem = (listId, itemId) => LATE_ITEMS.find((l) => l.list === listId && l.item === itemId);
 

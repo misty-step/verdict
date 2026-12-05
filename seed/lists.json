@@ -922,6 +922,94 @@
               }
             }
           }
+        },
+        {
+          "id": "slopcannon",
+          "title": "Slopcannon",
+          "kind": "url",
+          "url": "https://slop.cc",
+          "body": "Slopcannon brings fearless visual craft to an AI music video workstation. A cinematic hero, tactile playback controls, and a footer washed in illustrated green waves give the site a distinct rhythm.",
+          "meta": {
+            "preview": "/brand-kits/slopcannon/hero-desktop.webp",
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/slopcannon/kit.json",
+              "captured_at": "2026-12-05T02:26:13.223Z",
+              "source_url": "https://slop.cc/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty. The second desktop still shows the illustrated footer.",
+              "theme": "dark",
+              "hero_desktop": "/brand-kits/slopcannon/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/slopcannon/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/slopcannon/hero-mobile.webp",
+              "motion": "/brand-kits/slopcannon/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#0b0b0a",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#191d19",
+                  "usage": "panel / section fill (section)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#a7aea7",
+                  "usage": "primary text (p), 8.7:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#f5f6f2",
+                  "usage": "secondary / muted text (h2), 18.1:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#b6ff38",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "border",
+                  "hex": "#303630",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Instrument Sans",
+                  "stack": "\"Instrument Sans\", system-ui, sans-serif",
+                  "weight": 600,
+                  "size_px": 73.44,
+                  "line_height_px": 76.38,
+                  "letter_spacing": "-3.672px",
+                  "text_transform": "none",
+                  "sample": "The easiest way to make music videos."
+                },
+                "h2": {
+                  "family": "Instrument Sans",
+                  "stack": "\"Instrument Sans\", system-ui, sans-serif",
+                  "weight": 500,
+                  "size_px": 42,
+                  "line_height_px": 48.3,
+                  "letter_spacing": "-1.47px",
+                  "text_transform": "none",
+                  "sample": "From idea to video"
+                },
+                "body": {
+                  "family": "Instrument Sans",
+                  "stack": "\"Instrument Sans\", system-ui, sans-serif",
+                  "weight": 400,
+                  "size_px": 14,
+                  "line_height_px": 21,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "01 Upload your audio Your song or audio file is required. Add a few words about "
+                },
+                "code": null
+              }
+            }
+          }
         }
       ]
     },
@@ -1760,6 +1848,102 @@
                   "text_transform": "none",
                   "sample": "Updates"
                 }
+              }
+            }
+          }
+        },
+        {
+          "id": "slopcannon",
+          "title": "Slopcannon",
+          "kind": "url",
+          "url": "https://slop.cc",
+          "body": "Slopcannon brings fearless visual craft to an AI music video workstation. A cinematic hero, tactile playback controls, and a footer washed in illustrated green waves give the site a distinct rhythm.",
+          "meta": {
+            "tags": [
+              "dark-ui",
+              "illustration",
+              "motion",
+              "music-video"
+            ],
+            "status": "exploratory",
+            "provenance": "owner_anchor",
+            "preview": "/brand-kits/slopcannon/hero-desktop.webp",
+            "brand_kit": {
+              "version": 1,
+              "kit": "/brand-kits/slopcannon/kit.json",
+              "captured_at": "2026-12-05T02:26:13.223Z",
+              "source_url": "https://slop.cc/",
+              "used_fallback": false,
+              "capture_note": "No code/pre or monospace text on the captured page, so the code specimen is empty. The second desktop still shows the illustrated footer.",
+              "theme": "dark",
+              "hero_desktop": "/brand-kits/slopcannon/hero-desktop.webp",
+              "mid_desktop": "/brand-kits/slopcannon/mid-desktop.webp",
+              "hero_mobile": "/brand-kits/slopcannon/hero-mobile.webp",
+              "motion": "/brand-kits/slopcannon/motion.mp4",
+              "colors": [
+                {
+                  "role": "background",
+                  "hex": "#0b0b0a",
+                  "usage": "page background"
+                },
+                {
+                  "role": "surface",
+                  "hex": "#191d19",
+                  "usage": "panel / section fill (section)"
+                },
+                {
+                  "role": "ink-primary",
+                  "hex": "#a7aea7",
+                  "usage": "primary text (p), 8.7:1 on background"
+                },
+                {
+                  "role": "ink-secondary",
+                  "hex": "#f5f6f2",
+                  "usage": "secondary / muted text (h2), 18.1:1 on background"
+                },
+                {
+                  "role": "accent",
+                  "hex": "#b6ff38",
+                  "usage": "button / CTA fill"
+                },
+                {
+                  "role": "border",
+                  "hex": "#303630",
+                  "usage": "hairline / divider"
+                }
+              ],
+              "typography": {
+                "h1": {
+                  "family": "Instrument Sans",
+                  "stack": "\"Instrument Sans\", system-ui, sans-serif",
+                  "weight": 600,
+                  "size_px": 73.44,
+                  "line_height_px": 76.38,
+                  "letter_spacing": "-3.672px",
+                  "text_transform": "none",
+                  "sample": "The easiest way to make music videos."
+                },
+                "h2": {
+                  "family": "Instrument Sans",
+                  "stack": "\"Instrument Sans\", system-ui, sans-serif",
+                  "weight": 500,
+                  "size_px": 42,
+                  "line_height_px": 48.3,
+                  "letter_spacing": "-1.47px",
+                  "text_transform": "none",
+                  "sample": "From idea to video"
+                },
+                "body": {
+                  "family": "Instrument Sans",
+                  "stack": "\"Instrument Sans\", system-ui, sans-serif",
+                  "weight": 400,
+                  "size_px": 14,
+                  "line_height_px": 21,
+                  "letter_spacing": "normal",
+                  "text_transform": "none",
+                  "sample": "01 Upload your audio Your song or audio file is required. Add a few words about "
+                },
+                "code": null
               }
             }
           }

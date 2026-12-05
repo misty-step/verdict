@@ -70,17 +70,17 @@ test("migrations seed the reference lists and the Misty Step arena, and seeding 
   const c = client();
   const { lists } = (await c.get("/api/lists")).json;
   assert.deepEqual(lists.map((l) => [l.id, l.itemCount, l.lenses.map((x) => x.id)]), [
-    ["companies", 10, ["aesthetic", "product", "work"]],
+    ["companies", 11, ["aesthetic", "product", "work"]],
     ["names", 32, ["product-name", "systems-tool", "memorable"]],
-    ["references", 19, ["editorial", "density", "warmth"]],
+    ["references", 20, ["editorial", "density", "warmth"]],
     ["mistystep-persuasion-2026-12-04", 8, ["persuasion", "craft"]],
   ]);
   const companies = (await c.get("/api/lists/companies")).json.items.map((i) => i.title);
-  for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery", "Superlogical"]) assert.ok(companies.includes(name), name);
+  for (const name of ["Flexport", "Peregrine", "Palantir", "Anthropic", "OpenAI", "Google DeepMind", "Warp", "Factory", "Chai Discovery", "Superlogical", "Slopcannon"]) assert.ok(companies.includes(name), name);
   assert.equal((await c.get("/api/lists/companies/lenses/work/pair")).json.lens.question, "Which company's way of working — org craft, engineering velocity, team size, and operating culture — do you admire more?");
   const again = await c.post("/api/seed");
   assert.equal(again.status, 200);
-  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [10, 32, 19, 8]);
+  assert.deepEqual(again.json.lists.map((l) => l.itemCount), [11, 32, 20, 8]);
   const check = spawnSync(process.execPath, [join(repo, "scripts", "seed.mjs"), "check"], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
   assert.equal(readFileSync(join(repo, "seed", "seed.sql"), "utf8"), readFileSync(join(repo, "migrations", "0002_seed.sql"), "utf8"));
@@ -147,7 +147,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   const before = c.sql("SELECT * FROM votes");
 
   const items = (await c.get("/api/lists/companies")).json.items;
-  assert.equal(items.length, 10, "nine 0003 kits plus Superlogical's (0007)");
+  assert.equal(items.length, 11, "nine 0003 kits plus Superlogical and Slopcannon");
   for (const it of items) {
     const kit = it.meta.brand_kit;
     assert.ok(kit, `${it.id} has a brand kit`);
@@ -178,7 +178,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0009 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0009 databases", async () => {
+test("migrations 0005..0010 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0010 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -194,17 +194,17 @@ test("migrations 0005..0009 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql"]);
 
-  // (b) Fresh D1 applying 0001..0009 from scratch.
+  // (b) Fresh D1 applying 0001..0010 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0009", upgraded], ["fresh 0001..0009", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0010", upgraded], ["fresh 0001..0010", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
@@ -340,7 +340,7 @@ test("the leaderboard updates per lens with Elo, W-L-T, confidence band and note
   const board = (await c.get(`${LENS}/leaderboard`)).json;
   assert.equal(board.model, "elo");
   assert.equal(board.judgments, 4);
-  assert.equal(board.rows.length, 10);
+  assert.equal(board.rows.length, 11);
   const top = board.rows[0];
   assert.ok(top.rating > 1500);
   assert.equal(top.wins, 1);
@@ -414,7 +414,7 @@ test("exports: votes.jsonl, eval-trial/v1 and elo/v1 download with the right sha
   const deck = (await c.get(`${LENS}/export/elo.json`)).json;
   assert.equal(deck.schema, "supercortex.elo/v1");
   assert.equal(deck.votes.length, 1);
-  assert.equal(deck.items.length, 10);
+  assert.equal(deck.items.length, 11);
 });
 
 test("the app shell serves every client route; assets 404 cleanly; fonts are immutable", async () => {

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
 import {
   ImportError, VisualProofError, assertVisualProof, brandKitProblems, isAestheticList, parseSource, publicBrandKit, visualProof,
 } from "./import.mjs";
@@ -15,7 +16,7 @@ import {
   renderSeedSql, seedVisualProofProblems,
 } from "./seed.mjs";
 import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
-import { createEnv } from "./dev-server.mjs";
+import { createEnv, startServer } from "./dev-server.mjs";
 import * as workerMod from "../worker/index.mjs";
 const worker = workerMod.default;
 
@@ -121,7 +122,7 @@ test("every referenced visual-proof file exists on disk, non-empty, in the forma
   }
 });
 
-test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen, 0004 late previews, 0005 lens questions, 0006 anthropic recapture, 0007 superlogical", () => {
+test("generated seed migrations stay in step with the seed", () => {
   const read = (f) => readFileSync(join(repo, "migrations", f), "utf8");
   assert.equal(read("0002_seed.sql"), renderSeedSql());
   assert.doesNotMatch(read("0002_seed.sql"), /xai-grok\.webp|brand_kit/, "0002 is exactly what shipped");
@@ -135,14 +136,15 @@ test("migrations stay in step with the seed: 0002 frozen, 0003 brand kits frozen
   assert.equal(read("0006_anthropic_hero_capture.sql"), renderAnthropicHeroCaptureSql());
   assert.match(read("0006_anthropic_hero_capture.sql"), /"captured_at":"2026-12-03T19:47:32\.484Z"/);
   assert.equal(read("0007_add_superlogical.sql"), renderLateItemsSql("0007_add_superlogical.sql"));
-  assert.doesNotMatch(read("0002_seed.sql") + read("0003_company_brand_kits.sql"), /superlogical/i, "late items never leak into frozen migrations");
+  assert.equal(read("0010_add_slopcannon.sql"), renderLateItemsSql("0010_add_slopcannon.sql"));
+  assert.doesNotMatch(read("0002_seed.sql") + read("0003_company_brand_kits.sql"), /superlogical|slopcannon/i, "late items never leak into frozen migrations");
 });
 
-test("after migrations 0001..0009, the live database passes the gate too", async () => {
+test("after migrations 0001..0010, the live database passes the gate too", async () => {
   const c = client();
   assert.deepEqual(c.sql("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql",
   ]);
   for (const list of (await c.get("/api/lists")).json.lists) {
     const detail = (await c.get(`/api/lists/${list.id}`)).json;
@@ -299,7 +301,7 @@ test("Superlogical is in Admired companies AND Aesthetic references with a compl
   const votes = c.sql("SELECT * FROM votes");
   const counts = () => c.sql("SELECT list_id, COUNT(*) AS n FROM items GROUP BY list_id ORDER BY list_id").map((r) => [r.list_id, r.n]);
   const before = counts();
-  assert.deepEqual(before, [["companies", 10], ["mistystep-persuasion-2026-12-04", 8], ["names", 32], ["references", 19]]);
+  assert.deepEqual(before, [["companies", 11], ["mistystep-persuasion-2026-12-04", 8], ["names", 32], ["references", 20]]);
   const sql = readFileSync(join(repo, "migrations", "0007_add_superlogical.sql"), "utf8");
   c.env.DB.sqlite.exec(sql);
   c.env.DB.sqlite.exec(sql);
@@ -313,6 +315,89 @@ test("Superlogical is in Admired companies AND Aesthetic references with a compl
   assert.equal(healed.retired, 1);
   assert.equal(healed.position, first[0].position);
   assert.equal(healed.meta, first[0].meta);
+});
+
+test("0010 adds Slopcannon's complete brand kit to both lists and preserves the rows and votes when reapplied", async () => {
+  const c = client();
+  const rows = () => c.sql("SELECT * FROM items WHERE id = 'slopcannon' ORDER BY list_id");
+  const first = rows();
+  assert.deepEqual(first.map((r) => [r.list_id, r.position]), [["companies", 11], ["references", 20]]);
+
+  const path = "/brand-kits/slopcannon/kit.json";
+  const disk = JSON.parse(readFileSync(join(repo, "public", path), "utf8"));
+  assert.equal(disk.source.final_url, "https://slop.cc/");
+  assert.equal(disk.source.status, 200);
+  assert.equal(disk.source.used_fallback, false);
+  assert.ok(disk.viewports.mid_scroll_y > 900);
+  for (const row of first) {
+    assert.equal(row.title, "Slopcannon");
+    assert.equal(row.url, "https://slop.cc");
+    const meta = JSON.parse(row.meta);
+    const kit = meta.brand_kit;
+    assert.deepEqual(brandKitProblems(kit), []);
+    assert.equal(visualProof(meta).kind, "brand_kit");
+    assert.equal(meta.preview, disk.assets.hero_desktop);
+    assert.equal(kit.kit, path);
+    assert.equal(kit.source_url, disk.source.final_url);
+    assert.equal(kit.captured_at, disk.captured_at);
+    assert.deepEqual(kit.colors, disk.colors);
+    for (const role of ["h1", "h2", "body"]) {
+      assert.equal(kit.typography[role].family, disk.typography[role].family);
+      assert.equal(kit.typography[role].size_px, disk.typography[role].size_px);
+    }
+    for (const [asset, url] of Object.entries(disk.assets)) assert.equal(kit[asset], url);
+    const item = (await c.get(`/api/lists/${row.list_id}`)).json.items.find((it) => it.id === "slopcannon");
+    assert.deepEqual(item.meta, meta);
+  }
+
+  const vote = await c.post("/api/lists/companies/lenses/aesthetic/votes", { left: "slopcannon", right: "flexport", outcome: "left" });
+  assert.equal(vote.status, 201);
+  const votes = c.sql("SELECT * FROM votes");
+  const sql = readFileSync(join(repo, "migrations", "0010_add_slopcannon.sql"), "utf8");
+  c.env.DB.sqlite.exec(sql);
+  c.env.DB.sqlite.exec(sql);
+  assert.deepEqual(rows(), first);
+  assert.deepEqual(c.sql("SELECT * FROM votes"), votes);
+});
+
+test("Chrome decodes Slopcannon's desktop hero, footer and mobile stills and plays its H.264 motion clip", { timeout: 20_000 }, async () => {
+  const root = "/brand-kits/slopcannon";
+  const mp4 = readFileSync(join(repo, "public", root, "motion.mp4"));
+  assert.ok(mp4.length > 20_000 && mp4.length <= 1_000_000);
+  const moov = mp4.indexOf("moov");
+  assert.ok(moov >= 0 && moov < mp4.indexOf("mdat"), "MP4 is faststart");
+  assert.ok(mp4.includes("avc1"), "MP4 carries H.264");
+
+  const server = await startServer({ port: 0 });
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: "chrome", headless: true });
+    const page = await browser.newPage();
+    await page.goto(`${server.url}/healthz`);
+    const sizes = await page.evaluate(async (root) => {
+      return Promise.all(["hero-desktop", "mid-desktop", "hero-mobile"].map(async (name) => {
+        const img = new Image();
+        img.src = `${root}/${name}.webp`;
+        await img.decode();
+        return [img.naturalWidth, img.naturalHeight];
+      }));
+    }, root);
+    assert.deepEqual(sizes, [[1440, 900], [1440, 900], [390, 844]]);
+    await page.evaluate((root) => {
+      const video = document.createElement("video");
+      video.src = `${root}/motion.mp4`;
+      video.muted = true;
+      document.body.append(video);
+      return video.play();
+    }, root);
+    await page.waitForFunction(() => document.querySelector("video").currentTime >= 0.25);
+    const motion = await page.locator("video").evaluate((video) => [video.videoWidth, video.videoHeight, video.duration]);
+    assert.deepEqual(motion.slice(0, 2), [960, 600]);
+    assert.ok(Math.abs(motion[2] - 6) <= 0.1);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
 });
 
 test("import refuses bare text into an aesthetic list, writes nothing, and names the offenders", async () => {
@@ -350,7 +435,7 @@ test("the judging API hands both cards their dossier: media, palette and type, n
   const c = client();
   const seen = new Set();
   let skip = "";
-  for (let i = 0; i < 60 && seen.size < 10; i++) {
+  for (let i = 0; i < 60 && seen.size < companies().items.length; i++) {
     const { pair } = (await c.get(`/api/lists/companies/lenses/aesthetic/pair?salt=${i}${skip}`)).json;
     for (const card of [pair.left, pair.right]) {
       seen.add(card.id);
@@ -365,11 +450,13 @@ test("the judging API hands both cards their dossier: media, palette and type, n
     }
     skip = `&skip=${pair.left.id}~${pair.right.id}`;
   }
-  assert.equal(seen.size, 10, "all ten companies reachable");
-  assert.ok(seen.has("superlogical"));
+  assert.deepEqual(seen, new Set(companies().items.map((item) => item.id)), "all companies reachable");
   const ref = (await c.get("/api/lists/references/lenses/editorial/pair")).json.pair;
   assert.ok(ref.left.preview && ref.right.preview);
-  for (const card of [ref.left, ref.right]) assert.equal(card.brandKit === null, card.id !== "superlogical", `${card.id}: only shared-capture references carry a kit`);
+  for (const card of [ref.left, ref.right]) {
+    const shared = LATE_ITEMS.some((l) => l.list === "references" && l.item === card.id && l.kit);
+    assert.equal(Boolean(card.brandKit), shared, `${card.id}: only shared-capture references carry a kit`);
+  }
   assert.equal(publicBrandKit({ ...goodKit(), motion: null }), null, "an incomplete kit never reaches the screen");
 });
 
