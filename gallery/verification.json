@@ -21,11 +21,17 @@
     "staleWhenCoveredFileChanges": true,
     "staleMarkedInPublishedGallery": true,
     "invalidAssetPublicationRejected": true,
-    "missingCaptureRejected": true
+    "missingCaptureRejected": true,
+    "concurrentBuildsPreserveAssets": true
   },
   "productionBaselineHttps": {
     "/": 200,
     "/index.md": 200,
     "/llms.txt": 200
+  },
+  "clientErrorRateLimit": {
+    "runtime": "local workerd with Access required",
+    "accepted": 30,
+    "nextHttpStatus": 429
   }
 }

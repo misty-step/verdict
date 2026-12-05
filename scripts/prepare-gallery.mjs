@@ -1,19 +1,20 @@
 // Stage the pinned Mirari renderer's output for Verdict's same-origin CSP.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
-const manifest = JSON.parse(read("gallery/manifest.json"));
+const manifestSource = read("gallery/manifest.json");
+const manifest = JSON.parse(manifestSource);
 const html = read("gallery/index.html");
 const style = html.match(/<style>\n([\s\S]+?)\n<\/style>/);
 const layout = style?.[1].indexOf("@media (prefers-reduced-motion: no-preference)") ?? -1;
 if (layout < 0 || !html.includes('<link rel="icon" href="data:,">')) throw new Error("Unexpected Mirari gallery template.");
 
-const assets = [{ path: "gallery/manifest.json" },
+const assets = [
   ...manifest.screens.flatMap((screen) => [screen.viewport_desktop, screen.viewport_mobile]),
   ...manifest.stories.flatMap((story) => [
     { path: story.video.path_or_url, sha256: story.video.sha256 },
@@ -21,23 +22,18 @@ const assets = [{ path: "gallery/manifest.json" },
   ]),
 ];
 const output = join(root, "public/gallery");
+const staged = new Map([["gallery/manifest.json", manifestSource]]);
 for (const { path, sha256 } of assets) {
   if (!/^gallery\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:json|png|webp|mp4)$/.test(path)) throw new Error("Expected a local gallery asset.");
-  if (sha256 && createHash("sha256").update(readFileSync(join(root, path))).digest("hex") !== sha256) {
+  const contents = staged.get(path) ?? readFileSync(join(root, path));
+  if (sha256 && createHash("sha256").update(contents).digest("hex") !== sha256) {
     throw new Error(`Gallery asset does not match the manifest: ${path}`);
   }
+  staged.set(path, contents);
 }
-rmSync(output, { recursive: true, force: true });
-mkdirSync(output, { recursive: true });
-for (const path of new Set(assets.map((asset) => asset.path))) {
-  const file = join(output, relative("gallery", path));
-  mkdirSync(dirname(file), { recursive: true });
-  copyFileSync(join(root, path), file);
-}
-
 const css = style[1].slice(layout)
   .replaceAll('"Geist Mono", monospace', "var(--mono)").replaceAll('"Geist", sans-serif', "var(--sans)");
-writeFileSync(join(output, "gallery.css"), `:root {
+const stylesheet = `:root {
   --paper: var(--canvas);
   --hairline: var(--border);
   --spacing-phone-margin: var(--space-md);
@@ -48,7 +44,7 @@ writeFileSync(join(output, "gallery.css"), `:root {
 ${css}
 .gallery-brand img { width: 40px; margin-bottom: var(--space-md); border: 0; }
 article[data-stale] :is(.shots, .links, video) { display: none; }
-`);
+`;
 let page = html
   .replace('<html lang="en">', '<html lang="en" data-brand="misty-step">')
   .replace(/^<meta http-equiv="Content-Security-Policy"[^\n]*\n/m, "")
@@ -68,4 +64,20 @@ for (const [prefix, entries] of [["screen", manifest.screens], ["story", manifes
     page = page.replace(`<h3 id="${prefix}-${id}-title">`, `<p>Capture is stale. The covered files have changed.</p>\n<h3 id="${prefix}-${id}-title">`);
   }
 }
-writeFileSync(join(output, "index.html"), page);
+
+// Replace each file atomically so a second build or a live asset read can overlap a gallery refresh.
+mkdirSync(join(root, ".wrangler"), { recursive: true });
+const stage = mkdtempSync(join(root, ".wrangler/gallery-"));
+const temporaryFile = join(stage, "asset");
+try {
+  staged.set("gallery/gallery.css", stylesheet);
+  staged.set("gallery/index.html", page);
+  for (const [path, contents] of staged) {
+    const file = join(output, relative("gallery", path));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(temporaryFile, contents);
+    renameSync(temporaryFile, file);
+  }
+} finally {
+  rmSync(stage, { recursive: true, force: true });
+}
