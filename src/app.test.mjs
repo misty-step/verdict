@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACCESS_HEADER, CSP, handle } from "./app.mjs";
+import { ACCESS_HEADER, CSP, WORKSPACE_CSP, handle } from "./app.mjs";
 import { D1Database, applyMigrations } from "./d1-sqlite.mjs";
 import { assetsFromDir, createEnv } from "./dev-server.mjs";
 import { SHARPENED_LENS_QUESTIONS } from "./seed.mjs";
@@ -34,6 +34,79 @@ function client(vars = {}, ctx) {
 }
 
 const LENS = "/api/lists/companies/lenses/aesthetic";
+const mediaPath = (url) => `/api/media?url=${encodeURIComponent(url)}`;
+const ARTIFACT_MEDIA = "https://artifacts.mistystep.io/a/test/media/hero.png";
+
+test("the media proxy requires Access and rejects URLs outside the media allowlist", async () => {
+  const unexpectedFetch = () => assert.fail("Invalid or unauthenticated requests must not fetch upstream");
+  const protectedClient = client({ REQUIRE_ACCESS: "true", MEDIA_FETCH: unexpectedFetch });
+  assert.equal((await protectedClient.get(mediaPath(ARTIFACT_MEDIA), { judge: "forged@example.test" })).status, 401);
+
+  const c = client({ MEDIA_FETCH: unexpectedFetch });
+  assert.equal((await c.get("/api/media")).status, 400);
+  for (const url of [
+    "https://evil.example/x.png",
+    "http://artifacts.mistystep.io/a/test/media/hero.png",
+    "https://artifacts.mistystep.io/v/test/media/hero.png",
+    "https://artifacts.mistystep.io/a/test/%2e%2e/test/media/hero.png",
+    "https://name:password@artifacts.mistystep.io/a/test/media/hero.png",
+    "https://evoke.mistystep.io/v1/other/hero.png",
+  ]) {
+    assert.equal((await c.get(mediaPath(url))).status, 400, url);
+  }
+});
+
+test("the media proxy follows same-origin redirects and streams ranged images with Access credentials", async () => {
+  const redirected = "https://artifacts.mistystep.io/v/test/media/hero.png";
+  const requests = [];
+  const c = client({
+    CF_ACCESS_CLIENT_ID: "test-id", CF_ACCESS_CLIENT_SECRET: "test-secret", EVOKE_API_TOKEN: "evoke-token",
+    MEDIA_FETCH: async (url, options) => {
+      requests.push(url);
+      assert.equal(options.redirect, "manual");
+      assert.deepEqual(Object.fromEntries(options.headers), {
+        "cf-access-client-id": "test-id", "cf-access-client-secret": "test-secret", range: "bytes=0-2",
+      });
+      if (url === ARTIFACT_MEDIA) return new Response(null, { status: 302, headers: { Location: new URL(redirected).pathname } });
+      const body = new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("PNG")); controller.close(); } });
+      return new Response(body, { status: 206, headers: {
+        "Content-Type": "image/png", "Content-Length": "3", "Content-Range": "bytes 0-2/12", "Accept-Ranges": "bytes",
+      } });
+    },
+  });
+  const res = await c.get(mediaPath(ARTIFACT_MEDIA), { headers: { Range: "bytes=0-2", Cookie: "access=browser-cookie" } });
+  assert.deepEqual(requests, [ARTIFACT_MEDIA, redirected]);
+  assert.equal(res.status, 206);
+  assert.equal(res.text, "PNG");
+  for (const [name, value] of Object.entries({
+    "Content-Type": "image/png", "Content-Length": "3", "Content-Range": "bytes 0-2/12", "Accept-Ranges": "bytes",
+    "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff",
+  })) assert.equal(res.headers.get(name), value, name);
+});
+
+test("the media proxy scopes bearer auth to Evoke and rejects login responses", async () => {
+  const evoke = "https://evoke.mistystep.io/v1/blobs/test.mp4";
+  const requests = [];
+  const c = client({
+    CF_ACCESS_CLIENT_ID: "test-id", CF_ACCESS_CLIENT_SECRET: "test-secret", EVOKE_API_TOKEN: "evoke-token",
+    MEDIA_FETCH: async (url, { headers }) => {
+      requests.push(url);
+      if (url === evoke) {
+        assert.deepEqual(Object.fromEntries(headers), { authorization: "Bearer evoke-token" });
+        return new Response("clip", { headers: { "Content-Type": "video/mp4" } });
+      }
+      if (url === ARTIFACT_MEDIA) return new Response("<html>Sign in</html>", { headers: { "Content-Type": "text/html" } });
+      return new Response(null, { status: 302, headers: { Location: "https://team.cloudflareaccess.com/login" } });
+    },
+  });
+  const video = await c.get(mediaPath(evoke));
+  assert.equal(video.status, 200);
+  assert.equal(video.text, "clip");
+  assert.equal((await c.get(mediaPath(ARTIFACT_MEDIA))).status, 502);
+  const redirect = ARTIFACT_MEDIA + "?redirect=yes";
+  assert.equal((await c.get(mediaPath(redirect))).status, 502);
+  assert.deepEqual(requests, [evoke, ARTIFACT_MEDIA, redirect]);
+});
 
 test("both health endpoints report service, environment, release and D1, unauthenticated", async () => {
   const c = client({ ENVIRONMENT: "production", RELEASE: "abc1234", REQUIRE_ACCESS: "true" });
@@ -64,14 +137,17 @@ test("app shell styles, fonts and the recursive module graph load without an Acc
   for (const match of shell.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi)) {
     await checkAsset(match[1], "/app");
   }
+  assert.equal(seen.size, 17);
   assert.ok(seen.has("/app.js"), "the shell loads the app entry module");
   for (const path of ["/app", "/app/", "/app/analyze", "/index.html", "/api", "/api/session", "/api/decks",
     "/api/client-error", "/api/export/taste.json", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/",
-    "/gallery/%2e%2e%2fbrand-kits/warp/kit.json"]) {
+    "/gallery/%2e%2e%2fbrand-kits/warp/kit.json", "/api/duels", "/api/duels/demo-retry-copy", "/app/judge/duels/demo-retry-copy"]) {
     assert.equal((await c.get(path)).status, 401, path);
   }
   assert.equal((await c.post(`${LENS}/votes`)).status, 401);
   assert.equal((await c.post("/api/public/showcase")).status, 401);
+  assert.equal((await c.post("/api/duels/demo-retry-copy/archive")).status, 401);
+  assert.equal((await c.post("/api/duels/demo-retry-copy/media")).status, 401);
 });
 
 test("Sentry receives only structured errors and browser ingress validates and rate limits", async (t) => {
@@ -111,8 +187,9 @@ test("every response carries the strict CSP and security headers", async () => {
   const c = client();
   for (const path of ["/healthz", "/api/lists", "/", "/judge/companies/aesthetic", "/app.css", "/fonts/ibm-plex-sans-latin-400-normal.woff2", "/nope.png"]) {
     const res = await c.get(path);
-    assert.equal(res.headers.get("Content-Security-Policy"), CSP, path);
+    assert.equal(res.headers.get("Content-Security-Policy"), path.startsWith("/judge/") ? WORKSPACE_CSP : CSP, path);
     assert.match(CSP, /^default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; frame-ancestors 'none'/);
+    assert.match(WORKSPACE_CSP, /^default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: https:; media-src 'self' https:; font-src 'self'; frame-ancestors 'none'/);
     assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff", path);
     assert.equal(res.headers.get("Referrer-Policy"), "no-referrer", path);
   }
@@ -284,6 +361,30 @@ test("list conviction persists across the log, round progress, Rank, undo and ex
   assert.equal(undo.progress.round.complete, false);
 });
 
+test("archiving removes an open duel from both queues and keeps the original duel and vote history", async () => {
+  const c = client();
+  const id = "demo-retry-copy";
+  const path = `/api/duels/${id}`;
+  assert.equal((await c.post(`${path}/vote`, { winner_slot: "A" })).status, 201);
+  const votes = () => c.sql("SELECT * FROM duel_votes WHERE duel_id = ?", id);
+  const before = votes();
+  assert.equal((await c.get("/api/decks")).json.decks.some((deck) => deck.duel === id), true);
+
+  const archived = await c.post(`${path}/archive`);
+  assert.equal(archived.status, 200);
+  assert.match(archived.json.archived_at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal((await c.post(`${path}/archive`)).json.archived_at, archived.json.archived_at);
+  assert.equal((await c.get("/api/decks")).json.decks.some((deck) => deck.duel === id), false);
+  assert.equal((await c.get("/api/duels")).json.duels.some((duel) => duel.id === id), false);
+  const direct = (await c.get(path)).json;
+  assert.equal(direct.archived_at, archived.json.archived_at);
+  assert.equal(direct.can_settle, false);
+  assert.equal(direct.my_vote, "A");
+  assert.deepEqual(votes(), before);
+  assert.equal((await c.post(`${path}/vote`, { winner_slot: "B" }, { judge: "reader" })).status, 409);
+  assert.equal((await c.post(`${path}/settle`)).status, 409);
+});
+
 test("GET /api/flows traces deck votes (judge kind, side, winner) and only settled duels", async () => {
   const c = client();
   const { pair } = (await c.get(`${LENS}/pair`)).json;
@@ -335,7 +436,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0012 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0012 databases", async () => {
+test("migrations 0005..0013 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0013 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -351,17 +452,17 @@ test("migrations 0005..0012 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql"]);
 
-  // (b) Fresh D1 applying 0001..0012 from scratch.
+  // (b) Fresh D1 applying 0001..0013 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0012", upgraded], ["fresh 0001..0012", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0013", upgraded], ["fresh 0001..0013", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();

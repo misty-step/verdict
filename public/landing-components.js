@@ -10,12 +10,11 @@ export function node(tag, attributes = {}, ...children) {
   return element;
 }
 
-export function armCards(arms) {
+export function armCards(arms, renderContent = (payload) => [node("h3", {}, payload.title), node("p", { class: "vx-arm-body" }, payload.body)]) {
   return node("div", { class: "vx-arms" }, arms.map(({ slot, label, payload, manifest, role }) =>
     node("article", { class: "vx-arm", "data-slot": slot },
       node("p", { class: "vx-arm-label" }, label, role ? ` · ${role}` : ""),
-      node("h3", {}, payload.title),
-      node("p", { class: "vx-arm-body" }, payload.body),
+      renderContent(payload, label),
       manifest ? node("details", { class: "vx-provenance" },
         node("summary", {}, "Builder provenance"),
         node("dl", {}, [

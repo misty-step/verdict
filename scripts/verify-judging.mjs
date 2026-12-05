@@ -23,20 +23,24 @@ const errors = { console: [], page: [], request: [], http: [], csp: [] };
 let brokenImages = 0;
 let horizontalOverflow = 0;
 let maxVideoDrift = 0;
-let viewportRuns = 0;
+const viewportMetrics = [];
 const recordings = [];
 
-function arm(kit, title, prompt) {
+function arm(kit, title, prompt, legacy) {
   const root = `/brand-kits/${kit}`;
-  return { builder_family: "example", factors: { prompt }, payload: { title, body: "Review the offer, hierarchy and motion.",
-    brand_kit: { hero_desktop: `${root}/hero-desktop.webp`, hero_mobile: `${root}/hero-mobile.webp`, motion: `${root}/motion.mp4` },
-  } };
+  const desktop = `${root}/hero-desktop.webp`;
+  const mobile = `${root}/hero-mobile.webp`;
+  const video = `${root}/motion.mp4`;
+  const payload = legacy ? { title, body: `![Desktop preview](${desktop}) ${video}`, links: [mobile] }
+    : { title, media: { desktop, mobile, video, images: [`${root}/mid-desktop.webp`], preview_url: desktop } };
+  return { builder_family: "example", factors: { prompt }, payload };
 }
 
 async function fixture(title) {
   const response = await fetch(server.url + "/api/duels", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, lane: "human", varied_factor: "prompt",
-      arm_a_manifest: arm("warp", "Candidate A", "brief-one"), arm_b_manifest: arm("flexport", "Candidate B", "brief-two"),
+    body: JSON.stringify({ title, varied_factor: "prompt",
+      arm_a_manifest: arm("mistystep-arm-a", "Candidate A", "brief-one", false),
+      arm_b_manifest: arm("mistystep-arm-b", "Candidate B", "brief-two", true),
     }),
   });
   assert.equal(response.status, 201);
@@ -74,6 +78,7 @@ async function run({ width, height, theme, record, first, second }) {
     console.error(`CSP: ${event.violatedDirective} ${event.blockedURI}`);
   }));
   const page = await ctx.newPage();
+  page.setDefaultTimeout(7500);
   const video = page.video();
   page.on("console", (message) => {
     if (message.type() === "error") errors[message.text().startsWith("CSP:") ? "csp" : "console"].push(message.text());
@@ -98,7 +103,7 @@ async function run({ width, height, theme, record, first, second }) {
     await page.screenshot({ path: join(out, name) });
   };
   const stage = page.locator("#stage");
-  const input = page.getByRole("textbox", { name: "Taste note" });
+  const input = page.locator("#note-input");
   const progress = page.locator("#progress-line");
   const press = (key) => page.keyboard.press(key);
   try {
@@ -108,23 +113,45 @@ async function run({ width, height, theme, record, first, second }) {
     await stage.locator(".duel-card").last().waitFor();
     await inspect(page);
     const initialProgress = await progress.textContent();
-    assert.match(initialProgress, /^\d+ \/ \d+ duels remaining$/);
-    if (theme === "light") await shot(phone ? "judge-mobile-390.png" : "judge-desktop-light.png");
+    assert.match(initialProgress, /^\d+ \/ \d+ remaining$/);
+    assert.equal(await page.locator(".taste-chip, .taste-chips, #legend kbd").count(), 0);
+    assert.equal(await input.isVisible(), false);
+    await page.waitForFunction(() => {
+      const images = [...document.querySelectorAll(".duel-image img")];
+      const videos = [...document.querySelectorAll(".duel-video")];
+      return images.length === 2 && images.every((img) => img.naturalWidth > 0) &&
+        videos.length === 2 && videos.every((video) => video.readyState >= 2 && video.videoWidth > 0);
+    });
+    const dimensions = await stage.evaluate((element) => ({
+      screenshots: [...element.querySelectorAll("img")].map((image) => [image.naturalWidth, image.naturalHeight]),
+      clips: [...element.querySelectorAll("video")].map((video) => [video.videoWidth, video.videoHeight]),
+      sideBySide: new Set([...element.children].map((card) => card.offsetTop)).size === 1,
+    }));
+    assert.equal(dimensions.sideBySide, true);
+    assert.equal(await stage.locator(".duel-copy, .duel-links").count(), 0);
+    await press("Space");
+    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((v) => !v.paused && v.currentTime > 0.1));
+    await press("Space");
+    if (!phone) await shot(`calm-judge-desktop-${theme}.png`);
     await pause();
 
-    for (let index = 1; index <= 5; index++) {
-      await press(String(index));
-      assert.equal(await page.locator(".conviction button").nth(index - 1).getAttribute("aria-pressed"), "true");
-      assert.equal(await page.getByRole("button", { name: "Enter to submit" }).isVisible(), true);
-      assert.equal(await progress.textContent(), initialProgress);
-    }
     await press("m");
     await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].every((img) => img.src.endsWith("hero-mobile.webp")));
     await inspect(page);
+    dimensions.mobileScreenshots = await stage.locator("img").evaluateAll((images) =>
+      images.map((image) => [image.naturalWidth, image.naturalHeight]));
+    if (phone) await shot(theme === "light" ? "calm-judge-mobile-390.png" : "calm-judge-mobile-390-dark.png");
     await pause();
     await press("d");
     await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].every((img) => img.src.endsWith("hero-desktop.webp")));
     await inspect(page);
+
+    for (let index = 1; index <= 5; index++) {
+      await press(String(index));
+      assert.equal(await page.locator(".conviction button").nth(index - 1).getAttribute("aria-pressed"), "true");
+      assert.equal(await page.getByRole("button", { name: "Submit vote" }).isVisible(), true);
+      assert.equal(await progress.textContent(), initialProgress);
+    }
 
     await press("?");
     assert.equal(await page.locator("#keys-sheet:popover-open").count(), 1);
@@ -156,6 +183,12 @@ async function run({ width, height, theme, record, first, second }) {
     await pause();
     await press("Space");
     assert.ok(await page.locator(".duel-video").evaluateAll((videos) => videos.every((video) => video.paused)));
+    const videos = stage.locator("video");
+    assert.ok(await videos.evaluateAll((clips) => clips.every((clip) => clip.controls && clip.loop && clip.muted && clip.playsInline)));
+    await videos.first().evaluate((video) => video.play());
+    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((video) => !video.paused));
+    await videos.last().evaluate((video) => video.pause());
+    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((video) => video.paused));
 
     await press("2");
     await press("n");
@@ -166,7 +199,10 @@ async function run({ width, height, theme, record, first, second }) {
     await input.fill(note);
     await press("Escape");
     assert.equal(await input.inputValue(), note);
-    for (const tag of tags) await page.getByRole("button", { name: tag, exact: true }).click();
+    assert.equal(await input.isVisible(), false);
+    await page.getByRole("button", { name: "Edit note…" }).click();
+    assert.equal(await input.isVisible(), true);
+    await press("Escape");
     await pause();
     const scrollBefore = await page.evaluate(() => scrollY);
     const vote = page.waitForResponse((response) => response.url().endsWith(`/api/duels/${first}/vote`));
@@ -175,10 +211,10 @@ async function run({ width, height, theme, record, first, second }) {
     await page.waitForURL(`**/app/judge/duels/${second}`);
     await stage.locator(".duel-card").last().waitFor();
     assert.equal(await input.inputValue(), "");
-    assert.equal(await page.locator(".taste-chip[aria-pressed='true']").count(), 0);
+    assert.equal(await page.locator(".taste-chip").count(), 0);
     assert.equal(await page.evaluate(() => scrollY), scrollBefore);
     const [remaining, total] = initialProgress.match(/\d+/g).map(Number);
-    assert.equal(await progress.textContent(), `${remaining - 1} / ${total} duels remaining`);
+    assert.equal(await progress.textContent(), `${remaining - 1} / ${total} remaining`);
     await page.getByText("Edge Left recorded", { exact: true }).waitFor();
     await pause();
     await inspect(page);
@@ -191,6 +227,7 @@ async function run({ width, height, theme, record, first, second }) {
     await page.waitForLoadState("networkidle");
     await page.reload();
     await page.getByText(note, { exact: true }).waitFor();
+    await page.locator(".taste-frequency dt").filter({ hasText: "Clearer offer" }).waitFor();
     await inspect(page);
     if (!phone && theme === "light") await shot("analyze-taste-notes.png");
     await pause();
@@ -199,10 +236,12 @@ async function run({ width, height, theme, record, first, second }) {
     assert.equal(exportResponse.status(), 200);
     endpoints.set(exportsPath, new Set([200]));
     const exported = await exportResponse.json();
-    assert.deepEqual(exported.votes.find((entry) => entry.duel === first).taste_tags, tags);
+    assert.equal(exported.votes.find((entry) => entry.duel === first).taste_tags, undefined);
     assert.equal(exported.votes.find((entry) => entry.duel === first).taste_note, note);
-    assert.deepEqual(exported.taste_tag_summary[0], { tag: "Clearer offer", total: 1, verdicts: { left: 1 } });
-    viewportRuns++;
+    const historical = exported.votes.find((entry) => entry.taste_tags?.includes("Clearer offer"));
+    assert.deepEqual(historical.taste_tags, tags);
+    assert.deepEqual(exported.taste_tag_summary[0], { tag: "Clearer offer", total: 1, verdicts: { [historical.outcome]: 1 } });
+    viewportMetrics.push({ width, height, theme, critiquePills: 0, ...dimensions });
     console.log(`Pass ${label}`);
   } finally {
     await ctx.close();
@@ -211,6 +250,13 @@ async function run({ width, height, theme, record, first, second }) {
 }
 
 try {
+  const historical = await fixture("Which archived comparison gave clearer feedback?");
+  const historicalPath = `${server.url}/api/duels/${historical}`;
+  const post = (action, body) => fetch(`${historicalPath}/${action}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  assert.equal((await post("vote", { winner_slot: "A", taste_tags: tags })).status, 201);
+  assert.equal((await post("settle", {})).status, 200);
   const second = await fixture("Which page gives the clearer next step?");
   const first = await fixture("Which page makes the stronger first impression?");
   for (const theme of ["light", "dark"]) {
@@ -230,7 +276,7 @@ try {
   assert.equal(probe.streams[0].pix_fmt, "yuv420p");
   assert.ok(header.includes("moov") && (!header.includes("mdat") || header.indexOf("moov") < header.indexOf("mdat")));
   const metrics = {
-    chrome: browser.version(), headed: process.argv.includes("--headed"), viewportRuns,
+    chrome: browser.version(), headed: process.argv.includes("--headed"), viewportRuns: viewportMetrics.length, viewports: viewportMetrics,
     errors: Object.fromEntries(Object.entries(errors).map(([key, value]) => [key, value.length])),
     brokenImages, horizontalOverflow, maxVideoDrift,
     endpoints: Object.fromEntries([...endpoints].map(([path, codes]) => [path, [...codes]])),

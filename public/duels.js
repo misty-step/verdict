@@ -1,3 +1,4 @@
+import { duelClip, duelScreenshot, motionVideo, syncVideoControls } from "./app-kit.js";
 import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const lanes = ["human", "frontier_agent"];
@@ -74,7 +75,17 @@ export async function showDuels(panel, api, session, selection) {
       Object.keys(seatFamilies).map((model) => node("option", { value: model }, model))) : null;
     const frontier = duel.lane === "frontier_agent";
     const canVote = frontier ? seats || session.frontier_seat : !session.frontier_seat;
-    const cards = armCards(duel.arms);
+    const cards = armCards(duel.arms, (payload, label) => {
+      const screenshot = duelScreenshot(payload, "hero");
+      const video = duelClip(payload);
+      if (!screenshot && !video) return [node("h3", {}, payload.title), node("p", { class: "vx-arm-body" }, payload.copy ?? payload.body)];
+      return [
+        /^build result$/i.test(payload.title.trim()) ? null : node("h3", {}, payload.title),
+        screenshot ? node("img", { class: "duel-image", src: screenshot, alt: `${label} screenshot` }) : null,
+        video ? motionVideo(video, { label: `${label} walkthrough`, className: "duel-video" }) : null,
+      ];
+    });
+    syncVideoControls(cards);
     const highlight = (slot) => {
       for (const card of cards.children) card.classList.toggle("vx-chosen", card.dataset.slot === slot || slot === "tie");
     };

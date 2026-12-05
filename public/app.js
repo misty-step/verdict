@@ -2,8 +2,8 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, api, chevronDownIcon, enc, expandIcon, externalIcon, h, keyCap, liveLink, mediaNode, mediaTabs, metadataRows,
-  motionVideo, nextIcon, playIcon, plural, presentation, prevIcon, reduceMotion, siteHost, specimenRow, store, swatchEl, toggleSyncedVideos,
+  $, announce, api, chevronDownIcon, darkPreviews, duelClip, duelScreenshot, enc, expandIcon, externalIcon, h, keyCap, liveLink, mediaNode, mediaTabs, metadataRows, proxyMediaUrl,
+  motionVideo, nextIcon, playIcon, plural, presentation, prevIcon, reduceMotion, siteHost, specimenRow, store, swatchEl, syncVideoControls, toggleSyncedVideos,
 } from "./app-kit.js";
 
 // Verdict cockpit. Three nouns (Entry · Deck · Vote), three verbs (Judge · Rank · Analyze).
@@ -25,6 +25,7 @@ const state = {
   pair: null,
   progress: null,
   legacyNote: "",
+  restoredTasteTags: undefined,
   choice: null,
   viewport: "hero",
   locked: false,
@@ -181,7 +182,7 @@ function renderBar() {
   }
   const chip = $("#judge-chip");
   if (state.session) {
-    chip.hidden = false;
+    chip.hidden = state.view === "judge";
     chip.textContent = state.session.frontier_seat ? "Frontier judge" : "Human judge";
     chip.title = `Signed in as ${state.session.judge}`;
   }
@@ -192,7 +193,7 @@ function renderDeckStrip() {
   const bar = $("#deck-strip");
   const track = $("#deck-strip-track");
   const decks = state.view === "rank" && !state.duelId ? rankingDecks() : state.decks;
-  const show = ["judge", "rank"].includes(state.view) && decks.length > 0;
+  const show = ["judge", "rank"].includes(state.view) && !(state.view === "judge" && state.duelId) && decks.length > 0;
   bar.hidden = !show;
   if (!show) { track.replaceChildren(); return; }
   track.replaceChildren(...decks.map((d) => {
@@ -292,18 +293,16 @@ const CHOICES = {
 
 function buildJudge() {
   const noteInput = h("input", { id: "note-input", type: "text", maxlength: "280", autocomplete: "off", enterkeyhint: "done",
-    "aria-label": "Taste note", placeholder: "Why? (feeds next-gen Twincast)" });
-  const chips = (state.session.taste_tags ?? []).map((tag) => h("button", {
-    class: "taste-chip", type: "button", "data-tag": tag, "aria-pressed": "false",
-    onclick: (e) => e.currentTarget.setAttribute("aria-pressed", String(e.currentTarget.getAttribute("aria-pressed") !== "true")),
-  }, tag));
-  const tasteBar = h("form", { class: "taste-bar", "aria-label": "Taste signal", onsubmit: (e) => {
+    "aria-label": "Taste note", placeholder: "Taste note" });
+  const tasteBar = h("form", { class: "taste-bar", id: "taste-bar", hidden: true, onsubmit: (e) => {
     e.preventDefault();
-    noteInput.blur();
     if (state.choice) choose(CHOICES[state.choice]);
-  } }, noteInput, h("div", { class: "taste-chips", role: "group", "aria-label": "Critique tags" }, ...chips));
+    else noteInput.blur();
+  } }, noteInput);
+  const noteButton = h("button", { class: "note-toggle", type: "button", "aria-controls": "taste-bar",
+    "aria-expanded": "false", "aria-keyshortcuts": "N", onclick: () => showNote(tasteBar.hidden, true) }, "Add note…");
   noteInput.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); noteInput.blur(); }
+    if (e.key === "Escape") { e.preventDefault(); showNote(false, true); }
   });
 
   const viewportButtons = [["hero", "Desktop", "D"], ["mobile", "Mobile", "M"]].map(([mode, label, key]) =>
@@ -315,18 +314,18 @@ function buildJudge() {
   const zoom = h("button", { class: "pill media-action", type: "button", hidden: true, "aria-keyshortcuts": "Z",
     onclick: () => openComparison() }, expandIcon(), "Zoom");
   const submit = h("button", { type: "button", class: "submit-choice", hidden: true,
-    onclick: () => state.choice && choose(CHOICES[state.choice]) }, keyCap("Enter"), " to submit");
+    onclick: () => state.choice && choose(CHOICES[state.choice]) }, "Submit vote");
   const barButton = (action, label, key, extra = "", keys = key.toUpperCase()) => h("button", {
     type: "button", class: `act act-${action}${extra}`, "data-action": action, onclick: () => act(action), ...(action in CHOICES ? { "aria-pressed": "false" } : {}),
     "aria-keyshortcuts": keys,
-  }, h("span", {}, label), keyCap(key));
+  }, label);
   const conviction = h("div", { class: "conviction", role: "group", "aria-label": "Conviction" },
     ...Object.entries(CHOICES).filter(([id]) => id !== "tie").map(([id, c]) => barButton(id, c.label, c.number, " choice", c.keys)));
   const extras = h("div", { class: "vote-extras" },
     barButton("tie", CHOICES.tie.label, "t"),
     barButton("undo", "Undo", "u", " list-action"),
     barButton("skip", "Skip", "s", " list-action"),
-    submit);
+    noteButton, submit);
 
   const view = h("section", { class: "judge", "aria-labelledby": "question" },
     h("header", { class: "prompt" },
@@ -342,11 +341,11 @@ function buildJudge() {
       h("p", { class: "error-line", id: "error-line", role: "alert", hidden: true })),
     h("div", { class: "stage", id: "stage", role: "group", "aria-labelledby": "question" }),
     h("footer", { class: "choice-bar", id: "legend", role: "toolbar", "aria-label": "Vote" },
-      tasteBar, conviction, extras,
+      conviction, extras, tasteBar,
       h("p", { class: "legend-ack", id: "legend-ack", "aria-hidden": "true" })));
   main.replaceChildren(view);
   els = {
-    view, kicker: $("#deck-kicker"), question: $("#question"), stage: $("#stage"), noteInput, chips, viewportButtons, viewport, play, zoom, submit,
+    view, kicker: $("#deck-kicker"), question: $("#question"), stage: $("#stage"), noteInput, noteButton, tasteBar, viewportButtons, viewport, play, zoom, submit,
     error: $("#error-line"), legend: $("#legend"), ack: $("#legend-ack"), progress: $("#progress-line"),
     progressBar: $("#progress-bar"), options: $("#judge-options"),
   };
@@ -393,8 +392,8 @@ async function showDuelJudge(id, guard) {
     const judged = Boolean(duel.my_vote);
     state.progress = { round: { judged: Number(judged), target: 1, complete: judged, label: judged ? "Vote recorded" : "Blind comparison" } };
     renderProgress();
-    if (duel.status !== "open") {
-      return renderComplete(duel.status === "settled" ? "This duel has been settled." : "This duel is closed.");
+    if (duel.archived_at || duel.status !== "open") {
+      return renderComplete(duel.archived_at ? "This duel is archived." : duel.status === "settled" ? "This duel has been settled." : "This duel is closed.");
     }
     if (judged) return renderComplete("Your vote is recorded. The builders stay hidden until settlement.");
     const frontier = duel.lane === "frontier_agent";
@@ -439,7 +438,8 @@ function renderComplete(message, pair = null) {
   const next = state.decks.find((d) => (state.duelId ? d.duel !== state.duelId : d.list !== state.listId) &&
     awaitingRound(d) && d.canJudge !== false);
   const rank = state.duelId ? duelPath(state.duelId, "rank") : rankPath(deck.list, deck.lens);
-  const heading = h("h2", { tabindex: "-1" }, state.duel && state.duel.status !== "open" && !state.duel.my_vote ? "Duel closed" : "Round complete");
+  const closed = state.duel && (state.duel.archived_at || (state.duel.status !== "open" && !state.duel.my_vote));
+  const heading = h("h2", { tabindex: "-1" }, closed ? "Duel closed" : "Round complete");
   els.stage.replaceChildren(h("section", { class: "round-complete" },
     heading, h("p", {}, message),
     h("div", { class: "deck-actions" },
@@ -606,7 +606,7 @@ function cardEl(item, side) {
     ? h("div", { class: "entry-face" },
       h("div", { class: "media-frame", "data-tab": "hero" },
         h("button", { class: "media-open", type: "button", "aria-label": `Expand ${item.title} preview`, onclick: (e) => { e.stopPropagation(); openComparison(); } },
-          h("img", { class: "media-img", src: item.preview, alt: `${item.title} preview`, decoding: "async", draggable: "false" }))))
+          h("img", { class: "media-img", src: proxyMediaUrl(item.preview), alt: `${item.title} preview`, decoding: "async", draggable: "false" }))))
     : h("div", { class: "entry-face is-text", "aria-hidden": "true" }, h("span", { class: "text-face" }, item.title));
   const hasDrawer = Boolean(item.url || rows.length || (item.body && item.body.length > 140));
   const drawer = hasDrawer ? buildDrawer({
@@ -668,18 +668,14 @@ export function openLightbox(item, tab) {
 
 function screenshot(item, mode, fallback = true) {
   if (item.brandKit) return item.brandKit.media[mode] || (fallback ? item.brandKit.media.hero : null);
-  const links = item.links?.filter((link) => link.kind === "image") ?? [];
-  const mobile = links.find((link) => /\bmobile\b/i.test(link.label) || /[-_/]mobile(?:[.\-_/]|$)/i.test(link.href));
-  const desktop = links.find((link) => /\bdesktop preview\b/i.test(link.label)) ?? links.find((link) => link !== mobile);
-  if (mode === "mobile") return mobile?.href ?? (fallback ? desktop?.href ?? item.preview : null);
-  return desktop?.href ?? item.preview ?? (fallback ? mobile?.href : null);
+  return duelScreenshot(item, mode, fallback);
 }
 
 function comparisonImages(mode = state.viewport) {
   if (!state.pair) return [];
   return Object.entries(state.pair).flatMap(([side, item]) => {
     const src = screenshot(item, mode);
-    return src ? [{ src, side, title: item.title }] : [];
+    return src ? [{ src, side }] : [];
   });
 }
 
@@ -689,9 +685,9 @@ function openComparison(mode = state.viewport) {
   const lb = lightbox ?? buildLightbox();
   lb.tabs.hidden = true;
   lb.tabs.replaceChildren();
-  lb.media.replaceChildren(...images.map(({ src, side, title }) =>
-    h("figure", {}, h("figcaption", {}, `${side === "left" ? "Left" : "Right"} · ${title}`),
-      h("img", { class: "lightbox-node", src, alt: `${title} screenshot`, decoding: "async" }))));
+  lb.media.replaceChildren(...images.map(({ src, side }) =>
+    h("figure", {}, h("figcaption", {}, `${side === "left" ? "Left" : "Right"}`),
+      h("img", { class: "lightbox-node", src: proxyMediaUrl(src), alt: `${side} screenshot`, decoding: "async" }))));
   lb.media.dataset.tab = images.length === 2 ? "comparison" : "hero";
   lb.caption.textContent = "Screenshot comparison";
   if (!lb.dialog.open) {
@@ -702,7 +698,7 @@ function openComparison(mode = state.viewport) {
 }
 
 function setViewport(mode) {
-  if (!state.pair || els.viewport.hidden) return;
+  if (!state.pair || (mode === "mobile" && els.viewport.hidden)) return;
   state.viewport = mode;
   for (const card of els.stage.children) card.showViewport?.(mode);
   for (const button of els.viewportButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
@@ -715,21 +711,24 @@ function hideMediaControls() {
 function duelCard(arm, side) {
   const titleId = `card-title-${side}`;
   const links = arm.links ?? [];
-  const imageSrc = screenshot(arm, state.viewport);
-  const image = imageSrc ? h("img", { src: imageSrc, alt: `${arm.title} screenshot`, decoding: "async" }) : null;
-  const clip = links.find((link) => link.kind === "video");
-  const copy = arm.copy ?? arm.body;
-  const card = h("article", { class: "card entry duel-card", "data-side": side, "data-item": arm.id, "aria-labelledby": titleId },
+  const imageSrc = proxyMediaUrl(screenshot(arm, state.viewport));
+  const image = imageSrc ? h("img", { src: imageSrc, alt: `${side === "left" ? "Left" : "Right"} screenshot`, decoding: "async" }) : null;
+  const clip = duelClip(arm);
+  const visual = Boolean(image || clip);
+  const sideName = side === "left" ? "Left" : "Right";
+  const title = visual && /^build result$/i.test(arm.title.trim()) ? null : arm.title;
+  const copy = visual ? "" : (arm.copy ?? arm.body);
+  const card = h("article", { class: "card entry duel-card", "data-side": side, "data-item": arm.id, "aria-labelledby": title ? titleId : null, "aria-label": title ? null : sideName },
     h("div", { class: "entry-meta" }, h("div", { class: "entry-id" },
-      h("span", { class: "entry-side" }, side === "left" ? "Left" : "Right"),
-      h("h2", { class: "card-title", id: titleId }, arm.title))),
-    image ? h("button", { class: "duel-image", type: "button", "aria-label": `Zoom ${arm.title} screenshot`,
+      h("span", { class: "entry-side" }, sideName),
+      title ? h("h2", { class: "card-title", id: titleId }, title) : null)),
+    image ? h("button", { class: "duel-image", type: "button", "aria-label": `Zoom ${sideName.toLowerCase()} screenshot`,
       onclick: () => openComparison() }, image) : null,
-    clip ? motionVideo(clip.href, { label: `${arm.title} · ${clip.label}`, poster: screenshot(arm, "hero"), className: "duel-video", preload: "auto" }) : null,
+    clip ? motionVideo(clip, { label: `${sideName} walkthrough`, poster: screenshot(arm, "hero"), className: "duel-video", preload: "auto" }) : null,
     copy ? h("p", { class: "duel-copy" }, copy) : null,
-    links.length ? h("div", { class: "duel-links" }, ...links.map((link) => liveLink(link.href, link.label))) : null);
+    !visual && links.length ? h("div", { class: "duel-links" }, ...links.map((link) => liveLink(link.href, link.label))) : null);
   if (image) card.showViewport = (mode) => {
-    const src = screenshot(arm, mode);
+    const src = proxyMediaUrl(screenshot(arm, mode));
     if (image.getAttribute("src") !== src) image.src = src;
     image.classList.toggle("is-mobile", Boolean(mode === "mobile" && screenshot(arm, mode, false)));
   };
@@ -744,10 +743,11 @@ function showPair(pair, motion = "arrive", canVote = true) {
   els.stage.className = `stage${visual ? " is-visual" : " is-text"}`;
   const render = state.duelId ? duelCard : (item, side) => (item.brandKit ? dossierEl(item, side) : cardEl(item, side));
   els.stage.replaceChildren(render(pair.left, "left"), render(pair.right, "right"));
+  if (state.duelId) syncVideoControls(els.stage);
   els.viewport.hidden = ![pair.left, pair.right].some((item) => screenshot(item, "mobile", false));
   els.play.hidden = !els.stage.querySelector("video");
   els.zoom.hidden = !comparisonImages().length;
-  if (!els.viewport.hidden) setViewport(state.viewport);
+  setViewport(els.viewport.hidden ? "hero" : state.viewport);
   if (motion && !reduceMotion.matches) els.stage.classList.add(motion);
   state.shownAt = performance.now();
   state.locked = !canVote || Boolean(motion && !reduceMotion.matches);
@@ -770,7 +770,7 @@ function renderProgress() {
   const remaining = duels?.length ? duels.filter((d) => d.unjudged).length : state.progress?.pairs?.remaining ?? Math.max(0, target - round.judged);
   els.progressBar.max = target;
   els.progressBar.value = target - remaining;
-  els.progress.textContent = `${remaining} / ${target} ${duels ? "duels" : "pairs"} remaining`;
+  els.progress.textContent = `${remaining} / ${target} remaining`;
 }
 
 function acknowledge(text, ms = 2400) {
@@ -799,14 +799,21 @@ function stageChoice(choice) {
 
 function resetTaste() {
   state.legacyNote = "";
+  state.restoredTasteTags = undefined;
   els.noteInput.value = "";
-  for (const chip of els.chips) chip.setAttribute("aria-pressed", "false");
+  showNote(false);
   stageChoice(null);
 }
 
+function showNote(open, focus = false) {
+  els.tasteBar.hidden = !open;
+  els.noteButton.setAttribute("aria-expanded", String(open));
+  els.noteButton.textContent = open ? "Hide note" : els.noteInput.value.trim() ? "Edit note…" : "Add note…";
+  if (focus) (open ? els.noteInput : els.noteButton).focus({ preventScroll: true });
+}
+
 function tastePayload() {
-  const taste_tags = els.chips.filter((chip) => chip.getAttribute("aria-pressed") === "true").map((chip) => chip.dataset.tag);
-  return { taste_note: els.noteInput.value.trim() || undefined, taste_tags: taste_tags.length ? taste_tags : undefined };
+  return { taste_note: els.noteInput.value.trim() || undefined, taste_tags: state.restoredTasteTags };
 }
 
 function toggleDrawers() {
@@ -917,8 +924,9 @@ async function undo() {
     hideError();
     showPair({ left: res.restored.left, right: res.restored.right }, "return");
     state.legacyNote = res.restored.note;
+    state.restoredTasteTags = res.retracted.taste_tags;
     els.noteInput.value = res.retracted.taste_note ?? "";
-    for (const chip of els.chips) chip.setAttribute("aria-pressed", String(res.retracted.taste_tags?.includes(chip.dataset.tag) ?? false));
+    showNote(Boolean(els.noteInput.value));
     state.progress = res.progress;
     renderProgress();
     acknowledge("Vote retracted — the log keeps both records");
@@ -968,7 +976,7 @@ function act(action) {
   }
   if (action === "undo") return undo();
   if (action === "skip") return skip();
-  if (action === "note" && state.pair && !els.legend.hidden) return els.noteInput.focus({ preventScroll: true });
+  if (action === "note" && state.pair && !els.legend.hidden) return showNote(true, true);
   if (action === "desktop") return setViewport("hero");
   if (action === "mobile") return setViewport("mobile");
   if (action === "zoom") return openComparison();
@@ -998,7 +1006,18 @@ const inTextField = (target) => target instanceof Element && Boolean(target.clos
 
 function onKeyDown(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (inTextField(e.target) || lightbox?.dialog.open) return;
+  if (inTextField(e.target)) return;
+  if (lightbox?.dialog.open) {
+    if (e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      lightbox.dialog.close();
+    } else if (lightbox.tabs.hidden && !els.viewport.hidden && /^[dm]$/i.test(e.key)) {
+      e.preventDefault();
+      setViewport(e.key.toLowerCase() === "m" ? "mobile" : "hero");
+      openComparison();
+    }
+    return;
+  }
   if (e.key === "?") {
     e.preventDefault();
     if (!e.repeat) $("#keys-sheet").togglePopover();
@@ -1018,7 +1037,7 @@ function onKeyDown(e) {
   const action = e.key === "Enter" && state.choice ? "submit"
     : e.shiftKey && e.key === "ArrowLeft" ? "clear-left"
     : e.shiftKey && e.key === "ArrowRight" ? "clear-right" : KEYMAP[e.key];
-  if (!action || (e.key === " " && (!state.pair || els.play.hidden || e.target.closest?.(".taste-chip")))) return;
+  if (!action || (e.key === " " && (!state.pair || els.play.hidden))) return;
   // Claimed in the capture phase: a focused <video> (seek/play) or button never sees a judging key.
   e.preventDefault();
   e.stopPropagation();
@@ -1035,7 +1054,7 @@ function onKeyDown(e) {
 
 function onKeyUp(e) {
   if (e.key !== " " || state.view !== "judge" || !state.pair || !els || els.play.hidden || lightbox?.dialog.open) return;
-  if (e.target instanceof HTMLMediaElement || (e.target instanceof HTMLButtonElement && !e.target.matches(".taste-chip"))) {
+  if (e.target instanceof HTMLMediaElement || e.target instanceof HTMLButtonElement) {
     e.preventDefault();
   }
 }
@@ -1278,8 +1297,16 @@ function wire() {
   window.addEventListener("popstate", () => route());
   window.addEventListener("hashchange", () => { if (location.hash && location.hash !== "#import") route(); });
   for (const k of document.querySelectorAll("#keys-sheet kbd")) if (["←", "→", "↓"].includes(k.textContent)) k.replaceWith(keyCap(k.textContent));
-  // Re-draw theme-dependent SVG (Analyze) when the theme cycles.
-  document.addEventListener("verdict:theme", () => { if (state.view === "analyze") route(); });
+  // Refresh theme-specific charts and desktop screenshots.
+  const refreshTheme = () => {
+    if (state.view === "analyze") route();
+    if (state.view === "judge" && state.duelId && state.pair) {
+      setViewport(state.viewport);
+      if (lightbox?.dialog.open) openComparison();
+    }
+  };
+  document.addEventListener("verdict:theme", refreshTheme);
+  darkPreviews.addEventListener("change", refreshTheme);
 }
 
 async function boot() {
