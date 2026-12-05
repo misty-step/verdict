@@ -185,8 +185,6 @@ kbd svg { width: 12px; height: 12px; }
 .round-complete p { color: var(--soft); }
 .duel-card { min-width: 0; padding-bottom: 14px; }
 .duel-copy { padding: 8px 16px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); }
-.duel-image, .duel-video { display: block; width: calc(100% - 32px); margin: 0 16px 10px; }
-.duel-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .duel-links { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 0 16px; }
 .duel-links a { overflow-wrap: anywhere; }
 .deck-tab-name { overflow: hidden; text-overflow: ellipsis; max-width: 26ch; white-space: nowrap; }
@@ -195,12 +193,26 @@ kbd svg { width: 12px; height: 12px; }
 .progress-line { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .progress-pill { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 6px 9px; border-radius: 999px; background: var(--wash); color: var(--cobalt-ink); }
 
-.stage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; min-height: 320px; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; width: min(100%, 1040px); margin-inline: auto; }
+.stage.is-mobile-preview, .vx-comparison .vx-arms.is-mobile-preview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.judge-preview { margin-inline: 10px; }
+.judge-media { position: relative; background: var(--well); border-radius: var(--r-sm); overflow: hidden; }
+.judge-visual, .judge .comparison-card .media-img { display: block; width: 100%; height: auto; object-fit: contain; }
+.judge-media-tools { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 4px; }
+.judge-media-tools button { min-height: 30px; padding: 0 8px; border-radius: 999px; background: rgb(16 20 28 / 82%); color: white; font-size: 12px; }
+@media (hover: hover) {
+  .judge-media-tools { opacity: 0; }
+  .judge-media:hover .judge-media-tools, .judge-media:focus-within .judge-media-tools { opacity: 1; }
+}
+.judge .entry-face:not(.is-text) { aspect-ratio: auto; }
+.judge .entry-face .media-frame { position: relative; }
+.judge .prompt { width: min(100%, 1040px); margin-inline: auto; }
+.judge-back { display: none; }
 .stage.arrive > .card { animation: arrive 380ms var(--ease) both; }
 .stage.arrive > .card + .card { animation-delay: 50ms; }
 .stage.return > .card { animation: arrive 380ms var(--ease) reverse both; animation-direction: normal; }
 @keyframes arrive { from { opacity: 0; transform: translateY(10px) scale(.99); } }
-.stage-loading { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.stage-loading { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr; gap: 14px; }
 .stage-loading span { aspect-ratio: 16 / 10; border-radius: var(--r-lg); background: var(--well); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
 
@@ -232,17 +244,6 @@ kbd svg { width: 12px; height: 12px; }
 .carousel-dots { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px 8px; border-radius: 999px; background: rgb(16 20 28 / 45%); }
 .carousel-dot { width: 7px; height: 7px; border-radius: 50%; background: rgb(255 255 255 / 45%); transition: width 200ms var(--ease), background-color 200ms ease; }
 .carousel-dot[aria-current] { width: 18px; border-radius: 999px; background: #fff; }
-.motion-pip {
-  position: absolute; right: 12px; bottom: 12px; width: 28%; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden;
-  border: 2px solid #fff; box-shadow: 0 12px 28px -10px rgb(0 0 0 / 55%); background: #000; transition: transform 240ms var(--ease);
-}
-.motion-pip:hover { transform: scale(1.04); }
-.pip-video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-.pip-label {
-  position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px;
-  background: rgb(16 20 28 / 70%); color: #fff; font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em;
-}
-.pip-label svg { width: 9px; height: 9px; }
 .entry-meta { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; }
 .entry-id { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .entry-side { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--soft); }
@@ -505,12 +506,9 @@ kbd svg { width: 12px; height: 12px; }
   .stage-loading { grid-template-columns: minmax(0, 1fr); }
   .card-title { font-size: 24px; }
   .entry-meta { padding: 12px; }
-  .motion-pip { width: 34%; }
   .media-tab { padding: 0 9px; font-size: 11px; min-height: 28px; }
   .face-tools .carousel-step { display: none; }
-  .duel-judge .stage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .duel-card .entry-meta, .duel-copy, .duel-links { padding-inline: 10px; }
-  .duel-image, .duel-video { width: calc(100% - 20px); margin-inline: 10px; }
   .choice-bar { bottom: 8px; gap: 3px; padding: 5px; }
   .conviction { gap: 3px; }
   .choice-bar .act.choice { min-height: 44px; padding: 4px; font-size: 12px; line-height: 1.1; }
@@ -548,8 +546,6 @@ kbd svg { width: 12px; height: 12px; }
 .viewport-choice, .media-action { min-height: 30px; border-radius: 999px; padding: 0 11px; font-size: 13px; }
 .viewport-choice[aria-pressed="true"] { background: var(--surface); color: var(--cobalt-ink); }
 .media-action svg { width: 14px; height: 14px; }
-.duel-image { cursor: zoom-in; aspect-ratio: 16 / 9; background: var(--well); border-radius: var(--r-sm); overflow: hidden; }
-.duel-video { aspect-ratio: 16 / 9; object-fit: contain; border-radius: var(--r-sm); background: var(--well); }
 .duel-judge { gap: 12px; }
 .duel-judge .question { font-size: clamp(26px, 3vw, 40px); overflow-wrap: anywhere; }
 .duel-judge .card-title { font-size: clamp(17px, 2vw, 25px); overflow-wrap: anywhere; }
@@ -582,20 +578,13 @@ kbd svg { width: 12px; height: 12px; }
 .taste-notes li { padding: 8px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
 
 @media (min-width: 760px) {
-  .judge .dossier .entry-face { max-height: min(34vh, 380px); }
   .duel-card .entry-meta { padding-block: 12px; }
-  .duel-image { height: clamp(230px, 40svh, 520px); }
-  .duel-video { height: clamp(110px, 16svh, 220px); }
-  .duel-card:not(:has(.duel-image)) .duel-video { height: clamp(230px, 40svh, 520px); }
 }
 @media (max-width: 759.98px) {
   .bar-tools { gap: 4px; }
   .keys-sheet { inset-inline-end: 12px; }
   .judge .prompt-meta { gap: 8px; }
   .duel-card .entry-id { display: grid; gap: 4px; }
-  .duel-judge .stage { min-height: 0; gap: 8px; }
-  .duel-card .duel-image { aspect-ratio: 4 / 3; }
-  .duel-card .duel-image:has(.is-mobile) { aspect-ratio: 3 / 5; }
 }
 @media (prefers-reduced-motion: reduce) {
   .stage.arrive > .card, .stage.return > .card { animation: none; }
@@ -608,3 +597,23 @@ kbd svg { width: 12px; height: 12px; }
 .initiative-rank .item-text { min-width: 0; overflow-wrap: anywhere; }
 .rank-provenance { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--soft); font-size: .8rem; }
 .rank-cost { border: 1px solid var(--hair); border-radius: 999px; padding: 1px 6px; white-space: nowrap; }
+
+.rank-record, .promotion-control { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.promotion-callout { color: var(--soft); margin-bottom: 12px; }
+.promotion-control { margin-top: 6px; }
+.promotion-badge { border-radius: 999px; padding: 3px 8px; background: var(--well); color: var(--ink); font-size: 12px; }
+.promotion-badge[data-status="ship_ready"] { background: var(--wash); color: var(--cobalt-ink); }
+.promotion-control select { min-height: 30px; max-width: 100%; font-size: 12px; }
+.vx-comparison .vx-arms { grid-template-columns: minmax(0, 1fr); width: min(100%, 1040px); margin-inline: auto; }
+
+@media (max-width: 640px) {
+  .focused-judge .deck-strip, .focused-judge .bar, .focused-judge .cockpit-strip { display: none; }
+  .judge { padding: 10px; }
+  .judge-back { display: inline-flex; align-items: center; min-height: 36px; white-space: nowrap; font-size: 13px; }
+  .judge-context { gap: 6px; }
+  .judge-context .eyebrow { flex: 1; min-width: 0; text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
+  .judge #judge-options { margin-inline-start: auto; }
+  .duel-judge .question { font-size: 24px; }
+  .judge .choice-bar { position: relative; bottom: auto; }
+  .rank .item-text { min-width: 0; overflow-wrap: anywhere; }
+}

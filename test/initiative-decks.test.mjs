@@ -124,6 +124,37 @@ test("initiative API validates ingest, keeps Elo votes scoped and reveals proven
   assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM votes WHERE list_id = ?").get(id).n, 3);
 });
 
+test("promotion writes are scoped to a list item and persist in rank until reset", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const send = async (path, body) => {
+    const response = await handle(new Request(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+    return { status: response.status, data: await response.json() };
+  };
+  assert.equal((await send(lists, input)).status, 201);
+  assert.equal((await send(`${deck}/items`, { candidates })).status, 201);
+  const itemId = candidates[0].id;
+  const path = `${deck}/items/${itemId}/promotion`;
+  const rank = async () => (await send(`${lens}/rank`)).data.rows;
+  assert.ok((await rank()).every((row) => row.promotion_status === null));
+  for (const status of ["evolve", "ship_ready", "hold", null]) {
+    assert.deepEqual(await send(path, { status }), {
+      status: 200, data: { ok: true, list_id: id, item_id: itemId, status },
+    });
+    const rows = await rank();
+    assert.equal(rows.find((row) => row.id === itemId).promotion_status, status);
+    assert.ok(rows.filter((row) => row.id !== itemId).every((row) => row.promotion_status === null));
+  }
+  assert.equal((await send(path, { status: "ship" })).status, 400);
+  assert.equal((await send(path, {})).status, 400);
+  assert.equal((await send(`${deck}/items/missing/promotion`, { status: "hold" })).status, 404);
+  assert.ok((await rank()).every((row) => row.promotion_status === null));
+});
+
 test("initiative ingest accepts Evoke-sized batches and its longer candidate prose", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
@@ -148,7 +179,7 @@ test("initiative ingest accepts Evoke-sized batches and its longer candidate pro
   assert.equal((await response.json()).rows.length, 30);
 });
 
-test("Chrome judges two initiative pairs and opens the revealed ranking without overflow", async (t) => {
+test("Chrome compares adaptive media and persists rank promotion without overflow", async (t) => {
   const assets = assetsFromDir(fileURLToPath(new URL("../public", import.meta.url)).replace(/\/$/, ""));
   const ranged = [];
   const server = await startServer({ port: 0, vars: {
@@ -171,7 +202,7 @@ test("Chrome judges two initiative pairs and opens the revealed ranking without 
   browser = await chromium.launch({ channel: "chrome", headless: true });
   t.diagnostic(`Chrome ${browser.version()}`);
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
@@ -184,31 +215,62 @@ test("Chrome judges two initiative pairs and opens the revealed ranking without 
       `[data-deck="${id}/default"] .deck-covers img`);
     await noOverflow();
     await card.getByRole("link", { name: "Judge" }).click();
-    await page.getByText("Round 1 · 0 / 8 pairs").waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].filter((img) => img.naturalWidth).length === 2);
-    assert.equal(await page.locator(".taste-tag, .taste-tags, .tag-pill").count(), 0);
+    await page.getByText("Round 1 · 0/8").waitFor();
+    await page.waitForFunction(() => {
+      const videos = [...document.querySelectorAll("#stage video")];
+      return videos.length === 2 && videos.every((video) => video.readyState >= video.HAVE_METADATA && video.videoWidth > 0 && !video.paused);
+    });
+    const cards = page.locator("#stage .card");
+    assert.deepEqual(await cards.locator(".entry-side").allTextContents(), ["A", "B"]);
+    for (const card of await cards.all()) {
+      assert.equal(await card.locator("img").count(), 0);
+      assert.equal(await card.locator("video").count(), 1);
+      const video = card.locator("video[autoplay][loop][muted][playsinline]:not([controls])");
+      assert.ok(await video.isVisible());
+      assert.match(await video.getAttribute("src"), /^\/api\/media\?url=/);
+      assert.match(await video.getAttribute("poster"), /^\/api\/media\?url=/);
+      assert.ok(await video.evaluate((v) => {
+        const { width, height } = v.getBoundingClientRect();
+        return getComputedStyle(v).objectFit === "contain" && Math.abs(width / height - v.videoWidth / v.videoHeight) < 0.01;
+      }));
+    }
+    const rects = () => cards.evaluateAll((elements) => elements.map((card) => card.getBoundingClientRect().toJSON()));
+    const [top, bottom] = await rects();
+    assert.ok(top.bottom <= bottom.top + 4);
+    assert.deepEqual(await page.locator("#legend .conviction button").allTextContents(), ["Clear A", "Edge A", "Both Weak", "Edge B", "Clear B"]);
+    assert.equal(await page.getByRole("button", { name: /\b(left|right)\b/i }).count(), 0);
+    if (width === 390) {
+      assert.ok(await page.getByRole("link", { name: "← Decks" }).isVisible());
+      assert.ok(await page.locator("#deck-strip").isHidden());
+      const dock = await page.locator("#legend").boundingBox();
+      assert.ok(bottom.bottom <= dock.y);
+    }
     await noOverflow();
-    await page.getByRole("button", { name: "Mobile" }).click();
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].filter((img) =>
-      img.naturalWidth && img.currentSrc.includes("mobile.webp")).length === 2);
     await page.keyboard.press("z");
-    await page.getByRole("dialog").waitFor();
-    await noOverflow();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("video[controls]").count(), 2);
     await page.keyboard.press("Escape");
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    await page.keyboard.press("d");
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].filter((img) =>
-      img.naturalWidth && img.currentSrc.includes("desktop.webp")).length === 2);
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].filter((video) => video.readyState >= 2).length === 2);
-    await page.keyboard.press("p");
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].filter((video) => !video.paused).length === 2);
-    await page.keyboard.press("p");
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Still", exact: true }).click();
+    assert.equal(await cards.locator("video").count(), 0);
+    assert.equal(await cards.locator("img").count(), 2);
+    await page.getByRole("button", { name: "Mobile" }).click();
+    await page.waitForFunction(() => {
+      const images = [...document.querySelectorAll("#stage img")];
+      return images.length === 2 && images.every((image) => image.naturalWidth && image.currentSrc.includes("mobile.webp"));
+    });
+    assert.equal(await cards.locator("video").count(), 0);
+    const [a, b] = await rects();
+    assert.ok(Math.abs(a.top - b.top) < 20 && a.right <= b.left + 20);
+    await noOverflow();
     for (let n = 1; n <= 2; n++) {
       const pair = await page.locator("#stage [data-item]").evaluateAll((cards) => cards.map((node) => node.dataset.item));
       assert.equal(pair.length, 2);
       assert.ok(pair.every((item) => candidates.some((candidate) => candidate.id === item)));
-      await page.getByRole("button", { name: "Clear Left", exact: true }).click();
-      await page.getByText(`Round 1 · ${n} / 8 pairs`).waitFor();
+      await cards.evaluateAll((elements) => Promise.all(elements.flatMap((card) => card.getAnimations().map((animation) => animation.finished))));
+      await page.getByRole("button", { name: "Clear A", exact: true }).click();
+      await page.getByText(`Round 1 · ${n}/8`).waitFor();
       assert.equal(new URL(page.url()).pathname, `/app/judge/${id}/default`);
     }
     await page.getByRole("link", { name: "View Rank" }).click();
@@ -221,6 +283,17 @@ test("Chrome judges two initiative pairs and opens the revealed ranking without 
     assert.ok(ratings[0] > 1500);
     assert.deepEqual(ratings, ratings.toSorted((a, b) => b - a));
     assert.equal(await page.getByRole("link", { name: "Open preview" }).count(), 5);
+    const winner = page.locator(".board tbody tr").first();
+    const winnerId = await winner.getAttribute("data-item");
+    const winnerRow = page.locator(`[data-item="${winnerId}"]`);
+    const status = winnerRow.getByRole("combobox", { name: "Promotion status", exact: false });
+    await winnerRow.getByRole("status").filter({ hasText: "Round Winner · Evolve" }).waitFor();
+    await status.selectOption("ship_ready");
+    await winnerRow.getByRole("status").filter({ hasText: "Ship-Ready ✓" }).waitFor();
+    await page.reload();
+    await winnerRow.getByRole("status").filter({ hasText: "Ship-Ready ✓" }).waitFor();
+    assert.equal(await status.inputValue(), "ship_ready");
+    assert.equal((await post(`${deck}/items/${winnerId}/promotion`, { status: null })).status, 200);
     await noOverflow();
     assert.deepEqual(errors, []);
     await page.close();

@@ -71,9 +71,9 @@ async function inspectDossier(page, side, combo) {
   const media = {};
   for (const tab of ["mid", "mobile", "motion", "hero"]) {
     await tap(`${sel} .media-tab[data-tab=${tab}]`);
-    if (tab === "motion") {
+    if (tab === "motion" || tab === "hero") {
       const ready = await page.waitForFunction((s) => { const v = document.querySelector(`${s} .media-frame video`); return v && v.readyState >= 2 && v.videoWidth > 0 && !v.paused && v.currentTime > 0 ? { readyState: v.readyState, w: v.videoWidth, muted: v.muted, loop: v.loop, playsInline: v.playsInline, controls: v.controls, preload: v.getAttribute("preload"), src: v.currentSrc } : false; }, sel, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
-      media.motion = ready;
+      media[tab] = ready;
     } else {
       const img = await page.waitForFunction((s) => { const i = document.querySelector(`${s} .media-frame img`); return i && i.complete && i.naturalWidth > 0 ? { w: i.naturalWidth, h: i.naturalHeight, src: i.currentSrc } : false; }, sel, { timeout: 8000 }).then((h) => h.jsonValue()).catch(() => null);
       media[tab] = img;
@@ -94,7 +94,7 @@ async function inspectDossier(page, side, combo) {
   const expectedLabels = ["Display", ...(expectedType.h2 ? ["Heading"] : []), "Body", "Mono"];
   const ok = {
     hero: media.hero?.w === 1440, mid: media.mid?.w === 1440, mobile: media.mobile?.w === 390,
-    motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && media.motion.controls && media.motion.preload === "auto"),
+    motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && !media.motion.controls && media.motion.preload === "metadata"),
     dots: details.dots === 4,
     palette: details.swatches.length >= 2 && details.swatches.every((s) => /^#[0-9a-f]{6}$/.test(s.hex) && s.bg === rgb(s.hex) && s.role),
     roles: ["Background", "Surface", "Ink"].every((r) => details.swatches.some((s) => s.role === r)),
@@ -132,15 +132,16 @@ async function run(browser, combo) {
     await page.goto(`${base}/judge/companies/aesthetic`);
     await page.waitForSelector("#stage .dossier");
     await page.waitForFunction(() => {
-      const heroes = [...document.querySelectorAll("#stage .media-frame[data-tab=hero] img")];
-      return heroes.length === 2 && heroes.every((i) => i.complete && i.naturalWidth > 0);
+      const heroes = [...document.querySelectorAll("#stage .media-frame[data-tab=hero] video")];
+      return heroes.length === 2 && heroes.every((video) => video.readyState >= 1 && video.videoWidth > 0);
     });
     await page.waitForTimeout(400);
     await noteOverflow("judge");
     if (combo.name === "desktop-light" || combo.name === "desktop-dark" || combo.name === "mobile-light") await page.screenshot({ path: join(SCREENS, `${combo.name}.png`) });
     if (!combo.touch) {
-      const fits = await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.querySelector(".progress-line").getBoundingClientRect().bottom <= innerHeight);
-      check(combo.name, "both dossiers (collapsed), legend and progress line fit in 1440×900 without scrolling (DSN-1)", fits);
+      const stacked = await page.locator("#stage .card").evaluateAll(([a, b]) =>
+        a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 4);
+      check(combo.name, "desktop previews are stacked at 1440×900", stacked);
     }
 
     // ---- Every company, by skipping until each has been on screen ----
@@ -201,7 +202,7 @@ async function run(browser, combo) {
       // ---- Click voting ----
       await page.click("#legend [data-action=edge-right]");
       const after = await nextPair(page, pair);
-      check(combo.name, "clicking Edge Right votes right", (await log(base)).at(-1).winner === pair.split("~")[1]);
+      check(combo.name, "clicking Edge B votes right", (await log(base)).at(-1).winner === pair.split("~")[1]);
 
       // ---- Swatch copy ----
       await ensureDrawerOpen(page, "left", combo);
@@ -233,7 +234,7 @@ async function run(browser, combo) {
       let pair = await pairKey(page);
       await page.tap("#legend [data-action=edge-right]");
       const next = await nextPair(page, pair);
-      check(combo.name, "tapping Edge Right votes right", (await log(base)).at(-1)?.winner === pair.split("~")[1]);
+      check(combo.name, "tapping Edge B votes right", (await log(base)).at(-1)?.winner === pair.split("~")[1]);
       await page.tap("#legend [data-action=tie]");
       await nextPair(page, next);
       check(combo.name, "Tie from the conviction bar", (await log(base)).at(-1)?.tie === true);

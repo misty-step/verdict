@@ -6,6 +6,42 @@ import {
 
 const skeleton = (n = 6) => h("div", { class: "skeletons", "aria-busy": "true", "aria-label": "Loading" }, ...Array.from({ length: n }, () => h("div", { class: "skeleton" })));
 
+const promotionLabels = { evolve: "Round Winner · Evolve", ship_ready: "Ship-Ready ✓", hold: "Hold" };
+
+function promotionControl(api, list, row, label) {
+  let saved = row.promotion_status;
+  const badge = h("span", { class: "promotion-badge", role: "status" });
+  const error = h("span", { class: "error-line", role: "alert", hidden: true });
+  const update = () => {
+    badge.textContent = promotionLabels[saved] ?? (row.rank === 1 && row.games > 0 ? promotionLabels.evolve : "");
+    badge.hidden = !badge.textContent;
+    badge.dataset.status = saved ?? "";
+    picker.value = saved ?? "";
+  };
+  const picker = h("select", { class: "judge-select", "aria-label": `Promotion status for ${label}`, onchange: async () => {
+    picker.disabled = true;
+    error.hidden = true;
+    try {
+      const result = await api(`/api/lists/${enc(list)}/items/${enc(row.id)}/promotion`, {
+        method: "POST", body: { status: picker.value || null },
+      });
+      saved = result.status;
+    } catch (err) {
+      error.textContent = `Couldn't save promotion. ${err.message}`;
+      error.hidden = false;
+    } finally {
+      update();
+      picker.disabled = false;
+    }
+  } },
+    h("option", { value: "" }, "Default"),
+    h("option", { value: "evolve" }, "Evolve"),
+    h("option", { value: "ship_ready" }, "Ship-Ready ✓"),
+    h("option", { value: "hold" }, "Hold"));
+  update();
+  return h("div", { class: "promotion-control" }, badge, picker, error);
+}
+
 export async function showRank(main, { api, deck, session, judge, onJudgeChange, judgeHref, isCurrent, openLightbox }) {
   const base = `/api/lists/${enc(deck.list)}/lenses/${enc(deck.lens)}`;
   const judgeQ = judge === "me" ? "" : `?judge=${enc(judge)}`;
@@ -19,9 +55,10 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
   main.replaceChildren(h("section", { class: "page rank", "aria-labelledby": "rank-title" },
     h("header", { class: "queue-head" },
       h("div", {},
-        h("p", { class: "eyebrow" }, deck.initiative ? `Rank · ${deck.collection}` : `Rank · ${deck.collection} · ${deck.title}`),
+        h("p", { class: "eyebrow" }, deck.initiative || deck.collection === deck.title ? `Rank · ${deck.collection}` : `Rank · ${deck.collection} · ${deck.title}`),
         h("h1", { class: "page-title rank-question", id: "rank-title" }, deck.question)),
       h("div", { class: "queue-actions" }, h("a", { class: "pill primary", href: judgeHref, "data-link": true }, "Judge this deck", h("span", { "aria-hidden": "true" }, " →")), exports)),
+    h("p", { class: "promotion-callout" }, "Elo ranks round winners for evolution. Nothing ships to production until explicitly marked Ship-Ready."),
     meta,
     h("div", { class: `rank-layout${deck.initiative ? " initiative-rank" : ""}` }, board, deck.initiative ? null : inspector),
     h("p", { class: "board-foot" }, "Clear wins use full Elo weight and edge wins use half. Both Weak lowers both ratings. The bar is a 95% interval. ",
@@ -30,7 +67,7 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
   let data;
   let items = new Map();
   try {
-    const [b, detail] = await Promise.all([api(`${base}/${deck.initiative ? "rank" : "leaderboard"}${judgeQ}`), deck.initiative ? null : api(`/api/lists/${enc(deck.list)}`).catch(() => null)]);
+    const [b, detail] = await Promise.all([api(`${base}/rank${judgeQ}`), deck.initiative ? null : api(`/api/lists/${enc(deck.list)}`).catch(() => null)]);
     data = b;
     items = new Map((detail?.items ?? []).map((it) => [it.id, it]));
   } catch (err) {
@@ -84,8 +121,10 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
             builder || Number.isFinite(provenance?.cost_usd) ? h("div", { class: "rank-provenance" },
               builder ? h("span", {}, builder) : null,
               Number.isFinite(provenance?.cost_usd) ? h("span", { class: "rank-cost" }, `$${provenance.cost_usd.toFixed(2)}`) : null) : null,
-            deck.initiative && preview ? liveLink(preview, "Open preview") : null,
-            h("span", { class: "item-sub" }, `${r.wins}–${r.losses}–${r.ties}`, h("span", { class: "visually-hidden" }, " wins, losses, ties"), ` · ${plural(r.games, "vote")}`),
+            h("div", { class: "rank-record" },
+              deck.initiative && preview ? liveLink(preview, "Open preview") : null,
+              h("span", { class: "item-sub" }, `${r.wins}–${r.losses}–${r.ties}`, h("span", { class: "visually-hidden" }, " wins, losses, ties"), ` · ${plural(r.games, "vote")}`)),
+            promotionControl(api, deck.list, r, label),
             r.bothWeak ? h("span", { class: "weak-count" }, `Both weak · ${r.bothWeak}`) : null,
             r.notes.length ? h("ul", { class: "item-notes", "aria-label": "Gut notes" }, ...r.notes.map((n) => h("li", {}, n))) : null))),
       h("td", { class: "col-rating" },
@@ -98,7 +137,7 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
           h("span", { class: `band-label ${r.band}` }, r.band))));
     if (!deck.initiative) {
       tr.addEventListener("click", () => select(r.id));
-      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(r.id, true); } });
+      tr.addEventListener("keydown", (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(r.id, true); } });
     }
     return tr;
   });

@@ -22,7 +22,7 @@ const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
 const problems = [];
 const runJudge = `walkthrough-${Date.now()}@demo.local`;
-const buttons = ["Clear Left", "Edge Left", "Both Weak", "Edge Right", "Clear Right"];
+const buttons = ["Clear A", "Edge A", "Both Weak", "Edge B", "Clear B"];
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
@@ -167,10 +167,8 @@ for (const opts of devices.flatMap((device) => [
   const [left, right] = await page.locator(".duel-card").all();
   assert.ok((await left.boundingBox()).x < (await right.boundingBox()).x);
   for (const link of await page.locator(".duel-card a").all()) assert.equal(await link.getAttribute("target"), "_blank");
-  if (await page.locator(".duel-image img").count()) {
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-image img")].every((img) => img.complete && img.naturalWidth > 0));
-    await page.waitForFunction(() => [...document.querySelectorAll(".duel-video")].every((v) => v.readyState > 0));
-  }
+  await page.waitForFunction(() => [...document.querySelectorAll("#stage .judge-visual")].every((media) =>
+    media instanceof HTMLVideoElement ? media.readyState > 0 : media.complete && media.naturalWidth > 0));
   await check("Twincast");
   await capture("twincast");
 
@@ -306,7 +304,7 @@ async function record(device) {
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
     assert.equal((await duelVote).status(), 201);
-    await page.getByText("Edge Left recorded", { exact: false }).first().waitFor();
+    await page.getByText("Edge A recorded", { exact: false }).first().waitFor();
     await pause(700);
     await check();
     await page.locator('[data-deck-tab="companies/aesthetic"]').click();
