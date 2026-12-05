@@ -6,6 +6,7 @@ import { verifyAccessJwt } from "./access.mjs";
 import {
   createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, voteOnDuel,
 } from "./duels.mjs";
+import { listDecks, voteFlows } from "./decks.mjs";
 import { leaderboard, liveVotes, progress, selectPair } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
@@ -171,6 +172,8 @@ async function api(request, env, url, judge) {
       frontier_seat: frontierSeat(env, judge), frontier_preview: frontierPreview(env) });
   }
   if (path === "/api/science" && method === "GET") return json(await science(db));
+  if (path === "/api/decks" && method === "GET") return json({ decks: await listDecks(db, judge, env) });
+  if (path === "/api/flows" && method === "GET") return json(await voteFlows(db, env));
   if (path === "/api/duels" && method === "GET") return json({ duels: await listDuels(db, judge, env) });
   if (path === "/api/duels" && method === "POST") return json(await createDuel(db, await readJson(request), judge), 201);
   if (parts[0] === "duels" && parts[1]) {
@@ -304,8 +307,10 @@ async function healthz(env) {
   return json(body, d1 === "ok" ? 200 : 503);
 }
 
-const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt))$/;
-const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists)?)?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
+const PUBLIC_ASSET = /^\/(?:landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|brand\/[a-z0-9.-]+\.(?:svg|css)|fonts\/[A-Za-z0-9.-]+\.(?:woff2|txt)|media\/landing\/[a-z0-9-]+\.webp)$/;
+// The cockpit: /app (Deck Queue), /app/judge|rank/<list>/<lens>, /app/duels[/<id>], /app/analyze, /app/new, plus the
+// v0.x paths (/judge, /leaderboard, /lists, /app/science, /app/lists) that the client canonicalises.
+const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists|analyze|decks|new)|\/(?:judge|rank|duels)(?:\/[^/]+){1,2})?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
 
 async function asset(request, env, url, isPublic, https) {
   let path = url.pathname;

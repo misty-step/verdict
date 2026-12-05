@@ -28,7 +28,7 @@ migrations_dir = "migrations"
 
 [vars]
 ENVIRONMENT = "production"
-RELEASE = "v0.4.0"
+RELEASE = "v0.5.0"
 # Private routes require a verified Access assertion. Configure the team domain and audience before deployment.
 REQUIRE_ACCESS = "true"
 # ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com"
