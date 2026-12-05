@@ -30,9 +30,9 @@ database_name = "verdict"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
-[[services]]
-binding = "ARTIFACTS_SERVICE"
-service = "supercortex-artifacts"
+[[r2_buckets]]
+binding = "ARTIFACTS_BUCKET"
+bucket_name = "supercortex-artifacts"
 
 [[services]]
 binding = "EVOKE_SERVICE"
