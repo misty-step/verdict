@@ -22,7 +22,7 @@ const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
 const problems = [];
 const runJudge = `walkthrough-${Date.now()}@demo.local`;
-const buttons = ["Clear A", "Edge A", "Both Weak", "Edge B", "Clear B"];
+const buttons = ["A++", "A", "Weak", "B", "B++"];
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
@@ -75,20 +75,13 @@ async function overflow(page, label) {
   return px;
 }
 
-/** Every visible screenshot in the judge stage is decoded, and the Motion clips are really playing. */
-async function assertDecodedEntries(page, label, reduced) {
-  await page.waitForSelector("#stage .card", { state: "visible" });
-  await page.waitForFunction(() => [...document.querySelectorAll("#stage .card .media-img")].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 15000 });
-  const decoded = await page.evaluate(async () => {
-    const imgs = [...document.querySelectorAll("#stage .card .media-img")];
-    await Promise.all(imgs.map((img) => img.decode()));
-    return imgs.map((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+async function assertDecodedEntries(page) {
+  await page.waitForFunction(() => {
+    const media = [...document.querySelectorAll("#stage .judge-visual")];
+    return media.length > 0 && media.every((entry) => entry instanceof HTMLVideoElement
+      ? entry.currentSrc && entry.readyState >= entry.HAVE_METADATA && entry.videoWidth
+      : entry.naturalWidth);
   });
-  if (!reduced) await page.waitForFunction(() => {
-    const vids = [...document.querySelectorAll("#stage .pip-video")];
-    return vids.length === 2 && vids.every((v) => v.readyState >= 2 && v.currentTime > 0.2 && !v.paused);
-  }, null, { timeout: 15000 }).catch(() => problems.push(`${label}: Motion clips are not playing on the card faces`));
-  return decoded;
 }
 
 const shot = (page, name) => page.screenshot({ path: join(OUT, name) });
@@ -123,11 +116,19 @@ async function landing(page, reduced) {
 }
 
 async function judgeControls(page) {
-  await page.locator(".conviction").waitFor();
-  assert.deepEqual(await page.locator(".conviction button span").allTextContents(), buttons);
-  await page.locator("#progress-bar").waitFor();
-  assert.match(await page.locator("#progress-line").textContent(), /\d+ \/ \d+ (duels|pairs) remaining/);
+  await page.locator("#legend").waitFor();
+  assert.deepEqual(await page.locator("#legend button").allTextContents(), buttons);
+  assert.match(await page.locator("#progress-line").textContent(), /^\d+\/\d+$/);
+  assert.ok(await page.locator("#bar").isHidden());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 2));
 }
+
+const activeCandidate = (page) => page.locator('#stage [data-active="true"]');
+const openActions = (page) => page.getByRole("button", { name: "More actions" }).click();
+const viewRank = async (page) => {
+  await openActions(page);
+  await page.getByRole("link", { name: "View Rank", exact: true }).click();
+};
 
 const devices = [{}, { viewport: MOBILE, mobile: true }];
 for (const opts of devices.flatMap((device) => [
@@ -155,39 +156,37 @@ for (const opts of devices.flatMap((device) => [
   await page.goto(base + "/app");
   await deckCards(page, "duel").first().waitFor();
   await deckCards(page, "ranking").first().waitFor();
-  assert.match(await page.locator(".deck-card").first().getAttribute("data-deck"), /^duel\//);
-  assert.ok((await deckCards(page, "ranking").locator(".deck-link").allTextContents()).every((q) => q === "Which is better?"));
   await settle(page, 200);
   if (theme === "light") await shot(page, mobile ? "mobile-app-390.png" : "desktop-app-decks.png");
   await check("Decks");
 
-  await page.locator("[data-queue-next]").click();
-  await page.locator(".duel-card").last().waitFor();
+  await deckCards(page, "duel").first().locator(".deck-link").click();
+  await activeCandidate(page).waitFor();
   await judgeControls(page);
-  const [left, right] = await page.locator(".duel-card").all();
-  assert.ok((await left.boundingBox()).x < (await right.boundingBox()).x);
-  for (const link of await page.locator(".duel-card a").all()) assert.equal(await link.getAttribute("target"), "_blank");
-  await page.waitForFunction(() => [...document.querySelectorAll("#stage .judge-visual")].every((media) =>
-    media instanceof HTMLVideoElement ? media.readyState > 0 : media.complete && media.naturalWidth > 0));
+  assert.equal(await activeCandidate(page).getAttribute("data-slot"), "A");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await activeCandidate(page).getAttribute("data-slot"), "B");
   await check("Twincast");
   await capture("twincast");
 
-  await page.locator('[data-deck-tab="companies/aesthetic"]').click();
+  await page.goto(base + "/app/judge/companies/aesthetic");
   await judgeControls(page);
   assert.equal(await page.locator("#question").textContent(), "Which is better?");
+  await openActions(page);
   assert.ok(await page.getByLabel("Judging lens").locator("option").count() > 1);
-  await assertDecodedEntries(page, label, reduced);
+  await page.keyboard.press("Escape");
+  await assertDecodedEntries(page);
   await settle(page, 200);
   await capture("judge-conviction");
   await check("Judge");
-  await page.locator(".disclosure-toggle").first().click();
-  const drawer = page.locator(".disclosure-drawer").first();
-  await drawer.waitFor();
-  await drawer.scrollIntoViewIfNeeded();
+  await openActions(page);
+  await page.getByRole("button", { name: "Candidate details" }).click();
+  await page.getByRole("dialog", { name: "Candidate details" }).waitFor();
   await check("Brand Kit");
   await capture("brand-kit");
+  await page.keyboard.press("Escape");
 
-  await page.locator('#verbs [data-view="rank"]').click();
+  await viewRank(page);
   await page.locator("table.board").waitFor();
   await check("Rank");
   await capture("rank");
@@ -296,31 +295,28 @@ async function record(device) {
     await deckCards(page, "ranking").first().waitFor();
     await pause(1200);
     await check();
-    await page.locator("[data-queue-next]").click();
-    await page.locator(".duel-card").last().waitFor();
+    await deckCards(page, "duel").first().locator(".deck-link").click();
+    await activeCandidate(page).waitFor();
     await judgeControls(page);
     await pause(850);
     const duelVote = page.waitForResponse((response) => /\/api\/duels\/.*\/vote$/.test(response.url()));
     await page.keyboard.press("2");
-    await page.keyboard.press("Enter");
     assert.equal((await duelVote).status(), 201);
     await page.getByText("Edge A recorded", { exact: false }).first().waitFor();
     await pause(700);
     await check();
-    await page.locator('[data-deck-tab="companies/aesthetic"]').click();
+    await page.goto(base + "/app/judge/companies/aesthetic");
     await judgeControls(page);
     await pause(1150);
-    await page.locator(".disclosure-toggle").first().click();
-    const kit = page.locator(".disclosure-drawer.is-open").first();
-    await kit.scrollIntoViewIfNeeded();
+    await page.keyboard.press("i");
+    await page.getByRole("dialog", { name: "Candidate details" }).waitFor();
     await pause(1250);
     await check();
-    await page.locator(".disclosure-toggle").first().click();
+    await page.keyboard.press("Escape");
     const listVote = page.waitForResponse((response) => /\/api\/lists\/.*\/votes$/.test(response.url()));
     await page.keyboard.press("3");
-    await page.keyboard.press("Enter");
     assert.equal((await listVote).status(), 201);
-    await page.locator('#verbs [data-view="rank"]').click();
+    await viewRank(page);
     await page.locator("table.board .weak-count").first().waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     await pause(1250);

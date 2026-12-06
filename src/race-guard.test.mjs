@@ -45,7 +45,6 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
 
   await page.goto(`${srv.url}/app/judge/companies/aesthetic`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
-  await page.waitForTimeout(180); // let halfVisible lock open
 
   const beforeIds = await page.$$eval("#stage .card", (els) => els.map((e) => e.dataset.item));
   assert.ok(beforeIds.every((id) => COMPANY_IDS.has(id)), `initial cards are companies: ${beforeIds}`);
@@ -56,7 +55,8 @@ test("stale in-flight vote response from Deck A never clobbers Deck B after swit
   assert.equal(voteStatus, 201, "Deck A vote succeeded on the server with HTTP 201");
 
   // Immediately switch to List B (names) while List A's vote response is still pending.
-  await page.click('[data-deck-tab="names/product-name"]');
+  await page.getByRole("link", { name: "Back to Decks" }).click();
+  await page.locator('.deck-card[data-deck="names/product-name"] .deck-link').click();
   await page.waitForFunction(() => location.pathname === "/app/judge/names/product-name");
   await page.waitForFunction(
     (validIds) => {
@@ -124,10 +124,12 @@ test("stale in-flight pair and rank fetches never clobber a newly selected view"
   await page.goto(`${srv.url}/app/judge/companies/aesthetic`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#stage .card").length === 2);
 
+  await page.getByRole("button", { name: "More actions" }).click();
   await page.getByLabel("Judging lens").selectOption("work");
   await pairStarted.promise;
 
-  await page.click('[data-deck-tab="references/editorial"]');
+  await page.getByRole("link", { name: "Back to Decks" }).click();
+  await page.locator('.deck-card[data-deck="references/editorial"] .deck-link').click();
   await page.waitForFunction(() => location.pathname === "/app/judge/references/editorial");
   await page.waitForFunction(
     (validIds) => {

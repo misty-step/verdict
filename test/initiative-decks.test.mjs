@@ -209,71 +209,133 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     const noOverflow = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
     page.setDefaultTimeout(10000);
     await page.goto(server.url + "/app");
+    assert.ok(await page.locator("#bar").isVisible());
     const card = page.locator(`[data-deck="${id}/default"]`);
     await card.getByText("5 candidates").waitFor();
     await page.waitForFunction((selector) => [...document.querySelectorAll(selector)].filter((img) => img.naturalWidth).length === 4,
       `[data-deck="${id}/default"] .deck-covers img`);
     await noOverflow();
     await card.getByRole("link", { name: "Judge" }).click();
-    await page.getByText("Round 1 · 0/8").waitFor();
+    await page.locator("#progress-line").filter({ hasText: /^0\/8$/ }).waitFor();
+    assert.ok(await page.locator("#bar").isHidden());
+    assert.ok(await page.locator("#deck-strip").isHidden());
+    const fullViewport = async () => {
+      await noOverflow();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 2));
+      assert.equal((await page.locator("#stage").boundingBox()).height, height);
+    };
+    await fullViewport();
     await page.waitForFunction(() => {
       const videos = [...document.querySelectorAll("#stage video")];
-      return videos.length === 2 && videos.every((video) => video.readyState >= video.HAVE_METADATA && video.videoWidth > 0 && !video.paused);
+      return videos.length === 2 && videos.every((video) => video.currentSrc && video.readyState >= video.HAVE_METADATA && video.videoWidth > 0) &&
+        !videos[0].paused && [...document.querySelectorAll("#stage img")].every((img) => img.naturalWidth > 0);
     });
     const cards = page.locator("#stage .card");
-    assert.deepEqual(await cards.locator(".entry-side").allTextContents(), ["A", "B"]);
-    for (const card of await cards.all()) {
-      assert.equal(await card.locator("img").count(), 0);
-      assert.equal(await card.locator("video").count(), 1);
-      const video = card.locator("video[autoplay][loop][muted][playsinline]:not([controls])");
-      assert.ok(await video.isVisible());
+    assert.deepEqual(await cards.evaluateAll((elements) => elements.map((card) => card.dataset.slot)), ["A", "B"]);
+    for (const candidate of await cards.all()) {
+      const video = candidate.locator("video[autoplay][loop][muted][playsinline][preload=auto]:not([controls])");
+      assert.equal(await video.count(), 1);
       assert.match(await video.getAttribute("src"), /^\/api\/media\?url=/);
       assert.match(await video.getAttribute("poster"), /^\/api\/media\?url=/);
-      assert.ok(await video.evaluate((v) => {
-        const { width, height } = v.getBoundingClientRect();
-        return getComputedStyle(v).objectFit === "contain" && Math.abs(width / height - v.videoWidth / v.videoHeight) < 0.01;
+    }
+    const rects = await cards.evaluateAll((elements) => elements.map((card) => card.getBoundingClientRect().toJSON()));
+    assert.deepEqual(rects[0], rects[1]);
+    const assertActive = async (slot) => {
+      assert.equal(await page.locator('#stage [data-active="true"]').getAttribute("data-slot"), slot);
+      assert.equal(await page.locator(`.judge-switch [data-slot="${slot}"]`).getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator(`#stage [data-slot="${slot}"]`).evaluate((layer) => getComputedStyle(layer).opacity), "1");
+      assert.equal(await page.locator('#stage [data-active="false"]').evaluate((layer) => getComputedStyle(layer).visibility), "hidden");
+    };
+    const contained = async () => {
+      assert.ok(await page.locator('#stage [data-active="true"] .judge-visual:not([hidden])').evaluate((media) => {
+        const { top, bottom, left, right } = media.getBoundingClientRect();
+        return getComputedStyle(media).objectFit === "contain" && top >= 0 && bottom <= innerHeight && left >= 0 && right <= innerWidth;
       }));
-    }
-    const rects = () => cards.evaluateAll((elements) => elements.map((card) => card.getBoundingClientRect().toJSON()));
-    const [top, bottom] = await rects();
-    assert.ok(top.bottom <= bottom.top + 4);
-    assert.deepEqual(await page.locator("#legend .conviction button").allTextContents(), ["Clear A", "Edge A", "Both Weak", "Edge B", "Clear B"]);
-    assert.equal(await page.getByRole("button", { name: /\b(left|right)\b/i }).count(), 0);
+    };
+    await assertActive("A");
+    await contained();
+    // Mark the current nodes so even a same-URL replacement fails the identity check.
+    await page.locator("#stage video").evaluateAll((videos) => videos.forEach((video) => { video.dataset.preloaded = video.currentSrc; }));
+    await page.getByRole("group", { name: "Active candidate" }).getByRole("button", { name: "B", exact: true }).click();
+    await assertActive("B");
+    await page.keyboard.press("ArrowLeft");
+    await assertActive("A");
+    await page.keyboard.press("ArrowRight");
+    await assertActive("B");
+    await page.locator("#stage").focus();
+    await page.keyboard.press("Tab");
+    await assertActive("A");
+    await page.keyboard.press("Space");
+    await assertActive("B");
     if (width === 390) {
-      assert.ok(await page.getByRole("link", { name: "← Decks" }).isVisible());
-      assert.ok(await page.locator("#deck-strip").isHidden());
-      const dock = await page.locator("#legend").boundingBox();
-      assert.ok(bottom.bottom <= dock.y);
+      const cdp = await page.context().newCDPSession(page);
+      const swipe = async (x, y) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 380 }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await swipe(144, 386);
+      await assertActive("A");
+      await swipe(200, 470);
+      await assertActive("A");
+      assert.ok(await page.locator("#legend").isVisible());
+      await cdp.detach();
     }
-    await noOverflow();
+    assert.ok(await page.locator("#stage video").evaluateAll((videos) =>
+      videos.every((video) => video.dataset.preloaded === video.currentSrc && video.videoWidth > 0)));
+    await contained();
+
+    const voteButtons = page.locator("#legend button");
+    assert.deepEqual(await voteButtons.allTextContents(), ["A++", "A", "Weak", "B", "B++"]);
+    assert.equal(new Set(await voteButtons.evaluateAll((elements) => elements.map((button) => button.getBoundingClientRect().y))).size, 1);
+    assert.equal(await page.getByRole("button", { name: /\b(left|right)\b/i }).count(), 0);
+
+    const more = page.getByRole("button", { name: "More actions" });
+    const menu = page.locator("#judge-menu");
+    await more.click();
+    for (const name of ["Tie (Equal)", "Undo", "Skip", "Add Note…", "View Rank", "Zoom", "Hide UI", "? Keyboard shortcuts"]) {
+      assert.ok(await menu.getByRole(name === "View Rank" ? "link" : "button", { name, exact: true }).isVisible(), name);
+    }
+    await menu.getByRole("button", { name: "Hide UI" }).click();
+    assert.ok(await page.locator("#legend").isHidden());
+    await contained();
+    await page.locator("#stage").click();
+    assert.ok(await page.locator("#legend").isVisible());
+
     await page.keyboard.press("z");
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator("#lightbox");
     await dialog.waitFor();
-    assert.equal(await dialog.locator("video[controls]").count(), 2);
+    assert.equal(await dialog.locator("video[controls]").count(), 1);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Still", exact: true }).click();
-    assert.equal(await cards.locator("video").count(), 0);
-    assert.equal(await cards.locator("img").count(), 2);
-    await page.getByRole("button", { name: "Mobile" }).click();
-    await page.waitForFunction(() => {
-      const images = [...document.querySelectorAll("#stage img")];
-      return images.length === 2 && images.every((image) => image.naturalWidth && image.currentSrc.includes("mobile.webp"));
-    });
-    assert.equal(await cards.locator("video").count(), 0);
-    const [a, b] = await rects();
-    assert.ok(Math.abs(a.top - b.top) < 20 && a.right <= b.left + 20);
-    await noOverflow();
+    await page.getByRole("button", { name: "Light", exact: true }).click();
+    await contained();
+    await page.getByRole("button", { name: /Switch to Mobile/ }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage .card img:not([hidden])")].every(
+      (img) => img.naturalWidth && img.currentSrc.includes("mobile.webp")));
+    await contained();
+    await fullViewport();
+
     for (let n = 1; n <= 2; n++) {
-      const pair = await page.locator("#stage [data-item]").evaluateAll((cards) => cards.map((node) => node.dataset.item));
+      const pair = await cards.evaluateAll((elements) => elements.map((node) => node.dataset.item));
       assert.equal(pair.length, 2);
       assert.ok(pair.every((item) => candidates.some((candidate) => candidate.id === item)));
-      await cards.evaluateAll((elements) => Promise.all(elements.flatMap((card) => card.getAnimations().map((animation) => animation.finished))));
-      await page.getByRole("button", { name: "Clear A", exact: true }).click();
-      await page.getByText(`Round 1 · ${n}/8`).waitFor();
+      await page.keyboard.press("ArrowRight");
+      await assertActive("B");
+      const response = page.waitForResponse((response) => response.url().endsWith(`${lens}/votes`));
+      if (n === 1) await page.getByRole("button", { name: "Clear A", exact: true }).click();
+      else await page.keyboard.press("1");
+      const vote = await response;
+      assert.equal(vote.status(), 201);
+      const { outcome, conviction, left, right } = vote.request().postDataJSON();
+      assert.deepEqual({ outcome, conviction, left, right }, { outcome: "left", conviction: "clear", left: pair[0], right: pair[1] });
+      await page.locator("#progress-line").filter({ hasText: `${n}/8` }).waitFor();
+      await assertActive("A");
       assert.equal(new URL(page.url()).pathname, `/app/judge/${id}/default`);
     }
-    await page.getByRole("link", { name: "View Rank" }).click();
+    await more.click();
+    await menu.getByRole("link", { name: "View Rank" }).click();
+    assert.ok(await page.locator("#bar").isVisible());
     await page.getByText("Live Elo").waitFor();
     assert.equal(new URL(page.url()).pathname, `/app/rank/${id}/default`);
     assert.equal(await page.locator(".board tbody tr").count(), 5);
@@ -295,6 +357,14 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     assert.equal(await status.inputValue(), "ship_ready");
     assert.equal((await post(`${deck}/items/${winnerId}/promotion`, { status: null })).status, 200);
     await noOverflow();
+    await page.goto(server.url + "/app/judge/names/product-name");
+    const textCandidate = page.locator('#stage [data-active="true"] .judge-text');
+    await textCandidate.waitFor();
+    await fullViewport();
+    await assertActive("A");
+    await page.keyboard.press("b");
+    await assertActive("B");
+    assert.ok(await textCandidate.isVisible());
     assert.deepEqual(errors, []);
     await page.close();
     for (let n = 0; n < 2; n++) assert.equal((await post(`${lens}/undo`, {})).status, 200);
