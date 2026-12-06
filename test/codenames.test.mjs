@@ -154,6 +154,100 @@ test("rank rows expose codename and candidate_kind, and withhold a leaking previ
   assert.equal(after["arm-a"].provenance.model, "claude-fable");
 });
 
+test("a builder declared by a later import withholds an earlier blind candidate's preview_url", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const call = async (path, body) => {
+    const response = await handle(new Request(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+    assert.ok(response.ok, `${path} ${response.status}`);
+    return response.json();
+  };
+  const leak = "https://juniper-studio.example.test/app";
+  const base = "/api/lists/cross-import";
+  await call("/api/lists", { title: "Cross import", blind: true });
+  const first = await call(`${base}/items`, { candidates: [{ id: "cand-a", title: "First study",
+    media: { desktop: `${host}/cross-import/cand-a.png`, preview_url: leak } }] });
+  assert.equal(first.items[0].meta.blind, true);
+  // Nothing in the deck names the builder yet, so the link is openable.
+  assert.equal((await call(base)).items.find((item) => item.id === "cand-a").media.preview_url, leak);
+  await call(`${base}/items`, { candidates: [{ id: "cand-b", title: "Second study",
+    media: { desktop: `${host}/cross-import/cand-b.png` }, provenance: { builder: "Juniper Studio" } }] });
+
+  const { pair } = await call(`${base}/lenses/default/next`);
+  const a = [pair.left, pair.right].find((card) => card.id === "cand-a");
+  assert.equal(a.candidate_kind, "live_code");
+  assert.equal(a.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(pair), /juniper/i);
+  const row = (await call(`${base}/lenses/default/rank`)).rows.find((r) => r.id === "cand-a");
+  assert.equal(row.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(row.media), /juniper/i);
+});
+
+test("a withheld preview_url is not rendered as a still, a video or a pre-vote provenance link", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  const still = `${host}/landing-gen2/arm-h/claude-still.png`;
+  const clip = `${host}/landing-gen2/arm-i/gpt-5/clip.mp4`;
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('landing-gen2', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z')`);
+  await insert.bind("arm-h", "Landing arm-h", 7, JSON.stringify({ media: { desktop: `${host}/landing-gen2/arm-h/desktop.png`, preview_url: still },
+    provenance: { label: "Builder Eight", preview_url: still } })).run();
+  await insert.bind("arm-i", "Landing arm-i", 8, JSON.stringify({ media: { desktop: `${host}/landing-gen2/arm-i/desktop.png`, preview_url: clip },
+    provenance: { preview_url: clip } })).run();
+  const withheld = (card) => {
+    assert.equal(card.candidate_kind, "visual_concept", card.id);
+    assert.equal(card.media.preview_url, undefined, card.id);
+    assert.equal(card.media.images, undefined, card.id);
+    assert.equal(card.media.video, undefined, card.id);
+    assert.doesNotMatch(JSON.stringify(card.media), /claude|gpt/i, card.id);
+  };
+  const { items } = await send(deck);
+  for (const id of ["arm-h", "arm-i"]) withheld(items.find((item) => item.id === id));
+  const before = Object.fromEntries((await send(`${lens}/rank`)).rows.map((row) => [row.id, row]));
+  for (const id of ["arm-h", "arm-i"]) {
+    withheld(before[id]);
+    assert.equal(before[id].provenance?.preview_url, undefined, id);
+  }
+  assert.equal(before["arm-h"].provenance.label, "Builder Eight");
+  assert.equal(before["arm-i"].provenance, undefined);
+
+  // Once the judge has voted the dossier is revealed in full.
+  await send(`${lens}/votes`, { left: "arm-a", right: "arm-b", outcome: "left", conviction: "clear" });
+  const after = Object.fromEntries((await send(`${lens}/rank`)).rows.map((row) => [row.id, row]));
+  assert.deepEqual(after["arm-h"].media.images, [`/api/media?url=${encodeURIComponent(still)}`]);
+  assert.equal(after["arm-i"].media.video, `/api/media?url=${encodeURIComponent(clip)}`);
+  assert.equal(after["arm-h"].provenance.preview_url, still);
+});
+
+test("image and video previews hosted elsewhere are visual concepts, and a declared visual_concept is never live code", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const post = (path, body) => handle(new Request(origin + path, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await post("/api/lists", { title: "Media kinds", blind: false })).status, 201);
+  const candidate = (id, preview_url, extra) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/kinds/${id}.png`, preview_url }, ...extra });
+  assert.equal((await post("/api/lists/media-kinds/items", { candidates: [
+    candidate("still", "https://cdn.example.test/still.png"),
+    candidate("clip", "https://cdn.example.test/clip.mp4"),
+    candidate("query", "https://cdn.example.test/still.JPG?v=2#top"),
+    candidate("page", "https://cdn.example.test/still.png/viewer"),
+    candidate("concept", "https://concept.example.test/", { candidate_kind: "visual_concept" }),
+  ] })).status, 201);
+  const { items } = await (await handle(new Request(`${origin}/api/lists/media-kinds`), env)).json();
+  assert.deepEqual(Object.fromEntries(items.map((item) => [item.id, item.candidate_kind])), {
+    still: "visual_concept", clip: "visual_concept", query: "visual_concept", page: "live_code", concept: "visual_concept",
+  });
+  const rows = (await (await handle(new Request(`${origin}/api/lists/media-kinds/lenses/default/rank`), env)).json()).rows;
+  assert.deepEqual(Object.fromEntries(rows.map((row) => [row.id, row.candidate_kind])), {
+    still: "visual_concept", clip: "visual_concept", query: "visual_concept", page: "live_code", concept: "visual_concept",
+  });
+});
+
 test("open decks carry codenames too, and initiative ingest validates candidate_kind", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());

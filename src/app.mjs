@@ -110,6 +110,9 @@ function deckOf(ctx) {
   };
 }
 
+const isStaticMediaUrl = (value) => typeof value === "string"
+  && /\.(?:png|jpe?g|webp|gif|avif|svg|mp4|webm|mov)$/i.test(value.split(/[?#]/, 1)[0]);
+
 /**
  * What the judging screen may see of an item: content only, never a rating. Every card carries its deck codename and
  * whether it is live code or a visual concept. `safeLinks` withholds a preview link that names its builder.
@@ -124,17 +127,22 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
     media.images = item.meta.media.images.map(proxiedMedia).filter(Boolean);
   }
   const previewUrl = item.meta?.media?.preview_url;
-  const preview = visualPreview(previewUrl);
+  // Scanned on every read: a later import can declare a builder that an already stored link names.
+  const link = safeLinks ? blindLink(previewUrl, deck.terms, [deck.id, item.id]) : candidateLink(previewUrl);
+  // Only a link the judge may open is rendered, so a withheld address never reaches the stills or the video.
+  const preview = visualPreview(link);
   if (preview?.kind === "video") media.video ??= preview.src;
   if (preview?.kind === "image" && !media.images?.includes(preview.src)) (media.images ??= []).push(preview.src);
-  // Candidates ingested as blind were scanned on the way in. Anything older is scanned here before a judge can open it.
-  const link = !safeLinks || item.meta?.blind === true ? candidateLink(previewUrl) : blindLink(previewUrl, deck.terms, [deck.id, item.id]);
-  if (link) media.preview_url = preview?.src ?? previewUrl;
-  // A page a judge can open and use is live code. Screenshots, clips and prose are visual concepts.
-  const live = !preview && /^https?:\/\//i.test(candidateLink(previewUrl) ?? "");
+  if (link) media.preview_url = preview?.src ?? link;
+  // A page a judge can open and use is live code. Screenshots, clips and prose are visual concepts, wherever they are
+  // hosted. The kind is read from the stored link, so it does not change when the link is withheld.
+  const stored = candidateLink(previewUrl);
+  const declaredKind = item.meta?.candidate_kind;
+  const live = declaredKind === "live_code" || (declaredKind !== "visual_concept"
+    && !visualPreview(stored) && !isStaticMediaUrl(stored) && /^https?:\/\//i.test(stored ?? ""));
   const identity = {
     codename: deck.codenames.get(item.id),
-    candidate_kind: live || item.meta?.candidate_kind === "live_code" ? "live_code" : "visual_concept",
+    candidate_kind: live ? "live_code" : "visual_concept",
   };
   if (blind) return { id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
   let domain = null;
@@ -541,7 +549,13 @@ async function api(request, env, url, judge) {
         const item = byId.get(row.id);
         // Rank shows the full dossier. Until this judge has voted on a blind deck, a preview link that names its builder stays withheld.
         const card = cardOf(item, deck, { blind: false, safeLinks: !revealLineage });
-        const provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
+        let provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
+        // A copy of the preview link kept in provenance is held to the same scan as the link itself.
+        if (!revealLineage && provenance && typeof provenance === "object" && "preview_url" in provenance
+          && (!card.media.preview_url || !blindLink(provenance.preview_url, deck.terms, [deck.id, item.id]))) {
+          const { preview_url, ...rest } = provenance;
+          provenance = Object.keys(rest).length ? rest : null;
+        }
         return { ...row, codename: card.codename, candidate_kind: card.candidate_kind,
           promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
           ...(provenance ? { provenance } : {}), url: card.url };
