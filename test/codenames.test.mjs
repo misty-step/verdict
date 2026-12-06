@@ -245,6 +245,52 @@ test("a legacy blind candidate whose only media is a withheld preview_url still 
   assert.equal(after.provenance.preview_url, leak);
 });
 
+test("pre-vote rank withholds a builder-bearing row.url and provenance.artifact_url", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  const leak = `${host}/landing-gen2/arm-k/claude-page.html`;
+  const clean = `${host}/landing-gen2/arm-l/page.html`;
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, url, position, meta, created_at)
+    VALUES ('landing-gen2', ?, ?, 'image', '', ?, ?, ?, '2026-12-01T00:00:00.000Z')`);
+  await insert.bind("arm-k", "Landing arm-k", leak, 10, JSON.stringify({ media: { desktop: `${host}/landing-gen2/arm-k/desktop.png` },
+    provenance: { label: "Builder Eleven", artifact_url: leak, url: leak, href: leak, preview_url: leak, source: leak } })).run();
+  await insert.bind("arm-l", "Landing arm-l", clean, 11, JSON.stringify({ media: { desktop: `${host}/landing-gen2/arm-l/desktop.png` },
+    provenance: { artifact_url: clean } })).run();
+  const before = Object.fromEntries((await send(`${lens}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal("url" in before["arm-k"], false);
+  assert.deepEqual(before["arm-k"].provenance, { label: "Builder Eleven" });
+  assert.doesNotMatch(JSON.stringify(before["arm-k"]), /claude/i);
+  // An address that names no builder is still shown before the vote.
+  assert.equal(before["arm-l"].url, clean);
+  assert.deepEqual(before["arm-l"].provenance, { artifact_url: clean });
+
+  // Once the judge has voted the address and its provenance copy are revealed.
+  await send(`${lens}/votes`, { left: "arm-a", right: "arm-b", outcome: "left", conviction: "clear" });
+  const after = (await send(`${lens}/rank`)).rows.find((row) => row.id === "arm-k");
+  assert.equal(after.url, leak);
+  assert.equal(after.provenance.artifact_url, leak);
+});
+
+test("previews with less common image, video and audio extensions are visual concepts", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const post = (path, body) => handle(new Request(origin + path, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await post("/api/lists", { title: "Static kinds", blind: false })).status, 201);
+  const previews = { cover: "/cover.bmp", trailer: "/trailer.m4v", scan: "/scan.TIFF?v=2", theme: "/theme.mp3" };
+  assert.equal((await post("/api/lists/static-kinds/items", { candidates: [
+    ...Object.entries(previews).map(([id, path]) => ({ id, title: `Study ${id}`,
+      media: { desktop: `${host}/static/${id}.png`, preview_url: `https://cdn.example.test${path}` } })),
+    { id: "page", title: "Study page", media: { desktop: `${host}/static/page.png`, preview_url: "https://cdn.example.test/cover.bmp/viewer" } },
+  ] })).status, 201);
+  const kinds = { cover: "visual_concept", trailer: "visual_concept", scan: "visual_concept", theme: "visual_concept", page: "live_code" };
+  const { items } = await (await handle(new Request(`${origin}/api/lists/static-kinds`), env)).json();
+  assert.deepEqual(Object.fromEntries(items.map((item) => [item.id, item.candidate_kind])), kinds);
+  const { rows } = await (await handle(new Request(`${origin}/api/lists/static-kinds/lenses/default/rank`), env)).json();
+  assert.deepEqual(Object.fromEntries(rows.map((row) => [row.id, row.candidate_kind])), kinds);
+});
+
 test("a builder-bearing address stored as a still or a video is withheld from blind next and pre-vote rank", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());

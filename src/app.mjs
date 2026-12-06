@@ -110,8 +110,11 @@ function deckOf(ctx) {
   };
 }
 
+/** Provenance fields that hold an address. */
+const PROVENANCE_LINKS = ["preview_url", "artifact_url", "url", "href"];
+
 const isStaticMediaUrl = (value) => typeof value === "string"
-  && /\.(?:png|jpe?g|webp|gif|avif|svg|mp4|webm|mov)$/i.test(value.split(/[?#]/, 1)[0]);
+  && /\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico|tiff?|heic|mp4|webm|mov|m4v|ogv|mkv|avi|mp3|wav|ogg|m4a)$/i.test(value.split(/[?#]/, 1)[0]);
 
 /**
  * What the judging screen may see of an item: content only, never a rating. Every card carries its deck codename and
@@ -147,9 +150,11 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
     candidate_kind: live ? "live_code" : "visual_concept",
   };
   if (blind) return { id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
+  // The candidate's own address is held to the same scan, and its domain is only read from an address that is shown.
+  const itemUrl = safeLinks ? blindLink(item.url, deck.terms, [deck.id, item.id]) : item.url;
   let domain = null;
-  if (item.url) {
-    try { domain = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
+  if (itemUrl) {
+    try { domain = new URL(itemUrl).hostname.replace(/^www\./, ""); } catch {}
   }
   const m = item.meta && typeof item.meta === "object" ? item.meta : {};
   const details = {};
@@ -167,7 +172,7 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
     ...(Object.keys(media).length ? { media } : {}),
     kind: item.kind,
     body: item.body,
-    url: item.url,
+    url: itemUrl,
     domain,
     origin: typeof m.origin === "string" ? m.origin : null,
     details: Object.keys(details).length ? details : null,
@@ -552,15 +557,19 @@ async function api(request, env, url, judge) {
         // Rank shows the full dossier. Until this judge has voted on a blind deck, a preview link that names its builder stays withheld.
         const card = cardOf(item, deck, { blind: false, safeLinks: !revealLineage });
         let provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
-        // A copy of the preview link kept in provenance is held to the same scan as the link itself.
-        if (!revealLineage && provenance && typeof provenance === "object" && "preview_url" in provenance
-          && (!card.media?.preview_url || !blindLink(provenance.preview_url, deck.terms, [deck.id, item.id]))) {
-          const { preview_url, ...rest } = provenance;
-          provenance = Object.keys(rest).length ? rest : null;
+        // Every address kept in provenance is held to the same scan as the preview link itself.
+        if (!revealLineage && provenance && typeof provenance === "object") {
+          const kept = Object.entries(provenance).filter(([key, value]) => {
+            if (!PROVENANCE_LINKS.includes(key) && !(typeof value === "string" && /^https?:\/\//i.test(value.trim()))) return true;
+            if (key === "preview_url" && !card.media?.preview_url) return false;
+            return Boolean(blindLink(value, deck.terms, [deck.id, item.id]));
+          });
+          provenance = kept.length ? Object.fromEntries(kept) : null;
         }
+        // A withheld address is left off the row rather than sent empty.
         return { ...row, codename: card.codename, candidate_kind: card.candidate_kind,
           promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
-          ...(provenance ? { provenance } : {}), url: card.url };
+          ...(provenance ? { provenance } : {}), ...(revealLineage || card.url ? { url: card.url } : {}) };
       });
     }
     const judges = [...new Set(votes.map((v) => v.judge))].sort();
