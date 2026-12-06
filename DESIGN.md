@@ -26,8 +26,8 @@ deliberate: a calm judge gives better answers.
    reach at the bottom of the screen, or is the card itself.
 4. **Every action answers.** Each press, choice, undo, load and error gets a short, quiet motion that says what
    happened (§5). Nothing moves without a cause.
-5. **Blind by construction.** Ratings, ranks and predictions never appear on the judging screen `[JUDGE-6]`. They
-   live on the leaderboard, one deliberate step away.
+5. **Blind by construction.** Ratings, ranks and predictions never appear on the judging screen `[JUDGE-6]`.
+   Blind Judge APIs and views also omit candidate generation, parent and origin, including nested lineage.
 6. **Honest at every size.** The layout holds from 320px to a wide desktop with zero horizontal overflow. No touch
    target is under 44px, primary targets are 48px, and every text pair meets WCAG AA in both themes.
 
@@ -70,7 +70,7 @@ outlined text.
 ### 2.3 Space, shape, motion, layout
 
 - **Space:** a 4px base (`4 8 12 16 24 32 48 64 96`). Cards pad 32px on desktop and 20px on a phone.
-- **Shape:** `card` 8px and `control` 6px radii. No pills or circles, except the 6px dot on a rating band. No
+- **Shape:** `card` 8px and `control` 6px radii. The rating band uses a 6px dot and revealed lineage uses small pills. No
   shadows: elevation comes from `surface` against `canvas`, plus a hairline.
 - **Motion:** `fast` 120ms, `base` 200ms, `slow` 280ms. Use `out` easing (`cubic-bezier(0.2, 0, 0, 1)`) for
   entering and `in` for leaving. Animate `transform` and `opacity` (and colour), never layout. See §5.
@@ -211,6 +211,12 @@ the full 1200px stage). Every table has at most four columns, generous row heigh
   mono beside its uncertainty band: a hairline interval with a 6px dot, every row on one shared axis, so overlap
   can be read down the column. A quiet model menu (`Bradley-Terry` by default) and the lens switcher sit in the
   bar. A phone keeps *Rank · Item · Rating*, with the band under the number.
+- **Candidate lineage.** The additive fields are `generation` (positive integer, default 1), `parent_id` (optional
+  prior candidate ID) and `origin` (optional survivor, mutation or wildcard). After provenance is revealed, Rank
+  and Analyze use small hairline pills for *Gen 2* and *Survivor*, *Mutation* or *Wildcard*, with a muted *from
+  overmind-c01* parent label when present. Use ink and cobalt and allow the tags to wrap on phones. Show these
+  details only on decks with later generations or an explicit origin. Analyze shows a *Generation breakdown*
+  with average Elo and win rate by generation and origin when the revealed candidates span multiple groups.
 - **Lens comparison.** Its columns are *Item* plus one rank column per lens, at most three at once, with a lens
   picker when there are more. It sorts by any lens or by divergence. The largest gap between an item's ranks is
   marked with a thin `accent` rule, never a colour-coded cell.
