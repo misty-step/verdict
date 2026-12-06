@@ -223,6 +223,80 @@ test("a withheld preview_url is not rendered as a still, a video or a pre-vote p
   assert.equal(after["arm-h"].provenance.preview_url, still);
 });
 
+test("a legacy blind candidate whose only media is a withheld preview_url still ranks before the judge votes", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  const leak = "https://claude-fable.example.test/solo";
+  await env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('landing-gen2', 'arm-j', 'Landing arm-j', 'image', '', 9, ?, '2026-12-01T00:00:00.000Z')`)
+    .bind(JSON.stringify({ media: { preview_url: leak }, provenance: { label: "Builder Ten", preview_url: leak } })).run();
+  // The row has no media at all once the link is withheld; the response is still a 200.
+  const response = await handle(new Request(`${origin}${lens}/rank`), env);
+  assert.equal(response.status, 200);
+  const row = (await response.json()).rows.find((r) => r.id === "arm-j");
+  assert.deepEqual(row.media, {});
+  assert.equal(row.candidate_kind, "live_code");
+  assert.deepEqual(row.provenance, { label: "Builder Ten" });
+  assert.doesNotMatch(JSON.stringify(row), /claude/i);
+
+  await send(`${lens}/votes`, { left: "arm-a", right: "arm-b", outcome: "left", conviction: "clear" });
+  const after = (await send(`${lens}/rank`)).rows.find((r) => r.id === "arm-j");
+  assert.equal(after.media.preview_url, leak);
+  assert.equal(after.provenance.preview_url, leak);
+});
+
+test("a builder-bearing address stored as a still or a video is withheld from blind next and pre-vote rank", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const call = async (path, body) => {
+    const response = await handle(new Request(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+    assert.ok(response.ok, `${path} ${response.status}`);
+    return response.json();
+  };
+  await call("/api/lists", { title: "Stored media" });
+  const base = `${host}/stored-media`;
+  const still = `${base}/still-one/claude-still.png`;
+  const clip = `${base}/clip-one/gpt-5/clip.mp4`;
+  const clean = `${base}/still-one/second.png`;
+  const proxied = (src) => `/api/media?url=${encodeURIComponent(src)}`;
+  const stored = {
+    "still-one": { media: { desktop: `${base}/still-one/desktop.png`, mobile: `${base}/still-one/claude-mobile.png`,
+      images: [still, clean], preview_url: still } },
+    "clip-one": { media: { desktop: `${base}/clip-one/desktop.png`, desktop_dark: `${base}/clip-one/gpt-5/dark.png`,
+      video: clip, preview_url: clip }, provenance: { engine: "openai", model: "gpt-5" } },
+  };
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('stored-media', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z')`);
+  let position = 0;
+  for (const [id, meta] of Object.entries(stored)) await insert.bind(id, `Study ${id}`, position++, JSON.stringify(meta)).run();
+
+  const withheld = (cards) => {
+    const { "still-one": a, "clip-one": b } = Object.fromEntries(cards.map((card) => [card.id, card]));
+    // Only the addresses that name no builder are left.
+    assert.deepEqual(a.media, { desktop: proxied(`${base}/still-one/desktop.png`), images: [proxied(clean)] });
+    assert.deepEqual(b.media, { desktop: proxied(`${base}/clip-one/desktop.png`) });
+    assert.doesNotMatch(JSON.stringify([a.media, b.media]), /claude|gpt/i);
+  };
+  const lensPath = "/api/lists/stored-media/lenses/default";
+  const { pair } = await call(`${lensPath}/next`);
+  withheld([pair.left, pair.right]);
+  withheld((await call("/api/lists/stored-media")).items);
+  withheld((await call(`${lensPath}/rank`)).rows);
+
+  // Once the judge has voted the stored media is shown in full.
+  await call(`${lensPath}/votes`, { left: "still-one", right: "clip-one", outcome: "left", conviction: "clear" });
+  const after = Object.fromEntries((await call(`${lensPath}/rank`)).rows.map((row) => [row.id, row.media]));
+  assert.deepEqual(after["still-one"].images, [proxied(still), proxied(clean)]);
+  assert.equal(after["still-one"].mobile, proxied(`${base}/still-one/claude-mobile.png`));
+  assert.equal(after["still-one"].preview_url, proxied(still));
+  assert.equal(after["clip-one"].video, proxied(clip));
+  assert.equal(after["clip-one"].desktop_dark, proxied(`${base}/clip-one/gpt-5/dark.png`));
+});
+
 test("image and video previews hosted elsewhere are visual concepts, and a declared visual_concept is never live code", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());

@@ -119,12 +119,14 @@ const isStaticMediaUrl = (value) => typeof value === "string"
  */
 function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   const media = {};
+  // Stored stills and clips are held to the same scan as the preview link: an address that names its builder is withheld.
+  const shown = (raw) => proxiedMedia(safeLinks ? blindLink(raw, deck.terms, [deck.id, item.id]) : raw);
   for (const key of ["desktop", "desktop_dark", "mobile", "video"]) {
-    const src = proxiedMedia(item.meta?.media?.[key]);
+    const src = shown(item.meta?.media?.[key]);
     if (src) media[key] = src;
   }
   if (Array.isArray(item.meta?.media?.images)) {
-    media.images = item.meta.media.images.map(proxiedMedia).filter(Boolean);
+    media.images = item.meta.media.images.map(shown).filter(Boolean);
   }
   const previewUrl = item.meta?.media?.preview_url;
   // Scanned on every read: a later import can declare a builder that an already stored link names.
@@ -552,7 +554,7 @@ async function api(request, env, url, judge) {
         let provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
         // A copy of the preview link kept in provenance is held to the same scan as the link itself.
         if (!revealLineage && provenance && typeof provenance === "object" && "preview_url" in provenance
-          && (!card.media.preview_url || !blindLink(provenance.preview_url, deck.terms, [deck.id, item.id]))) {
+          && (!card.media?.preview_url || !blindLink(provenance.preview_url, deck.terms, [deck.id, item.id]))) {
           const { preview_url, ...rest } = provenance;
           provenance = Object.keys(rest).length ? rest : null;
         }
