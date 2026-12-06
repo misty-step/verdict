@@ -417,6 +417,43 @@ test("a two-character declared builder such as v0 withholds a preview_url that n
   assert.equal(after.media.preview_url, leak);
 });
 
+test("a builder declared as an address withholds a preview_url on its host from next and pre-vote rank", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  await send("/api/lists", { title: "Hosted builders", question: "Which page earns the click?" });
+  const base = "/api/lists/hosted-builders/lenses/default";
+  const leak = "https://studio.example.test/sp205.html";
+  const clean = "https://artifacts.mistystep.io/a/sample/sp206.html";
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('hosted-builders', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z')`);
+  await insert.bind("sp205", "Landing sp205", 0, JSON.stringify({
+    media: { desktop: `${host}/hosted-builders/sp205/desktop.png`, preview_url: leak },
+    provenance: { engine: "https://studio.example.test" } })).run();
+  // A candidate's own artifact address is where the work lives, not who built it: it declares no host.
+  await insert.bind("sp206", "Landing sp206", 1, JSON.stringify({
+    media: { desktop: `${host}/hosted-builders/sp206/desktop.png`, preview_url: clean },
+    provenance: { artifact_url: clean, nested: { preview_url: clean }, mirrors: [clean],
+      attachments: { preview_url: "https://pages.example.test/sp206.html" } } })).run();
+
+  const { pair } = await send(`${base}/next`);
+  const cards = Object.fromEntries([pair.left, pair.right].map((card) => [card.id, card]));
+  assert.deepEqual(Object.keys(cards).sort(), ["sp205", "sp206"]);
+  assert.equal(cards.sp205.candidate_kind, "live_code");
+  assert.equal(cards.sp205.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(pair), /studio\.example\.test/);
+  assert.equal(cards.sp206.media.preview_url, clean);
+
+  const before = Object.fromEntries((await send(`${base}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(before.sp205.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(before), /studio\.example\.test/);
+  assert.equal(before.sp206.media.preview_url, clean);
+
+  // Once the judge has voted the page is revealed.
+  await send(`${base}/votes`, { left: "sp205", right: "sp206", outcome: "left", conviction: "clear" });
+  const after = (await send(`${base}/rank`)).rows.find((row) => row.id === "sp205");
+  assert.equal(after.media.preview_url, leak);
+});
+
 test("a declared builder term needs two characters and matches only between word boundaries", () => {
   const link = { artifactLink: true };
   assert.deepEqual(scanProvenance("https://artifacts.mistystep.io/a/sample/v0/sp205.html", ["v0"], link), ["declared"]);

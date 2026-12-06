@@ -1,6 +1,6 @@
 import { ARTIFACT_LINK, blindMedia, runnerBody, stripJson } from "./judging-content.mjs";
 import { scanProvenance } from "./science/blind.mjs";
-import { proxiedMedia } from "./media.mjs";
+import { ARTIFACT_ORIGIN, proxiedMedia } from "./media.mjs";
 // Storage over the Cloudflare D1 API (prepare / bind / all / first / run / batch). The same code runs against D1 in
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
@@ -373,6 +373,30 @@ function collectStrings(value) {
 /** Every builder value a candidate declares, however deeply its provenance nests it. */
 const declaredProvenance = (candidate) => collectStrings(candidateProvenance(candidate) ?? {});
 
+/** Provenance fields that hold the candidate's own address. Their host is where the work is stored, not who built it. */
+const ARTIFACT_FIELDS = new Set(["preview_url", "artifact_url"]);
+/** Verdict's own artifact store serves every deck. A provenance copy of an address there names the store, not a builder. */
+const ARTIFACT_HOST = new URL(ARTIFACT_ORIGIN).hostname;
+/**
+ * The hostname of every address a candidate declares as a builder value, at any depth. A builder given as an address
+ * ("https://studio.example.test") names itself by its host, so a blind link on that host names the builder too.
+ */
+function declaredHosts(provenance) {
+  const hosts = [];
+  const stack = [provenance];
+  while (stack.length) {
+    const entry = stack.pop();
+    if (typeof entry === "string") {
+      if (!/^https?:\/\//i.test(entry)) continue;
+      try { hosts.push(new URL(entry).hostname.replace(/^www\./, "")); } catch { /* Not an address after all. */ }
+    } else if (Array.isArray(entry)) stack.push(...entry);
+    else if (entry && typeof entry === "object") {
+      for (const [key, field] of Object.entries(entry)) if (!ARTIFACT_FIELDS.has(key)) stack.push(field);
+    }
+  }
+  return hosts.filter((host) => host && host !== ARTIFACT_HOST);
+}
+
 function blindCandidateUrl(src, declared) {
   let decoded = src;
   for (let depth = 0; /%[\da-f]{2}/i.test(decoded); depth++) {
@@ -382,11 +406,12 @@ function blindCandidateUrl(src, declared) {
   return !scanProvenance([src, decoded], declared, { artifactLink: true }).length;
 }
 
-/** Terms a blind link may not contain: every declared builder value and lineage marker in the deck. */
+/** Terms a blind link may not contain: every declared builder value, builder hostname and lineage marker in the deck. */
 export function blindTerms(items) {
   const terms = new Set(initiativeProvenance);
   for (const item of items) {
     for (const value of declaredProvenance(item.meta)) if (!SAFE_LINK.test(value)) terms.add(value);
+    for (const host of declaredHosts(candidateProvenance(item.meta) ?? {})) terms.add(host);
     if (item.generation > 1 || item.origin || item.parent_id) {
       for (const term of [`Gen ${item.generation}`, `Generation ${item.generation}`, item.parent_id, item.origin]) {
         if (term) terms.add(term);
