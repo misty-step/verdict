@@ -1,4 +1,4 @@
-import { duelClip, duelScreenshot, judgeMedia, motionVideo, proxyMediaUrl, syncVideoControls } from "./app-kit.js";
+import { judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, syncVideoControls, toggleVideo } from "./app-kit.js";
 import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const lanes = ["human", "frontier_agent"];
@@ -77,20 +77,29 @@ export async function showDuels(panel, api, session, selection) {
     const canVote = frontier ? seats || session.frontier_seat : !session.frontier_seat;
     const zoomMedia = node("div", { class: "lightbox-media" });
     const close = node("button", { class: "pill lightbox-close", type: "button" }, "Close");
-    const dialog = node("dialog", { class: "lightbox", "aria-label": "Candidate preview" }, close, zoomMedia);
+    const zoomPlayback = judgePlaybackControls();
+    const dialog = node("dialog", { class: "lightbox", "aria-label": "Candidate preview" }, close, zoomMedia, zoomPlayback.element);
+    let activeVideos = [];
+    let resume = [];
     close.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => zoomMedia.replaceChildren());
-    let mode = "hero";
+    dialog.addEventListener("close", () => {
+      zoomMedia.querySelector("video")?.pause();
+      zoomPlayback.show();
+      zoomMedia.replaceChildren();
+      for (const { playback, video } of activeVideos) playback.show(video);
+      for (const video of resume) video.play().catch(() => {});
+    });
+    const assetsBySlot = new Map(duel.arms.map(({ slot, payload }) => [slot, judgeAssets(payload)]));
+    const hasView = (id) => [...assetsBySlot.values()].some((assets) => assets.some((asset) => asset.id === id));
+    let mode = "desktop";
     const selectableModes = [
-      ["hero", "Desktop", true],
-      ["mobile", "Mobile", duel.arms.some(({ payload }) => duelScreenshot(payload, "mobile", false))],
-      ["still", "Still", duel.arms.some(({ payload }) => duelClip(payload) && duelScreenshot(payload, "hero"))],
+      ["desktop", "Desktop", [...assetsBySlot.values()].some((assets) => assets.some((asset) => !asset.video))],
+      ["video", "Video", hasView("video")],
+      ["mobile", "Mobile", hasView("mobile")],
     ].filter(([, , available]) => available);
     const viewport = node("div", { class: "viewport-switch", role: "group", "aria-label": "Preview viewport" });
     const cards = armCards(duel.arms.map((arm) => ({ ...arm, label: arm.slot })), (payload, label) => {
-      const screenshot = duelScreenshot(payload, "hero");
-      const video = duelClip(payload);
-      if (!screenshot && !video) return [node("h3", {}, payload.title), node("p", { class: "vx-arm-body" }, payload.copy ?? payload.body)];
+      if (!assetsBySlot.get(label).length) return [node("h3", {}, payload.title), node("p", { class: "vx-arm-body" }, payload.copy ?? payload.body)];
       return [
         /^build result$/i.test(payload.title.trim()) ? null : node("h3", {}, payload.title),
         node("div", { class: "judge-preview", "data-preview": label }),
@@ -98,25 +107,43 @@ export async function showDuels(panel, api, session, selection) {
     });
     function renderPreviews() {
       cards.classList.toggle("is-mobile-preview", mode === "mobile");
-      for (const { slot, payload } of duel.arms) {
+      for (const { video } of activeVideos) video.pause();
+      activeVideos = [];
+      for (const { slot } of duel.arms) {
         const target = cards.querySelector(`[data-preview="${slot}"]`);
         if (!target) continue;
-        const clip = mode === "hero" ? duelClip(payload) : null;
-        const image = clip ? payload.media?.desktop ?? duelScreenshot(payload, "hero") : duelScreenshot(payload, mode);
-        target.querySelector("video")?.pause();
-        const preview = judgeMedia({ image, clip, label: slot, zoom: () => {
-          for (const video of cards.querySelectorAll("video")) video.pause();
-          zoomMedia.replaceChildren(clip ? motionVideo(clip, { poster: image, label: `${slot} walkthrough`, className: "lightbox-node" })
-            : node("img", { class: "lightbox-node", src: proxyMediaUrl(image), alt: `${slot} screenshot` }));
+        const asset = judgeAsset(assetsBySlot.get(slot), mode);
+        const label = `${slot} · ${asset.label}`;
+        const visual = judgeAssetNode(asset, label);
+        const zoom = node("button", { type: "button", "aria-label": `Zoom ${slot}` }, "Zoom");
+        zoom.addEventListener("click", () => {
+          resume = activeVideos.map(({ video }) => video).filter((video) => !video.paused);
+          for (const video of resume) video.pause();
+          const expanded = judgeAssetNode(asset, label, "lightbox-node");
+          zoomMedia.replaceChildren(expanded);
+          zoomPlayback.show(asset.video ? expanded : undefined);
           dialog.showModal();
-        } });
-        target.replaceChildren(...(preview ? [preview] : []));
+          if (asset.video) {
+            expanded.addEventListener("click", () => toggleVideo(expanded));
+            expanded.play().catch(() => {});
+          }
+        });
+        target.replaceChildren(node("div", { class: "judge-media" }, visual, node("div", { class: "judge-media-tools" }, zoom)));
+        if (asset.video) {
+          const playback = judgePlaybackControls();
+          playback.show(visual);
+          visual.addEventListener("click", () => toggleVideo(visual));
+          target.append(playback.element);
+          activeVideos.push({ playback, video: visual });
+        }
       }
       syncVideoControls(cards);
+      for (const { video } of activeVideos) video.play().catch(() => {});
     }
     for (const [id, label] of selectableModes) {
       const button = node("button", { type: "button", class: "viewport-choice", "aria-pressed": String(id === mode) }, label);
       button.addEventListener("click", () => {
+        if (mode === id) return;
         mode = id;
         for (const peer of viewport.children) peer.setAttribute("aria-pressed", String(peer === button));
         renderPreviews();

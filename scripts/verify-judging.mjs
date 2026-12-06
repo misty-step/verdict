@@ -152,6 +152,8 @@ async function run({ width, height, theme, record, first, second }) {
     }));
     assert.equal(dimensions.layered, true);
     assert.equal(await active.getAttribute("data-slot"), "A");
+    assert.ok(await active.locator("img:visible").isVisible());
+    assert.equal(await active.locator("video:visible").count(), 0);
     if (!phone) await shot(`calm-judge-desktop-${theme}.png`);
     await pause();
 
@@ -173,13 +175,25 @@ async function run({ width, height, theme, record, first, second }) {
 
     await press(fallbackSlot === "B" ? "ArrowRight" : "ArrowLeft");
     assert.equal(await active.getAttribute("data-slot"), fallbackSlot);
-    await active.getByText("Desktop preview").waitFor();
-    assert.ok(await active.locator("video:not([hidden])").isVisible());
+    await page.locator(".judge-fallback").waitFor();
+    await active.locator("img:visible").waitFor();
     await press("a");
     await press("d");
     await page.getByRole("button", { name: "Video", exact: true }).click();
     const stageVideo = active.locator("video:not([hidden])");
-    assert.ok(await stageVideo.evaluate((video) => video.autoplay && !video.controls && video.loop && video.muted && video.playsInline));
+    assert.ok(await stageVideo.evaluate((video) => !video.controls && video.loop && video.muted && video.playsInline));
+    const playback = page.getByRole("group", { name: "Walkthrough playback" });
+    await playback.getByRole("button", { name: "0.75×", exact: true }).click();
+    assert.equal(await stageVideo.evaluate((clip) => clip.playbackRate), 0.75);
+    await pause();
+    await playback.getByRole("button", { name: "Pause walkthrough" }).click();
+    assert.ok(await stageVideo.evaluate((clip) => clip.paused));
+    await pause();
+    await playback.getByRole("button", { name: "Play walkthrough" }).click();
+    await playback.getByRole("button", { name: "0.5×", exact: true }).click();
+    await press("b");
+    assert.equal(await stageVideo.evaluate((clip) => clip.playbackRate), 0.5);
+    await pause();
 
     await press("?");
     assert.equal(await page.locator("#keys-sheet:popover-open").count(), 1);
@@ -188,7 +202,7 @@ async function run({ width, height, theme, record, first, second }) {
     await press("Escape");
 
     await press("z");
-    assert.equal(await page.locator("#lightbox[open] video[controls]").count(), 1);
+    assert.equal(await page.locator("#lightbox[open] video:not([controls])").count(), 1);
     await inspect(page);
     if (!phone && theme === "light") await shot("judge-lightbox-zoom.png");
     await pause();

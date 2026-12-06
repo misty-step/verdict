@@ -2,8 +2,8 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, api, darkPreviews, duelClip, duelScreenshot, enc, h, keyCap, liveLink, mediaNode, mediaTabs, metadataRows, proxyMediaUrl,
-  motionVideo, plural, presentation, siteHost, specimenRow, store, swatchEl,
+  $, announce, api, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, keyCap, liveLink,
+  mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, store, swatchEl, toggleSyncedVideos, toggleVideo,
 } from "./app-kit.js";
 
 // Verdict cockpit. Three nouns (Entry · Deck · Vote), three verbs (Judge · Rank · Analyze).
@@ -25,7 +25,6 @@ const state = {
   progress: null,
   legacyNote: "",
   restoredTasteTags: undefined,
-  viewport: "hero",
   locked: false,
   inFlight: false,
   inFlightToken: null,
@@ -128,6 +127,7 @@ async function route() {
   els?.menu.hidePopover();
   els?.note.close();
   els?.details.close();
+  els?.video?.pause();
   state.navGen += 1;
   state.requestSeq += 1;
   state.inFlight = false;
@@ -343,11 +343,13 @@ function buildJudge() {
       },
     }, slot)));
   const viewport = h("button", { class: "judge-chip-button", type: "button", hidden: true,
-    onclick: () => setViewport(state.viewport === "mobile" ? "hero" : "mobile"),
+    onclick: () => setViewport(els.selectedView === "mobile" ? "desktop" : "mobile"),
   });
   const progress = h("span", { class: "judge-progress", id: "progress-line", hidden: true });
   const stage = h("div", { class: "stage", id: "stage", "data-judge-stage": true, tabindex: "-1", role: "group", "aria-labelledby": "question" });
   const assets = h("div", { class: "judge-assets", role: "group", "aria-label": "Candidate media", hidden: true });
+  const playback = judgePlaybackControls();
+  const fallback = h("span", { class: "judge-fallback", hidden: true }, "Desktop preview");
   const question = h("h1", { class: "visually-hidden", id: "question" });
   const view = h("section", { class: "judge", "aria-labelledby": "question" },
     question, stage,
@@ -358,11 +360,11 @@ function buildJudge() {
       h("div", { class: "judge-overlay-side judge-overlay-end" }, viewport,
         h("button", { class: "judge-chip-button", type: "button", popovertarget: "judge-menu", "aria-label": "More actions" }, "⋯"))),
     h("p", { class: "error-line judge-error", id: "error-line", role: "alert", hidden: true }),
-    h("div", { class: "judge-bottom" }, ack, assets, legend),
+    h("div", { class: "judge-bottom" }, ack, fallback, playback.element, assets, legend),
     menu, note, details);
   main.replaceChildren(view);
   els = { view, question, prompt, stage, noteInput, note, details, detailsContent, menu, switcher, viewport, assets, zoom, inspect,
-    pairActions, error: $("#error-line"), legend, ack, progress, options };
+    pairActions, error: $("#error-line"), legend, ack, progress, options, playback, fallback };
 
   let touchStart;
   let suppressClickUntil = 0;
@@ -387,6 +389,7 @@ function buildJudge() {
   }, { passive: false });
   stage.addEventListener("click", (event) => {
     if (performance.now() < suppressClickUntil || event.target.closest("a, button")) return;
+    if (event.target === els.video) return toggleVideo(els.video);
     if (state.pair) toggleChrome();
   });
 }
@@ -526,17 +529,23 @@ function buildLightbox() {
   const caption = h("p", { class: "lightbox-caption", id: "lightbox-caption" });
   const tabs = h("div", { class: "media-tabs", role: "group", "aria-label": "Views" });
   const close = h("button", { class: "pill lightbox-close", type: "button" }, "Close ", h("kbd", {}, "Esc"));
-  const dialog = h("dialog", { class: "lightbox", id: "lightbox", "aria-labelledby": "lightbox-caption" }, h("div", { class: "lightbox-bar" }, caption, tabs, close), media);
+  const playback = judgePlaybackControls();
+  const dialog = h("dialog", { class: "lightbox", id: "lightbox", "aria-labelledby": "lightbox-caption" }, h("div", { class: "lightbox-bar" }, caption, tabs, close), media, playback.element);
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     for (const video of media.querySelectorAll("video")) video.pause();
     media.replaceChildren();
-    if (state.view === "judge" && state.pair && els?.candidates) setCandidate(els.active);
+    playback.show();
+    if (state.view === "judge" && els?.video) {
+      els.playback.show(els.video);
+      if (lightbox.resume === els.video) els.video.play().catch(() => {});
+    }
+    lightbox.resume = null;
   });
   document.body.append(dialog);
-  lightbox = { dialog, media, caption, tabs };
+  lightbox = { dialog, media, caption, tabs, playback };
   return lightbox;
 }
 
@@ -560,89 +569,58 @@ export function openLightbox(item, tab) {
   lb.tabs.querySelector('[aria-pressed="true"]')?.focus();
 }
 
-function candidateAssets(item) {
-  const { brandKit: kit, media } = item;
-  const mobile = kit?.media.mobile ?? duelScreenshot(item, "mobile", false);
-  const clip = kit?.media.motion ?? duelClip(item);
-  // A list's live preview URL can be an HTML page. The API also supplies its screenshot when available.
-  const source = !state.duelId && media?.preview_url
-    ? { ...item, media: { ...media, preview_url: undefined } } : item;
-  const primary = duelScreenshot(source, "hero");
-  const images = [
-    { src: kit?.media.hero ?? media?.desktop, label: "Light" },
-    { src: media?.desktop_dark, label: "Dark" },
-    ...media?.images?.map((src, index) => ({ src, label: String(index + 1) })) ?? [],
-    ...item.links?.filter((link) => link.kind === "image" && link.href !== mobile)
-      .map((link) => ({ src: link.href, label: link.label })) ?? [],
-  ].filter(({ src }) => src);
-  if (!images.length && primary && primary !== mobile) images.push({ src: primary, label: "Image" });
-  const desktop = [
-    ...(clip ? [{ src: clip, label: "Video", poster: images[0]?.src, video: true }] : []),
-    ...images.filter(({ src }, index) => images.findIndex((asset) => asset.src === src) === index),
-  ];
-  const portrait = mobile ? { src: mobile, label: "Mobile" } : null;
-  if (!desktop.length && portrait) desktop.push(portrait);
-  return { desktop, portrait };
-}
-
-function assetNode(asset, label, zoom = false) {
-  const className = zoom ? "lightbox-node" : "judge-visual";
-  if (!asset.video) return h("img", { class: className, src: proxyMediaUrl(asset.src), alt: label, decoding: "async", draggable: "false" });
-  const video = motionVideo(asset.src, { poster: asset.poster, label, controls: zoom, preload: "auto", className });
-  video.autoplay = true;
-  if (!zoom) video.addEventListener("play", () => {
-    if (video.hidden || video.closest("[inert]") || lightbox?.dialog.open) video.pause();
-  });
-  return video;
-}
-
 function candidateLayer(item, slot) {
-  const { desktop, portrait } = candidateAssets(item);
-  const all = new Set([...desktop, ...(portrait ? [portrait] : [])]);
-  const nodes = new Map([...all].map((asset) => [asset, assetNode(asset, `${slot} · ${asset.label}`)]));
+  const assets = judgeAssets(item, { previews: Boolean(state.duelId) });
+  const nodes = new Map(assets.map((asset) => [asset, judgeAssetNode(asset, `${slot} · ${asset.label}`)]));
   const layer = h("article", { class: "judge-candidate card", "data-slot": slot, "data-item": item.id, "aria-label": slot },
     ...nodes.values(),
-    all.size ? null : h("div", { class: "judge-text" },
-      h("h2", {}, item.title), item.copy || item.body ? h("p", {}, item.copy ?? item.body) : null),
-    all.size && !portrait ? h("span", { class: "judge-fallback", hidden: true }, "Desktop preview") : null);
-  return { layer, desktop, portrait, nodes, item, selected: 0 };
+    assets.length ? null : h("div", { class: "judge-text" },
+      h("h2", {}, item.title), item.copy || item.body ? h("p", {}, item.copy ?? item.body) : null));
+  return { layer, assets, nodes, item };
 }
 
 function currentAsset(candidate) {
-  return state.viewport === "mobile" ? candidate.portrait ?? candidate.desktop[0] : candidate.desktop[candidate.selected];
+  return judgeAsset(candidate.assets, els.selectedView);
 }
 
 function setCandidate(slot) {
   if (!state.pair) return;
   els.active = slot;
+  const candidate = els.candidates[slot];
+  const asset = currentAsset(candidate);
+  const video = asset?.video ? candidate.nodes.get(asset) : undefined;
+  const changedVideo = video !== els.video;
+  els.video = video;
   for (const [letter, candidate] of Object.entries(els.candidates)) {
     const active = letter === slot;
-    const asset = currentAsset(candidate);
+    const visibleAsset = currentAsset(candidate);
     candidate.layer.dataset.active = String(active);
     candidate.layer.inert = !active;
     for (const [entry, node] of candidate.nodes) {
-      node.hidden = entry !== asset;
-      if (entry === asset && active && entry.video) node.play().catch(() => {});
-      else if (entry.video) node.pause();
+      node.hidden = entry !== visibleAsset;
+      if (entry.video && node !== video) node.pause();
     }
-    const fallback = $(".judge-fallback", candidate.layer);
-    if (fallback) fallback.hidden = state.viewport !== "mobile";
   }
+  els.playback.show(video);
+  if (changedVideo && video && !lightbox?.dialog.open) video.play().catch(() => {});
   for (const button of els.switcher.children) {
     button.setAttribute("aria-pressed", String(button.dataset.slot === slot));
   }
-  const candidate = els.candidates[slot];
-  const showAssets = state.viewport !== "mobile" && candidate.desktop.length > 1;
+  const mobile = els.selectedView === "mobile";
+  els.viewport.textContent = mobile ? "Mob" : "Desk";
+  els.viewport.setAttribute("aria-label", mobile ? "Mobile preview. Switch to Desktop" : "Desktop preview. Switch to Mobile");
+  els.fallback.hidden = !(mobile && asset && asset.id !== "mobile" && !asset.video);
+  const showAssets = candidate.assets.length > 1;
   els.assets.hidden = !showAssets;
-  els.assets.replaceChildren(...(showAssets ? candidate.desktop.map((asset, index) =>
-    h("button", { type: "button", "aria-pressed": String(index === candidate.selected),
+  els.assets.replaceChildren(...(showAssets ? candidate.assets.map((entry, index) =>
+    h("button", { type: "button", "aria-pressed": String(entry === asset),
       onclick: () => {
-        candidate.selected = index;
+        els.selectedView = entry.id;
         setCandidate(slot);
         els.assets.children[index].focus({ preventScroll: true });
       },
-    }, asset.label)) : []));
-  els.zoom.hidden = !currentAsset(candidate);
+    }, entry.label)) : []));
+  els.zoom.hidden = !asset;
 }
 
 function flipCandidate() {
@@ -651,12 +629,7 @@ function flipCandidate() {
 
 function setViewport(mode) {
   if (!state.pair || (mode === "mobile" && els.viewport.hidden)) return;
-  state.viewport = mode;
-  els.viewport.textContent = mode === "mobile" ? "Mob" : "Desk";
-  els.viewport.setAttribute("aria-label", mode === "mobile" ? "Mobile preview. Switch to Desktop" : "Desktop preview. Switch to Mobile");
-  els.view.classList.toggle("has-asset-tabs", mode !== "mobile" && Object.values(els.candidates).some((entry) => entry.desktop.length > 1));
-  els.view.classList.toggle("has-mobile-fallback", mode === "mobile" &&
-    Object.values(els.candidates).some((entry) => !entry.portrait && entry.desktop.length));
+  els.selectedView = mode;
   setCandidate(els.active);
 }
 
@@ -670,13 +643,21 @@ function openComparison() {
   const asset = state.pair && currentAsset(candidate);
   if (!asset) return;
   const lb = lightbox ?? buildLightbox();
+  if (!lb.dialog.open) lb.resume = els.video && !els.video.paused ? els.video : null;
+  lb.media.querySelector("video")?.pause();
   lb.tabs.hidden = true;
   lb.tabs.replaceChildren();
-  lb.media.replaceChildren(assetNode(asset, `${els.active} · ${asset.label}`, true));
+  const node = judgeAssetNode(asset, `${els.active} · ${asset.label}`, "lightbox-node");
+  lb.media.replaceChildren(node);
   lb.media.dataset.tab = "hero";
   lb.caption.textContent = `${els.active} · ${asset.label}`;
   if (!lb.dialog.open) lb.dialog.showModal();
-  candidate.nodes.get(asset)?.pause?.();
+  els.video?.pause();
+  lb.playback.show(asset.video ? node : undefined);
+  if (asset.video) {
+    node.addEventListener("click", () => toggleVideo(node));
+    node.play().catch(() => {});
+  }
   lb.dialog.querySelector(".lightbox-close").focus({ preventScroll: true });
 }
 
@@ -704,8 +685,11 @@ function openDetails() {
 }
 
 function hideMediaControls() {
-  els.view.classList.remove("is-chrome-hidden", "has-asset-tabs", "has-mobile-fallback");
-  for (const control of [els.viewport, els.switcher, els.assets, els.zoom, els.inspect, els.pairActions]) control.hidden = true;
+  els.view.classList.remove("is-chrome-hidden");
+  els.video?.pause();
+  els.video = undefined;
+  els.playback.show();
+  for (const control of [els.viewport, els.switcher, els.assets, els.fallback, els.zoom, els.inspect, els.pairActions]) control.hidden = true;
 }
 
 /** Mount both candidates once for the lifetime of the pair. */
@@ -713,12 +697,15 @@ function showPair(pair, canVote = true) {
   state.pair = pair;
   resetTaste();
   els.active = "A";
+  els.video?.pause();
+  els.video = undefined;
+  els.selectedView = undefined;
   els.candidates = { A: candidateLayer(pair.left, "A"), B: candidateLayer(pair.right, "B") };
   els.stage.className = "stage is-comparing";
   els.stage.replaceChildren(els.candidates.A.layer, els.candidates.B.layer);
   els.switcher.hidden = els.inspect.hidden = false;
-  els.viewport.hidden = !Object.values(els.candidates).some((entry) => entry.portrait);
-  setViewport(els.viewport.hidden ? "hero" : state.viewport);
+  els.viewport.hidden = !Object.values(els.candidates).some(({ assets }) => assets.some(({ id }) => id === "mobile"));
+  setCandidate("A");
   state.shownAt = performance.now();
   state.locked = !canVote;
   els.legend.hidden = els.pairActions.hidden = !canVote;
@@ -918,13 +905,14 @@ function act(action) {
     els.note.showModal();
     els.noteInput.focus();
   }
-  if (action === "desktop") return setViewport("hero");
+  if (action === "desktop") return setViewport("desktop");
   if (action === "mobile") return setViewport("mobile");
   if (action === "zoom") return openComparison();
   if (action === "inspect") return openDetails();
   if (action === "hide" && state.pair) return toggleChrome();
   if (action === "A" || action === "B") return setCandidate(action);
   if (action === "flip") return flipCandidate();
+  if (action === "playback") return toggleVideo(els.video);
 }
 
 const KEYMAP = {
@@ -935,6 +923,7 @@ const KEYMAP = {
   d: "desktop", D: "desktop", m: "mobile", M: "mobile",
   n: "note", N: "note", s: "skip", S: "skip",
   i: "inspect", I: "inspect", h: "hide", H: "hide",
+  p: "playback", P: "playback",
 };
 const LEGACY_DUEL_KEYS = {
   ArrowLeft: "left", a: "left", A: "left", 1: "left",
@@ -948,12 +937,15 @@ function onKeyDown(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (inTextField(e.target)) return;
   if (lightbox?.dialog.open) {
-    if (e.key.toLowerCase() === "z") {
+    if (/^p$/i.test(e.key) && lightbox.tabs.hidden) {
+      e.preventDefault();
+      if (!e.repeat) toggleVideo($("video", lightbox.media));
+    } else if (e.key.toLowerCase() === "z") {
       e.preventDefault();
       lightbox.dialog.close();
     } else if (state.view === "judge" && lightbox.tabs.hidden && !els.viewport.hidden && /^[dm]$/i.test(e.key)) {
       e.preventDefault();
-      setViewport(e.key.toLowerCase() === "m" ? "mobile" : "hero");
+      setViewport(e.key.toLowerCase() === "m" ? "mobile" : "desktop");
       openComparison();
     }
     return;
@@ -964,6 +956,19 @@ function onKeyDown(e) {
     return;
   }
   if (state.view === "duels") {
+    if (/^p$/i.test(e.key)) {
+      const dialog = $(".lightbox[open]", main);
+      const video = dialog && $("video", dialog);
+      const cards = !dialog && $(".vx-comparison .vx-arms", main);
+      if (video || cards?.querySelector("video")) {
+        e.preventDefault();
+        if (!e.repeat) {
+          if (video) toggleVideo(video);
+          else toggleSyncedVideos(cards);
+        }
+      }
+      return;
+    }
     const action = LEGACY_DUEL_KEYS[e.key];
     if (!action) return;
     const button = $(`[data-duel-choice="${action}"]:enabled`, main);
@@ -979,6 +984,7 @@ function onKeyDown(e) {
   // Tab flickers from the stage; Shift+Tab and Tab on controls still navigate normally.
   const action = e.key === "Tab" && !e.shiftKey && stageFocused ? "flip" : KEYMAP[e.key];
   if (!action || (!state.pair && action !== "undo")) return;
+  if (action === "playback" && !els.video) return;
   if (e.key === " " && e.target instanceof Element && e.target.closest("button, a")) return;
   e.preventDefault();
   e.stopPropagation();

@@ -149,6 +149,38 @@ export function duelClip(item) {
     ?? item.links?.find((link) => link.kind === "video" || (/^https:/i.test(link.href) && isClip(link.href)))?.href;
 }
 
+export function judgeAssets(item, { previews = true } = {}) {
+  const { brandKit: kit, media } = item;
+  const mobile = kit?.media.mobile ?? duelScreenshot(item, "mobile", false);
+  // Ranking lists can carry an HTML preview URL alongside a separate screenshot.
+  const primary = duelScreenshot(previews ? item : { ...item, media: { ...media, preview_url: undefined } }, "hero");
+  const links = item.links?.filter((link) => link.kind === "image" && link.href !== mobile) ?? [];
+  const desktopLink = links.find((link) => /\bdesktop\b/i.test(link.label));
+  const linkLabels = new Map();
+  const linkedStills = links.map(({ href, label }) => {
+    const index = linkLabels.get(label) ?? 0;
+    linkLabels.set(label, index + 1);
+    return { id: `link:${label}:${index}`, src: href, label };
+  });
+  const stills = [
+    { id: "desktop", src: kit?.media.hero ?? media?.desktop ?? desktopLink?.href,
+      label: media?.desktop_dark ? "Light" : "Desktop" },
+    { id: "dark", src: media?.desktop_dark, label: "Dark" },
+    ...media?.images?.map((src, index) => ({ id: `image-${index}`, src, label: String(index + 1) })) ?? [],
+    ...linkedStills,
+  ].filter(({ src }) => src);
+  if (!stills.length && primary && primary !== mobile) stills.push({ id: "image", src: primary, label: "Image" });
+  const assets = stills.filter(({ src }, index) => stills.findIndex((asset) => asset.src === src) === index);
+  if (mobile) assets.push({ id: "mobile", src: mobile, label: "Mobile" });
+  const clip = kit?.media.motion ?? duelClip(item);
+  if (clip) assets.splice(1, 0, { id: "video", src: clip, label: "Video", poster: assets[0]?.src, video: true });
+  return assets;
+}
+
+export function judgeAsset(assets, view) {
+  return assets.find((asset) => asset.id === view) ?? assets[0];
+}
+
 export function proxyMediaUrl(url) {
   if (url?.startsWith("https://artifacts.mistystep.io/a/") || url?.startsWith("https://evoke.mistystep.io/v1/blobs/")) {
     return `/api/media?url=${encodeURIComponent(url)}`;
@@ -170,29 +202,55 @@ export function motionVideo(src, { poster, label, controls = true, autoplay = fa
   return video;
 }
 
-export function judgeMedia({ image, clip, label, zoom }) {
-  if (!clip && !image) return null;
-  const video = clip ? motionVideo(clip, {
-    poster: image, label: `${label} walkthrough`, controls: false, autoplay: true, preload: "metadata", className: "judge-visual",
-  }) : null;
-  const play = video ? h("button", { type: "button", onclick: () => {
-    if (video.paused) video.play().catch(() => {});
-    else video.pause();
-  } }, "Play") : null;
-  if (video) {
-    const update = () => {
-      play.textContent = video.paused ? "Play" : "Pause";
-      play.setAttribute("aria-label", `${play.textContent} ${label} walkthrough`);
-    };
-    video.addEventListener("play", update);
-    video.addEventListener("pause", update);
+export function judgeAssetNode(asset, label, className = "judge-visual") {
+  if (!asset.video) return h("img", { class: className, src: proxyMediaUrl(asset.src), alt: label, decoding: "async", draggable: "false" });
+  const video = motionVideo(asset.src, { poster: asset.poster, label, controls: false, preload: "auto", className });
+  video.classList.add("judge-video");
+  return video;
+}
+
+export function toggleVideo(video) {
+  if (!video) return;
+  if (video.paused) video.play().catch(() => {});
+  else video.pause();
+}
+
+let judgePlaybackRate = 1;
+const judgeRates = [0.5, 0.75, 1];
+
+export function judgePlaybackControls() {
+  let video;
+  const play = h("button", { type: "button", "aria-keyshortcuts": "P", onclick: () => toggleVideo(video) });
+  const speeds = judgeRates.map((rate) => h("button", { type: "button", onclick: () => {
+    judgePlaybackRate = rate;
+    video.playbackRate = rate;
     update();
+  } }, `${rate}×`));
+  const element = h("div", { class: "judge-playback", role: "group", "aria-label": "Walkthrough playback", hidden: true },
+    play, h("div", { class: "judge-playback-speeds", role: "group", "aria-label": "Playback speed" }, speeds));
+
+  function update() {
+    const playing = !video.paused;
+    play.setAttribute("aria-label", playing ? "Pause walkthrough" : "Play walkthrough");
+    play.setAttribute("aria-pressed", String(playing));
+    play.replaceChildren(playing ? svgEl("0 0 14 14", "M5 3.5v7m4-7v7", { "stroke-width": "1.8" }) : playIcon());
+    speeds.forEach((speed, index) => speed.setAttribute("aria-pressed", String(video.playbackRate === judgeRates[index])));
   }
-  return h("div", { class: "judge-media" },
-    video ?? h("img", { class: "judge-visual", src: proxyMediaUrl(image), alt: `${label} screenshot`, decoding: "async" }),
-    h("div", { class: "judge-media-tools" }, play, h("button", {
-      type: "button", onclick: zoom, "aria-label": `Zoom ${label}`,
-    }, "Zoom")));
+
+  const events = ["play", "pause", "ratechange"];
+  return { element, show(next) {
+    if (video !== next) {
+      for (const event of events) {
+        video?.removeEventListener(event, update);
+        next?.addEventListener(event, update);
+      }
+      video = next;
+      element.hidden = !video;
+    }
+    if (!video) return;
+    video.playbackRate = judgePlaybackRate;
+    update();
+  } };
 }
 
 export function mediaNode(kit, { id, alt }, title) {
@@ -298,6 +356,11 @@ export function syncVideoControls(stage) {
   };
   for (const video of videos) {
     video.addEventListener("play", () => { if (!video.paused && videos.some((peer) => peer.paused)) play(video); });
+    video.addEventListener("ratechange", () => {
+      for (const peer of videos) {
+        if (peer.playbackRate !== video.playbackRate) peer.playbackRate = video.playbackRate;
+      }
+    });
     video.addEventListener("pause", () => {
       if (!propagatedPauses.delete(video) && video.paused) pause();
     });
