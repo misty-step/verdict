@@ -1,5 +1,5 @@
 // Verdict's rating and pairing engine. Pure, zero-dependency ESM: no I/O, no clock, no ambient randomness.
-// Everything here is a view computed from the append-only vote log (PRODUCT.md, doctrine 1).
+// Everything here is a view computed from the append-only vote log.
 //
 // A log record (as read from the `votes` table, in seq order):
 //   { seq, kind: "vote",    lens, judge, left, right, outcome: "left"|"right"|"tie", note?, ms?, at }
@@ -11,7 +11,7 @@ const WEAK_WEIGHT = 0.5;
 export const K_INITIAL = 32;
 export const K_SETTLED = 16;
 export const K_THRESHOLD = 10;
-/** The settled-order mark: judgments per item (2 × judgments / active items), PRODUCT.md *Rankings*. */
+/** The settled-order mark: judgments per item (2 × judgments / active items). */
 export const SETTLED_MARK = 12;
 /** Standard-error cut-offs (Elo points) for the confidence band. */
 export const SE_SETTLED = 100;
@@ -43,7 +43,7 @@ export const pairKey = (a, b) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
 
 /**
  * Live judgments: votes that no retraction cancels, in seq order. A retraction only counts when it names an
- * earlier vote by the same judge in the same lens that is not already retracted ([LOG-2], [LOG-5]); anything else
+ * earlier vote by the same judge in the same lens that is not already retracted; anything else
  * is ignored rather than trusted.
  */
 export function liveVotes(records) {
@@ -60,7 +60,7 @@ export function liveVotes(records) {
   return sorted.filter((r) => r.kind === "vote" && !retracted.has(r.seq));
 }
 
-/** The latest live vote by `judge` in `lens`: what undo retracts next ([JUDGE-5]). */
+/** The latest live vote by `judge` in `lens`: what undo retracts next. */
 export function latestLiveVote(records, { judge, lens }) {
   const live = liveVotes(records).filter((v) => v.judge === judge && v.lens === lens);
   return live.at(-1) ?? null;
@@ -142,7 +142,7 @@ export function confidenceBand(games, se) {
 const round1 = (x) => Math.round(x * 10) / 10;
 
 /**
- * The Elo leaderboard for one lens and one judge filter ([RANK-1]: same inputs, byte-identical JSON).
+ * The Elo leaderboard for one lens and one judge filter (same inputs, byte-identical JSON).
  * `items` are the active, lens-matching items: [{ id, title, ... }]. Votes naming other items are skipped.
  */
 export function leaderboard(records, { items, lens, judge = null }) {
@@ -210,7 +210,7 @@ export function roundProgress({ items, votes }) {
   return { judged, target, complete, converged, label };
 }
 
-// ---- Pairing ([PAIR-1] … [PAIR-6], [JUDGE-7]) ----
+// ---- Pairing ----
 
 /** Seeded PRNG: FNV-1a over the seed string, then mulberry32. Same seed, same stream, on every machine. */
 export function makeRng(seed) {
@@ -235,8 +235,8 @@ export function makeRng(seed) {
  * 3. Sides: random.
  *
  * `votes` are this judge's live votes in this lens, in seq order. `recent` lists the pairs most recently shown,
- * newest first (normally derived from `votes`; a skipped pair is prepended by the caller). Hard rules from
- * [JUDGE-7]: never an item against itself; never the pair just shown unless only two items are active; an item
+ * newest first (normally derived from `votes`; a skipped pair is prepended by the caller). Pairing rules
+ * prevent an item from facing itself. The pair just shown is skipped unless only two items are active. An item
  * appears in at most two consecutive pairs unless fewer than four are active.
  */
 export function selectPair({ items, votes, seed, recent }) {

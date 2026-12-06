@@ -1,5 +1,5 @@
 -- Verdict v0.1 schema (Cloudflare D1 / SQLite).
--- The vote log is the truth (PRODUCT.md doctrine 1): `votes` is append-only, enforced here by triggers, so no code
+-- The vote log is the source of truth: `votes` is append-only, enforced here by triggers, so no code
 -- path can edit or delete a judgment. Undo appends a `retract` row. Ratings are never stored; they are views.
 
 CREATE TABLE lists (
@@ -63,10 +63,10 @@ CREATE TABLE votes (
 
 CREATE INDEX votes_by_list_lens ON votes (list_id, lens_id, id);
 
--- A vote can be retracted at most once ([LOG-2]); a concurrent second undo fails here instead of double-counting.
+-- A vote can be retracted at most once; a concurrent second undo fails here instead of double-counting.
 CREATE UNIQUE INDEX votes_one_retraction ON votes (retracts) WHERE kind = 'retract';
 
--- A retraction must name an earlier vote by the same judge in the same list and lens ([LOG-2]).
+-- A retraction must name an earlier vote by the same judge in the same list and lens.
 CREATE TRIGGER votes_retract_names_own_vote
 BEFORE INSERT ON votes
 WHEN NEW.kind = 'retract'
@@ -79,7 +79,7 @@ BEGIN
   );
 END;
 
--- Append-only ([LOG-1]): history is never edited or erased.
+-- Append-only: history is never edited or erased.
 CREATE TRIGGER votes_append_only_no_update
 BEFORE UPDATE ON votes
 BEGIN

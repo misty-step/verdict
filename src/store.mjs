@@ -156,7 +156,7 @@ export function findLens(ctx, lensId) {
   return lens;
 }
 
-/** Items a lens pairs and ranks: active (not retired) and matching its filter ([LIST-4], [LENS-6], [PAIR-5]). */
+/** Items a lens pairs and ranks: active (not retired) and matching its filter. */
 export const lensItems = (ctx, lens) => ctx.items.filter((it) => !it.retired && matchesFilter(it.meta, lens.filter));
 
 export async function getRecords(db, listId, lensId = null) {
@@ -177,7 +177,7 @@ export async function appendVote(db, { listId, lensId, judge, left, right, outco
 }
 
 /**
- * Undo: append a retraction of the judge's latest live vote in this lens ([JUDGE-5]). Returns the retracted vote and
+ * Undo: append a retraction of the judge's latest live vote in this lens. Returns the retracted vote and
  * the retraction, or null when there is nothing left to undo. A concurrent undo that loses the race on the unique
  * retraction index retries against the fresh log.
  */
@@ -211,7 +211,7 @@ function cleanLens(lens) {
 const sameMeta = (a, b) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
 /**
- * Import items into a new list, or sync them into an existing one ([LIST-3]): each incoming item matches an existing
+ * Import items into a new list, or sync them into an existing one: each incoming item matches an existing
  * one by explicit id, else URL, else title slug. Unchanged items do nothing, changed ones are updated, new ones are
  * added, and items missing from the source are reported and kept, never retired.
  */

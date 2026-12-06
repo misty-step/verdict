@@ -836,7 +836,7 @@ async function choose({ outcome, conviction, label }) {
   }
 }
 
-/** Undo: the server appends a retraction; the retracted pair returns with the same sides and note ([JUDGE-5]). */
+/** Undo: the server appends a retraction; the retracted pair returns with the same sides and note. */
 async function undo() {
   if (state.duelId || state.inFlight) return;
   const gen = state.navGen;

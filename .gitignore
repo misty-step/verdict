@@ -4,4 +4,3 @@ node_modules/
 artifacts/
 *.log
 .dev.vars
-public/gallery/

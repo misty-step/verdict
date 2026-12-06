@@ -140,7 +140,7 @@ test("the leaderboard is byte-identical for the same log and excludes retracted 
   assert.ok(board.rows.every((r) => r.low < r.rating && r.rating < r.high));
 });
 
-test("lenses and judges are isolated: a judgment under one never moves another ([LENS-1], [API-4])", () => {
+test("lenses and judges are isolated: a judgment under one never moves another", () => {
   const list = items(3);
   const log = [vote("i000", "i001", "left"), vote("i000", "i001", "right", { lens: "work" }), vote("i001", "i002", "left", { judge: "agent" })];
   const craftOwner = leaderboard(log, { items: list, lens: "craft", judge: "owner" });
@@ -185,7 +185,7 @@ function simulate({ n, steps, seed = "sim", strength = (id) => Number(id.slice(1
   return { ids, log, shown };
 }
 
-test("the same log, lens and seed give the same pair ([PAIR-1])", () => {
+test("the same log, lens and seed give the same pair", () => {
   const { ids, log } = simulate({ n: 20, steps: 40 });
   const a = selectPair({ items: ids, votes: log, seed: "x" });
   const b = selectPair({ items: [...ids], votes: structuredClone(log), seed: "x" });
@@ -194,7 +194,7 @@ test("the same log, lens and seed give the same pair ([PAIR-1])", () => {
   assert.ok(seeds.size > 1, "different seeds explore different pairs");
 });
 
-test("coverage first: every item is judged once before any is judged three times ([PAIR-2])", () => {
+test("coverage first: every item is judged once before any is judged three times", () => {
   for (const n of [5, 9, 20, 51]) {
     const { ids, shown } = simulate({ n, steps: n * 2, seed: `cov${n}` });
     const seen = new Map();
@@ -208,7 +208,7 @@ test("coverage first: every item is judged once before any is judged three times
   }
 });
 
-test("pairs never repeat back to back, never pair an item with itself, and rest items ([JUDGE-7])", () => {
+test("pairs never repeat back to back, never pair an item with itself, and rest items", () => {
   for (const n of [3, 4, 6, 12, 40]) {
     const { shown } = simulate({ n, steps: 300, seed: `rules${n}` });
     shown.forEach((p, i) => {
@@ -270,7 +270,7 @@ test("adaptive pairing recovers a hidden order at about 12 judgments per item", 
   assert.ok(rho >= 0.9, `Spearman rho ${rho.toFixed(3)} < 0.9`);
 });
 
-test("choosing the next pair takes under 50 ms on 200 items and 5,000 judgments ([PAIR-6])", () => {
+test("choosing the next pair takes under 50 ms on 200 items and 5,000 judgments", () => {
   const ids = items(200).map((i) => i.id);
   const rng = makeRng("perf");
   const log = Array.from({ length: 5000 }, () => {
@@ -298,7 +298,7 @@ test("progress reports judgments per item against the settled mark, never a scor
   assert.equal(progress({ judgments: 0, activeItems: 1 }).text, "");
 });
 
-test("constant-K replay matches supercortex.elo/v1 replay() to within 1e-9 ([RANK-3])", async (t) => {
+test("constant-K replay matches supercortex.elo/v1 replay() to within 1e-9", async (t) => {
   // The reference algorithm, restated: zero-sum, winner-perspective update with the deck's k.
   const reference = (log, k) => {
     const r = new Map();
