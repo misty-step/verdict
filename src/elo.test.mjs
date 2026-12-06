@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   BASE_RATING, K_INITIAL, K_SETTLED, confidenceBand, expectedScore, kFor, latestLiveVote, leaderboard, liveVotes, makeRng,
-  pairKey, progress, replayElo, roundProgress, selectPair, standardErrors,
+  pairKey, progress, replayElo, roundProgress, selectForeverPair, selectPair, standardErrors,
 } from "./elo.mjs";
 
 const SUPERCORTEX_ELO = process.env.SUPERCORTEX_REF
@@ -324,4 +324,53 @@ test("constant-K replay matches supercortex.elo/v1 replay() to within 1e-9 ([RAN
     elo.applyVote(deck, { winner, loser, tie: v.outcome === "tie", now: new Date("2026-12-03T00:00:00Z") });
   }
   for (const it of elo.replay(deck).items) assert.ok(Math.abs(ours.get(it.id).rating - it.rating) < 1e-9, it.id);
+});
+
+test("Forever pairing sweeps every pair before revisiting and prioritizes low-match additions", () => {
+  const ids = ["a", "b", "c", "d"];
+  const votes = [];
+  const seen = new Set();
+  for (let index = 0; index < 6; index++) {
+    const { left, right, revisiting } = selectForeverPair({ items: ids, votes, seed: index });
+    const key = pairKey(left, right);
+    assert.equal(revisiting, false);
+    assert.ok(!seen.has(key));
+    seen.add(key);
+    votes.push(vote(left, right, "tie"));
+  }
+  for (let index = 0; index < 30; index++) {
+    const { left, right, revisiting } = selectForeverPair({ items: ids, votes, seed: index });
+    assert.equal(revisiting, true);
+    assert.notEqual(pairKey(left, right), pairKey(votes.at(-1).left, votes.at(-1).right));
+    votes.push(vote(left, right, "tie"));
+  }
+  const expanded = [...ids, "fresh-one", "fresh-two"];
+  const pick = selectForeverPair({ items: expanded, votes, seed: "two new references" });
+  assert.equal(pairKey(pick.left, pick.right), pairKey("fresh-one", "fresh-two"));
+  assert.equal(pick.revisiting, false);
+});
+
+test("Forever revisits favor close Elo when comparisons are equally frequent", () => {
+  const ids = ["a", "b", "c"];
+  const votes = [vote("a", "b", "left"), vote("a", "c", "left"), vote("b", "c", "tie")];
+  const pick = selectForeverPair({ items: ids, votes, seed: 1, previous: ["a", "b"] });
+  assert.equal(pairKey(pick.left, pick.right), pairKey("b", "c"));
+  assert.equal(pick.revisiting, true);
+});
+
+test("Forever revisits avoid recent repeats and break equal-information ties by oldest comparison", () => {
+  const ids = ["a", "b", "c"];
+  const votes = [vote("b", "c", "tie"), vote("a", "c", "tie"), vote("a", "b", "tie")];
+  const pick = () => selectForeverPair({ items: ids, votes, seed: "recency" });
+  assert.equal(pairKey(pick().left, pick().right), pairKey("b", "c"));
+  votes.push(vote("a", "b", "tie"));
+  assert.equal(pairKey(pick().left, pick().right), pairKey("b", "c"));
+});
+
+test("Forever pairing needs two active candidates and permits a repeat for exactly two", () => {
+  const votes = [vote("a", "b", "tie")];
+  assert.equal(selectForeverPair({ items: ["a"], votes, seed: 1 }), null);
+  const pick = selectForeverPair({ items: ["a", "b"], votes, seed: 1 });
+  assert.equal(pairKey(pick.left, pick.right), pairKey("a", "b"));
+  assert.equal(pick.revisiting, true);
 });

@@ -8,13 +8,13 @@ import { verifyAccessJwt } from "./access.mjs";
 import {
   archiveDuel, createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, updateDuelMedia, voteOnDuel,
 } from "./duels.mjs";
-import { listDecks, voteFlows } from "./decks.mjs";
-import { leaderboard, liveVotes, pairKey, progress, roundProgress, selectPair, validConviction } from "./elo.mjs";
+import { deckProgress, defaultDeckLens, listDecks, rankingDeck, voteFlows } from "./decks.mjs";
+import { leaderboard, liveVotes, pairKey, progress, selectForeverPair, selectPair, validConviction } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
-  StoreError, addInitiativeCandidates, archiveList, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed,
+  StoreError, addInitiativeCandidates, archiveList, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
 } from "./store.mjs";
 
 export const CSP = [
@@ -152,14 +152,18 @@ const parsePairParam = (value) => {
 function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}) {
   const items = lensItems(ctx, lens);
   const ids = new Set(items.map((i) => i.id));
-  const mine = liveVotes(records).filter((v) => v.judge === judge && v.lens === lens.id && ids.has(v.left) && ids.has(v.right));
+  const votes = liveVotes(records).filter((v) => v.lens === lens.id && ids.has(v.left) && ids.has(v.right));
+  const mine = votes.filter((v) => v.judge === judge);
   const recent = mine.slice(-2).reverse().map((v) => [v.left, v.right]);
   if (skip) recent.unshift(skip);
   const lastSeq = records.reduce((m, r) => Math.max(m, r.seq), 0);
-  const pair = selectPair({ items: items.map((i) => i.id), votes: mine, recent, seed: [ctx.list.id, lens.id, judge, lastSeq, skip?.join("~") ?? "", salt].join("|") });
+  const { cadence } = ctx.list;
+  const pairing = { items: [...ids], votes: mine, seed: [ctx.list.id, lens.id, judge, lastSeq, skip?.join("~") ?? "", salt].join("|") };
+  const pair = cadence === "forever"
+    ? selectForeverPair({ ...pairing, previous: recent[0] })
+    : selectPair({ ...pairing, recent });
   const byId = new Map(items.map((i) => [i.id, i]));
-  const prog = progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) });
-  prog.round = roundProgress({ items: [...ids], votes: mine });
+  const prog = deckProgress(cadence, [...ids], mine);
   const total = items.length * (items.length - 1) / 2;
   prog.pairs = { total, remaining: total - new Set(mine.map((vote) => pairKey(vote.left, vote.right))).size };
   let empty = null;
@@ -169,7 +173,20 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
       : "Add at least two items to start judging.";
   }
   const options = { blind: ctx.list.meta?.blind === true };
-  return { pair: pair ? { left: cardOf(byId.get(pair.left), options), right: cardOf(byId.get(pair.right), options) } : null, progress: prog, empty };
+  return {
+    cadence,
+    pair: pair ? { left: cardOf(byId.get(pair.left), options), right: cardOf(byId.get(pair.right), options) } : null,
+    progress: prog,
+    empty,
+    ...(cadence === "forever" ? { total_votes: votes.length, candidate_count: items.length, revisiting: pair?.revisiting ?? false } : {}),
+  };
+}
+
+async function readNextPair(db, ctx, lens, judge, url) {
+  const records = await getRecords(db, ctx.list.id, lens.id);
+  const skip = parsePairParam(url.searchParams.get("skip"));
+  const salt = (url.searchParams.get("salt") ?? "").slice(0, 32);
+  return { lens: lensSummary(lens), ...nextPairView(ctx, lens, records, judge, { skip, salt }) };
 }
 
 function lensSummary(lens) {
@@ -319,7 +336,7 @@ async function api(request, env, url, judge) {
   const parts = path.split("/").slice(2).map((p) => decodeURIComponent(p));
   // parts: ["lists", list, "lenses", lens, action...]
 
-  const initiativeWrite = method === "POST" && (path === "/api/lists"
+  const initiativeWrite = method === "POST" && (path === "/api/lists" || path === "/api/decks"
     || (parts[0] === "lists" && parts.length === 3 && ["items", "archive"].includes(parts[2])));
   const accessService = env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && judge.startsWith("service:");
   if (method !== "GET" && method !== "HEAD" && !(initiativeWrite && accessService)) assertSameOrigin(request, url);
@@ -332,6 +349,28 @@ async function api(request, env, url, judge) {
   }
   if (path === "/api/science" && method === "GET") return json(await science(db));
   if (path === "/api/decks" && method === "GET") return json({ decks: await listDecks(db, judge, env) });
+  if (path === "/api/decks" && method === "POST") {
+    const { ctx, lens, created } = await createOrGetInitiativeList(db, await readJson(request));
+    const deck = await rankingDeck(db, ctx, lens, judge);
+    return json(deck, created ? 201 : 200);
+  }
+  if (parts[0] === "decks" && parts[1]) {
+    const isNext = method === "GET" && parts.length > 2 && parts.at(-1) === "next";
+    const [listId, lensId, extra] = parts.slice(1, isNext ? -1 : undefined).join("/").split("/");
+    if (extra !== undefined || !["GET", "PATCH"].includes(method)) throw new HttpError(404, "Not found.");
+    if (!isNext && method === "GET" && listId === "duel" && lensId) return json(await getDuel(db, lensId, judge, env));
+    let ctx = await getList(db, listId);
+    if (ctx.list.archived_at) throw new HttpError(409, "This list has been archived.");
+    const activeLenses = ctx.lenses.filter((lens) => !lens.archived);
+    const lens = lensId ? activeLenses.find((lens) => lens.id === lensId) : defaultDeckLens(activeLenses);
+    if (!lens) throw new HttpError(404, "Deck not found.");
+    if (isNext) return json(await readNextPair(db, ctx, lens, judge, url));
+    if (method === "PATCH") {
+      await updateDeckCadence(db, listId, await readJson(request));
+      ctx = await getList(db, listId);
+    }
+    return json(await rankingDeck(db, ctx, lens, judge));
+  }
   if (path === "/api/flows" && method === "GET") return json(await voteFlows(db, env, judge));
   if (path === "/api/export/taste.json" && method === "GET") {
     const { taste } = await voteFlows(db, env, judge);
@@ -420,9 +459,7 @@ async function api(request, env, url, judge) {
   if (ctx.list.archived_at && ["pair", "next", "votes", "undo"].includes(action)) throw new HttpError(409, "This list has been archived.");
 
   if (["pair", "next"].includes(action) && method === "GET") {
-    const records = await getRecords(db, ctx.list.id, lens.id);
-    const view = nextPairView(ctx, lens, records, judge, { skip: parsePairParam(url.searchParams.get("skip")), salt: (url.searchParams.get("salt") ?? "").slice(0, 32) });
-    return json({ lens: lensSummary(lens), ...view });
+    return json(await readNextPair(db, ctx, lens, judge, url));
   }
 
   if (action === "votes" && method === "POST") {

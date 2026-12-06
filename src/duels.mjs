@@ -212,7 +212,7 @@ function duelView(row, { judge, local = false, forceBlind = false } = {}) {
     };
   });
   return {
-    id, title, lane, varied_factor, status, created_at, arms,
+    id, title, lane, varied_factor, status, created_at, arms, cadence: "finite",
     ...(forceBlind ? {} : { my_vote: row.my_vote, can_settle: status === "open" && !row.archived_at && ownsDuel(row, judge, local) }),
     ...(!forceBlind && row.archived_at ? { archived_at: row.archived_at } : {}),
     ...(!forceBlind && row.my_conviction ? { my_conviction: row.my_conviction } : {}),
@@ -233,6 +233,7 @@ export async function listOpenDuelDecks(db, judge, env) {
   return results.map((duel) => ({
     id: `duel/${duel.id}`,
     kind: "duel",
+    cadence: "finite",
     duel: duel.id,
     title: "Twincast",
     question: duel.title,

@@ -80,7 +80,7 @@ const listMeta = (row) => {
 
 export async function listLists(db) {
   const [lists, lenses, items, votes] = await db.batch([
-    db.prepare("SELECT id, title, description, source, position, created_at, meta_json FROM lists WHERE archived_at IS NULL ORDER BY position, created_at, id"),
+    db.prepare("SELECT id, title, description, source, position, created_at, meta_json, cadence FROM lists WHERE archived_at IS NULL ORDER BY position, created_at, id"),
     db.prepare("SELECT list_id, id, title, question, k, filter, position, archived FROM lenses ORDER BY list_id, position, id"),
     db.prepare("SELECT list_id, COUNT(*) AS n FROM items WHERE retired = 0 GROUP BY list_id"),
     db.prepare("SELECT list_id, kind, COUNT(*) AS n FROM votes GROUP BY list_id, kind"),
@@ -93,6 +93,7 @@ export async function listLists(db) {
     title: l.title,
     description: l.description,
     source: l.source,
+    cadence: l.cadence,
     ...listMeta(l),
     itemCount: itemCount.get(l.id) ?? 0,
     judgments: voteCount.get(l.id) ?? 0,
@@ -103,14 +104,14 @@ export async function listLists(db) {
 /** The list, its lenses and all its items (retired included, flagged). Throws 404 for an unknown list. */
 export async function getList(db, listId) {
   const [list, lenses, items] = await db.batch([
-    db.prepare("SELECT id, title, description, source, created_at, archived_at, meta_json FROM lists WHERE id = ?").bind(listId),
+    db.prepare("SELECT id, title, description, source, created_at, archived_at, meta_json, cadence FROM lists WHERE id = ?").bind(listId),
     db.prepare("SELECT id, title, question, k, filter, position, archived FROM lenses WHERE list_id = ? ORDER BY position, id").bind(listId),
     db.prepare("SELECT id, title, kind, body, url, meta, position, retired, created_at FROM items WHERE list_id = ? ORDER BY position, id").bind(listId),
   ]);
   const row = list.results[0];
   if (!row) throw new StoreError(`No list called ${JSON.stringify(listId)}.`, 404);
   return {
-    list: { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at, ...listMeta(row),
+    list: { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at, cadence: row.cadence, ...listMeta(row),
       ...(row.archived_at ? { archived_at: row.archived_at } : {}) },
     lenses: lenses.results.map((x) => lensFromRow(x, row.id)),
     items: items.results.map(itemFromRow),
@@ -266,8 +267,24 @@ const initiativeSlug = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 const textField = (value) => typeof value === "string" ? value.trim() : "";
 
+function validateCadence(cadence) {
+  if (cadence !== "finite" && cadence !== "forever") {
+    throw new StoreError('cadence must be "finite" or "forever".', 400);
+  }
+  return cadence;
+}
+
+export async function updateDeckCadence(db, listId, input) {
+  const { cadence } = input ?? {};
+  if (cadence !== undefined) {
+    await db.prepare("UPDATE lists SET cadence = ? WHERE id = ? AND archived_at IS NULL")
+      .bind(validateCadence(cadence), listId).run();
+  }
+}
+
 export async function createOrGetInitiativeList(db, input) {
-  const { id, title, description, question, kind, blind } = input ?? {};
+  const { id, title, description, question, kind, blind, cadence = "finite" } = input ?? {};
+  validateCadence(cadence);
   const name = textField(title);
   if ((name.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 4 || name.length > 200 || /^build\s+comparison$/i.test(name)) {
     throw new StoreError("Give the initiative a specific title with at least four alphanumeric characters.", 422);
@@ -280,14 +297,14 @@ export async function createOrGetInitiativeList(db, input) {
   const meta = { kind: textField(kind) || "visual", blind: blind !== false, description: textField(description) };
   const at = new Date().toISOString();
   const [insert] = await db.batch([
-    db.prepare(`INSERT INTO lists (id, title, description, position, created_at, meta_json)
-      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists), ?, ?)
-      ON CONFLICT(id) DO NOTHING`).bind(listId, name, meta.description, at, JSON.stringify(meta)),
+    db.prepare(`INSERT INTO lists (id, title, description, position, created_at, meta_json, cadence)
+      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists), ?, ?, ?)
+      ON CONFLICT(id) DO NOTHING`).bind(listId, name, meta.description, at, JSON.stringify(meta), cadence),
     db.prepare(`INSERT INTO lenses (list_id, id, title, question, position, created_at)
       VALUES (?, 'default', ?, ?, -1, ?) ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, prompt, prompt, at),
   ]);
   const ctx = await getList(db, listId);
-  return { list: ctx.list, lens: findLens(ctx, "default"), created: Boolean(insert.meta.changes) };
+  return { ctx, list: ctx.list, lens: findLens(ctx, "default"), created: Boolean(insert.meta.changes) };
 }
 
 const SAFE_LINK = /^https?:\/\/[^\s\\]+$/i;
