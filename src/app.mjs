@@ -150,7 +150,13 @@ export function isLivePageUrl(raw) {
   let url;
   try { url = new URL(raw); } catch { return false; }
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  const segment = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+  // An encoded dot ("hero%2Ewebp", "hero%252Ewebp") is still a file extension: decode before reading the last segment.
+  let pathname = url.pathname;
+  for (let depth = 0; /%[\da-f]{2}/i.test(pathname); depth++) {
+    if (depth === 8) return false;
+    try { pathname = decodeURIComponent(pathname); } catch { return false; }
+  }
+  const segment = pathname.slice(pathname.lastIndexOf("/") + 1);
   return !segment.includes(".") || WEB_DOCUMENT.test(segment);
 }
 

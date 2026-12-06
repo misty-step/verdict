@@ -444,6 +444,38 @@ test("only an extensionless or web-document preview is live code; any other file
   }
 });
 
+test("a percent-encoded file extension is decoded before a preview is classified, so an encoded still is a visual concept", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const post = (path, body) => handle(new Request(origin + path, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await post("/api/lists", { title: "Encoded kinds", blind: false })).status, 201);
+  const cdn = "https://cdn.example.test";
+  const candidate = (id, preview_url) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/encoded-kinds/${id}.png`, preview_url } });
+  assert.equal((await post("/api/lists/encoded-kinds/items", { candidates: [
+    candidate("single", `${cdn}/brand-kits/factory/hero-desktop%2Ewebp`),
+    candidate("double", `${cdn}/brand-kits/factory/hero-desktop%252Ewebp`),
+    candidate("page", `${cdn}/brand-kits/factory/index%2Ehtml`),
+  ] })).status, 201);
+  const kinds = { single: "visual_concept", double: "visual_concept", page: "live_code" };
+  const { items } = await (await handle(new Request(`${origin}/api/lists/encoded-kinds`), env)).json();
+  assert.deepEqual(Object.fromEntries(items.map((item) => [item.id, item.candidate_kind])), kinds);
+  const { rows } = await (await handle(new Request(`${origin}/api/lists/encoded-kinds/lenses/default/rank`), env)).json();
+  assert.deepEqual(Object.fromEntries(rows.map((row) => [row.id, row.candidate_kind])), kinds);
+
+  for (const path of ["/hero-desktop%2Ewebp", "/hero-desktop%2ewebp", "/hero-desktop%252Ewebp", "/a/hero-desktop%25252Ewebp?v=2#top", "/app%2Fhero.png"]) {
+    assert.equal(isLivePageUrl(cdn + path), false, path);
+  }
+  for (const path of ["/index%2Ehtml", "/app%20demo", "/still.png%2Fviewer", "/100%"]) {
+    assert.equal(isLivePageUrl(cdn + path), true, path);
+  }
+  // Malformed encoding and encoding nested past eight passes are never live code.
+  assert.equal(isLivePageUrl(`${cdn}/app%E0%A4%A`), false);
+  assert.equal(isLivePageUrl(`${cdn}/app%${"25".repeat(8)}2Ehtml`), false);
+  assert.equal(isLivePageUrl(`${cdn}/app%${"25".repeat(7)}2Ehtml`), true);
+});
+
 test("a builder-bearing address stored as a still or a video is withheld from blind next and pre-vote rank", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
