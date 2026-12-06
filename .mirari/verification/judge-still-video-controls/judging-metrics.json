@@ -1,0 +1,151 @@
+{
+  "chrome": "151.0.7922.108",
+  "headed": true,
+  "viewportRuns": 4,
+  "viewports": [
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "critiquePills": 0,
+      "clips": [
+        [
+          960,
+          540
+        ],
+        [
+          960,
+          540
+        ]
+      ],
+      "layered": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "critiquePills": 0,
+      "clips": [
+        [
+          960,
+          540
+        ],
+        [
+          960,
+          540
+        ]
+      ],
+      "layered": true
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "critiquePills": 0,
+      "clips": [
+        [
+          960,
+          540
+        ],
+        [
+          960,
+          540
+        ]
+      ],
+      "layered": true
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "critiquePills": 0,
+      "clips": [
+        [
+          960,
+          540
+        ],
+        [
+          960,
+          540
+        ]
+      ],
+      "layered": true
+    }
+  ],
+  "errors": {
+    "console": 0,
+    "page": 0,
+    "request": 0,
+    "http": 0,
+    "csp": 0
+  },
+  "brokenImages": 0,
+  "horizontalOverflow": 0,
+  "endpoints": {
+    "/app": [
+      200
+    ],
+    "/app.css": [
+      200
+    ],
+    "/app-errors.js": [
+      200
+    ],
+    "/app.js": [
+      200
+    ],
+    "/app-analyze.js": [
+      200
+    ],
+    "/app-rank.js": [
+      200
+    ],
+    "/app-kit.js": [
+      200
+    ],
+    "/api/session": [
+      200
+    ],
+    "/api/lists": [
+      200
+    ],
+    "/api/decks": [
+      200
+    ],
+    "/api/duels/9009143a-ae58-45d3-89e1-fbeb07870ff6": [
+      200
+    ],
+    "/api/duels/9009143a-ae58-45d3-89e1-fbeb07870ff6/vote": [
+      201
+    ],
+    "/api/duels/aff91c02-7b80-4146-82d9-698f726a4255": [
+      200
+    ],
+    "/api/duels/aff91c02-7b80-4146-82d9-698f726a4255/vote": [
+      201
+    ],
+    "/api/duels/demo-retry-copy": [
+      200
+    ],
+    "/api/flows": [
+      200
+    ],
+    "/api/science": [
+      200
+    ],
+    "/app/analyze": [
+      200
+    ],
+    "/api/export/taste.json": [
+      200
+    ]
+  },
+  "video": {
+    "codec_name": "h264",
+    "width": 1440,
+    "height": 900,
+    "pix_fmt": "yuv420p",
+    "duration": 30.566667,
+    "faststart": true
+  }
+}

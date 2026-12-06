@@ -1,0 +1,75 @@
+{
+  "chrome": "151.0.7922.108",
+  "headed": true,
+  "server": "http://127.0.0.1:44123",
+  "viewports": [
+    {
+      "width": 1440,
+      "height": 900,
+      "initialMedia": "img",
+      "views": [
+        "Desktop",
+        "Video",
+        "Mobile"
+      ],
+      "ratesVerified": [
+        0.5,
+        0.75,
+        1
+      ],
+      "pausePlay": "button, video, P",
+      "flippedToBRate": 0.5,
+      "controlsHiddenOnStill": true,
+      "videoOnlyMedia": "video",
+      "videoOnlyRate": 0.5,
+      "horizontalOverflowPx": 0,
+      "verticalOverflowPx": 0,
+      "controlsInViewport": true,
+      "minTargetPx": 44,
+      "gapToVotePx": 42,
+      "gapToVideoPx": 8,
+      "frosted": true,
+      "tabularNumerals": true,
+      "errors": {
+        "console": 0,
+        "page": 0,
+        "http": 0,
+        "request": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "initialMedia": "img",
+      "views": [
+        "Desktop",
+        "Video",
+        "Mobile"
+      ],
+      "ratesVerified": [
+        0.5,
+        0.75,
+        1
+      ],
+      "pausePlay": "button, video, P",
+      "flippedToBRate": 0.5,
+      "controlsHiddenOnStill": true,
+      "videoOnlyMedia": "video",
+      "videoOnlyRate": 0.5,
+      "horizontalOverflowPx": 0,
+      "verticalOverflowPx": 0,
+      "controlsInViewport": true,
+      "minTargetPx": 44,
+      "gapToVotePx": 42,
+      "gapToVideoPx": 8,
+      "frosted": true,
+      "tabularNumerals": true,
+      "errors": {
+        "console": 0,
+        "page": 0,
+        "http": 0,
+        "request": 0
+      }
+    }
+  ]
+}

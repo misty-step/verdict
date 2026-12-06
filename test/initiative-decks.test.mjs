@@ -228,12 +228,12 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     await page.waitForFunction(() => {
       const videos = [...document.querySelectorAll("#stage video")];
       return videos.length === 2 && videos.every((video) => video.currentSrc && video.readyState >= video.HAVE_METADATA && video.videoWidth > 0) &&
-        !videos[0].paused && [...document.querySelectorAll("#stage img")].every((img) => img.naturalWidth > 0);
+        videos.every((video) => video.paused) && [...document.querySelectorAll("#stage img")].every((img) => img.naturalWidth > 0);
     });
     const cards = page.locator("#stage .card");
     assert.deepEqual(await cards.evaluateAll((elements) => elements.map((card) => card.dataset.slot)), ["A", "B"]);
     for (const candidate of await cards.all()) {
-      const video = candidate.locator("video[autoplay][loop][muted][playsinline][preload=auto]:not([controls])");
+      const video = candidate.locator("video[loop][muted][playsinline][preload=auto]:not([controls])");
       assert.equal(await video.count(), 1);
       assert.match(await video.getAttribute("src"), /^\/api\/media\?url=/);
       assert.match(await video.getAttribute("poster"), /^\/api\/media\?url=/);
@@ -302,13 +302,15 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     await page.locator("#stage").click();
     assert.ok(await page.locator("#legend").isVisible());
 
+    await page.getByRole("button", { name: "Video", exact: true }).click();
     await page.keyboard.press("z");
     const dialog = page.locator("#lightbox");
     await dialog.waitFor();
-    assert.equal(await dialog.locator("video[controls]").count(), 1);
+    assert.equal(await dialog.locator("video:not([controls])").count(), 1);
+    assert.ok(await dialog.getByRole("group", { name: "Walkthrough playback" }).isVisible());
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Light", exact: true }).click();
+    await page.getByRole("button", { name: "Desktop", exact: true }).click();
     await contained();
     await page.getByRole("button", { name: /Switch to Mobile/ }).click();
     await page.waitForFunction(() => [...document.querySelectorAll("#stage .card img:not([hidden])")].every(

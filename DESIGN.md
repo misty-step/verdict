@@ -151,6 +151,16 @@ outlined text.
 HTML renders in an isolated frame with scripts on and no access to Verdict, storage or the network [LIST-5]. A
 frame that fails to render shows its title and file name on `surface`.
 
+In both the full-height (`100dvh`) A/B Judge and embedded Judge, a candidate opens on its primary still screenshot,
+with a desktop still preferred when available. The existing view switcher keeps the walkthrough alongside the stills.
+A video-only candidate opens on its walkthrough. Flipping A/B keeps the judge's explicitly selected view when the other
+candidate offers it and otherwise uses that candidate's default media.
+
+The active walkthrough uses a compact frosted control pill with a hairline border, a Pause and Play toggle, and tabular
+0.5×, 0.75×, and 1× speed buttons. The speed selection follows the judge across A/B flips and candidate switches for the
+session. Tapping the video also toggles playback. The controls occupy their own row above the floating vote pill, with
+44px touch targets. Still views omit playback controls.
+
 ### 3.4 Inspect
 
 `Space` (or the expand icon) opens both items over a `scrim` at full stage size, side by side on desktop. A phone shows
