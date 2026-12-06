@@ -285,7 +285,7 @@ test("v0.3: all lists expose sharpened distinct ranking questions, fallback work
   assert.deepEqual(c.sql("SELECT * FROM votes"), beforeVotes);
 });
 
-test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the drawer, the carousel and the theme cycle", async () => {
+test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the immersive stage, the vote pill and the theme cycle", async () => {
   const c = client();
   const html = (await c.get("/app")).text;
   for (const view of ["decks", "judge", "rank", "analyze"]) assert.match(html, new RegExp(`data-view="${view}"`));
@@ -293,16 +293,12 @@ test("v2: the cockpit shell exposes the three verbs, the flat Deck strip, the dr
   assert.match(html, /data-theme-cycle/);
   assert.doesNotMatch(html, /style=|<script>(?!<\/script>)|https?:\/\/(?!www\.w3)/, "no inline styles or scripts, nothing off-origin");
   const js = (await c.get("/app.js")).text;
-  assert.match(js, /Inspect brand kit & notes/);
-  assert.match(js, /disclosure-toggle/);
-  assert.match(js, /disclosure-drawer/);
-  assert.match(js, /carousel-prev/);
-  assert.match(js, /carousel-next/);
-  assert.match(js, /carousel-dot/);
+  assert.match(js, /data-judge-stage/);
+  assert.match(js, /is-immersive-judge/);
+  assert.match(js, /judge-votes/);
   assert.match(js, /renderDeckStrip/);
   assert.match(js, /Clear A/);
   assert.match(js, /Clear B/);
-  assert.match(js, /judgeMedia/, "the walkthrough plays on the card face");
   assert.doesNotMatch(js, /\bl: "right"|L: "right"/, "no letter collision: l never means right");
   assert.doesNotMatch(js, /startViewTransition/);
   for (const path of ["/app.js", "/app-kit.js", "/app-rank.js", "/app-analyze.js", "/duels.js"]) {

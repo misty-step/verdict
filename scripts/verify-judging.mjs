@@ -5,13 +5,20 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { startServer } from "../src/dev-server.mjs";
+import { assetsFromDir, startServer } from "../src/dev-server.mjs";
 
 const out = process.env.VERDICT_PROOF_DIR ?? "/tmp/proof";
 const raw = mkdtempSync(join(tmpdir(), "verdict-judging-"));
 mkdirSync(out, { recursive: true });
-const server = await startServer({ port: 0 });
+const fixtureAssets = assetsFromDir(raw);
+const publicAssets = assetsFromDir(fileURLToPath(new URL("../public/", import.meta.url)).replace(/\/$/, ""));
+const server = await startServer({ port: 0, vars: { ASSETS: {
+  fetch: (request) => (new URL(request.url ?? request).pathname.startsWith("/media/judge-fixtures/")
+    ? fixtureAssets : publicAssets).fetch(request),
+} } });
+const recordVideo = !process.argv.includes("--no-video");
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
   headless: !process.argv.includes("--headed"),
 });
@@ -22,25 +29,40 @@ const endpoints = new Map();
 const errors = { console: [], page: [], request: [], http: [], csp: [] };
 let brokenImages = 0;
 let horizontalOverflow = 0;
-let maxVideoDrift = 0;
 const viewportMetrics = [];
 const recordings = [];
 
-function arm(kit, title, prompt, legacy) {
-  const root = `/brand-kits/${kit}`;
-  const desktop = `${root}/hero-desktop.webp`;
-  const mobile = `${root}/hero-mobile.webp`;
-  const video = `${root}/motion.mp4`;
-  const payload = legacy ? { title, body: `![Desktop preview](${desktop}) ${video}`, links: [mobile] }
-    : { title, media: { desktop, mobile, video, images: [`${root}/mid-desktop.webp`], preview_url: desktop } };
+function generateFixtures() {
+  const dir = join(raw, "media", "judge-fixtures");
+  mkdirSync(dir, { recursive: true });
+  const render = (file, filter, args) => execFileSync("ffmpeg", [
+    "-loglevel", "error", "-f", "lavfi", "-i", filter, ...args, "-threads", "1", join(dir, file),
+  ]);
+  for (const [slot, color] of [["a", "royalblue"], ["b", "seagreen"]]) {
+    const still = (name, size, tint) => render(`${slot}-${name}.png`, `color=c=${tint}:s=${size}`, ["-frames:v", "1"]);
+    still("desktop", "960x540", color);
+    still("mobile", "360x780", color);
+    still("detail", "640x480", "slategray");
+    render(`${slot}.mp4`, `testsrc2=s=960x540:r=24:d=2,drawbox=x=0:y=0:w=960:h=48:color=${color}:t=fill`,
+      ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
+  }
+}
+
+function arm(slot, title, prompt, legacy) {
+  const root = `/media/judge-fixtures/${slot}`;
+  const desktop = `${root}-desktop.png`;
+  const mobile = `${root}-mobile.png`;
+  const video = `${root}.mp4`;
+  const payload = legacy ? { title, body: `![Desktop preview](${desktop}) ${video}` }
+    : { title, media: { desktop, mobile, video, images: [`${root}-detail.png`] } };
   return { builder_family: "example", factors: { prompt }, payload };
 }
 
 async function fixture(title) {
   const response = await fetch(server.url + "/api/duels", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title, varied_factor: "prompt",
-      arm_a_manifest: arm("mistystep-arm-a", "Candidate A", "brief-one", false),
-      arm_b_manifest: arm("mistystep-arm-b", "Candidate B", "brief-two", true),
+      arm_a_manifest: arm("a", "Candidate A", "brief-one", false),
+      arm_b_manifest: arm("b", "Candidate B", "brief-two", true),
     }),
   });
   assert.equal(response.status, 201);
@@ -57,12 +79,14 @@ async function inspect(page) {
     return {
       broken: decoded.filter((result) => result.status === "rejected").length,
       overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
+      scrollHeight: document.documentElement.scrollHeight, height: innerHeight, judge: location.pathname.startsWith("/app/judge/"),
     };
   });
   brokenImages += state.broken;
   horizontalOverflow = Math.max(horizontalOverflow, state.overflow);
   assert.equal(state.broken, 0);
   assert.equal(state.overflow, 0);
+  if (state.judge) assert.ok(state.scrollHeight <= state.height + 2);
 }
 
 async function run({ width, height, theme, record, first, second }) {
@@ -108,112 +132,85 @@ async function run({ width, height, theme, record, first, second }) {
   const press = (key) => page.keyboard.press(key);
   try {
     assert.equal((await page.goto(server.url + "/app")).status(), 200);
-    await page.locator(`[href="/app/judge/duels/${first}"][data-queue-next]`).waitFor();
-    await page.locator("[data-queue-next]").click();
-    await stage.locator(".duel-card").last().waitFor();
+    await page.locator(`.deck-link[href="/app/judge/duels/${first}"]`).click();
+    const active = stage.locator('[data-active="true"]');
+    await active.waitFor();
     await inspect(page);
     const initialProgress = await progress.textContent();
-    assert.match(initialProgress, /^\d+ \/ \d+ remaining$/);
-    assert.equal(await page.locator(".taste-chip, .taste-chips, #legend kbd").count(), 0);
+    assert.match(initialProgress, /^\d+\/\d+$/);
+    assert.ok(await page.locator("#bar").isHidden());
+    assert.deepEqual(await page.locator("#legend button").allTextContents(), ["A++", "A", "Weak", "B", "B++"]);
     assert.equal(await input.isVisible(), false);
     await page.waitForFunction(() => {
       const videos = [...document.querySelectorAll("#stage video")];
-      return videos.length === 2 && videos.every((video) => video.readyState >= 2 && video.videoWidth > 0);
+      return videos.length === 2 && videos.every((video) => video.currentSrc && video.readyState >= 2 && video.videoWidth > 0) &&
+        [...document.querySelectorAll("#stage img")].every((img) => img.naturalWidth > 0);
     });
     const dimensions = await stage.evaluate((element) => ({
       clips: [...element.querySelectorAll("video")].map((video) => [video.videoWidth, video.videoHeight]),
-      sideBySide: new Set([...element.children].map((card) => card.offsetTop)).size === 1,
+      layered: new Set([...element.children].map((card) => JSON.stringify(card.getBoundingClientRect()))).size === 1,
     }));
-    assert.equal(dimensions.sideBySide, false);
-    assert.equal(await stage.locator(".duel-copy, .duel-links").count(), 0);
-    if (await stage.locator("video").first().evaluate((v) => v.paused)) await press("Space");
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((v) => !v.paused && v.currentTime > 0.1));
-    await press("Space");
+    assert.equal(dimensions.layered, true);
+    assert.equal(await active.getAttribute("data-slot"), "A");
     if (!phone) await shot(`calm-judge-desktop-${theme}.png`);
     await pause();
 
+    // Duels randomize which arm is A. Select the arm with the portrait and extra still.
+    const portraitSlot = await stage.locator('img[src$="-mobile.png"]').evaluate((img) => img.closest("[data-slot]").dataset.slot);
+    const fallbackSlot = portraitSlot === "A" ? "B" : "A";
+    await press(portraitSlot.toLowerCase());
+    await page.getByRole("button", { name: "1", exact: true }).click();
+    assert.match(await active.locator("img:not([hidden])").getAttribute("src"), /detail\.png$/);
     await press("m");
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage img")].every((img) => img.src.endsWith("hero-mobile.webp")));
+    assert.match(await active.locator("img:not([hidden])").getAttribute("src"), /mobile\.png$/);
+    assert.ok(await active.locator("img:not([hidden])").evaluate((image) => {
+      const { top, bottom, left, right } = image.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && left >= 0 && right <= innerWidth && getComputedStyle(image).objectFit === "contain";
+    }));
     await inspect(page);
-    dimensions.mobileScreenshots = await stage.locator("img").evaluateAll((images) =>
-      images.map((image) => [image.naturalWidth, image.naturalHeight]));
     if (phone) await shot(theme === "light" ? "calm-judge-mobile-390.png" : "calm-judge-mobile-390-dark.png");
     await pause();
-    await press("d");
-    await page.waitForFunction(() => document.querySelectorAll("#stage video").length === 2);
-    await inspect(page);
 
-    for (let index = 1; index <= 5; index++) {
-      await press(String(index));
-      assert.equal(await page.locator(".conviction button").nth(index - 1).getAttribute("aria-pressed"), "true");
-      assert.equal(await page.getByRole("button", { name: "Submit vote" }).isVisible(), true);
-      assert.equal(await progress.textContent(), initialProgress);
-    }
+    await press(fallbackSlot === "B" ? "ArrowRight" : "ArrowLeft");
+    assert.equal(await active.getAttribute("data-slot"), fallbackSlot);
+    await active.getByText("Desktop preview").waitFor();
+    assert.ok(await active.locator("video:not([hidden])").isVisible());
+    await press("a");
+    await press("d");
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const stageVideo = active.locator("video:not([hidden])");
+    assert.ok(await stageVideo.evaluate((video) => video.autoplay && !video.controls && video.loop && video.muted && video.playsInline));
 
     await press("?");
     assert.equal(await page.locator("#keys-sheet:popover-open").count(), 1);
     if (!phone && theme === "dark") await shot("judge-desktop-dark-shortcuts.png");
     await pause();
-    await press("?");
-    assert.equal(await page.locator("#keys-sheet:popover-open").count(), 0);
-    if (!phone) {
-      await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
-      assert.equal(await page.locator("#keys-sheet:popover-open").count(), 1);
-      await press("Escape");
-    }
+    await press("Escape");
 
     await press("z");
-    assert.equal(await page.locator("#lightbox[open] figure").count(), 2);
+    assert.equal(await page.locator("#lightbox[open] video[controls]").count(), 1);
     await inspect(page);
     if (!phone && theme === "light") await shot("judge-lightbox-zoom.png");
     await pause();
     await press("Escape");
     assert.equal(await page.locator("#lightbox[open]").count(), 0);
-    await stage.getByRole("button", { name: "Zoom A" }).click();
-    assert.equal(await page.locator("#lightbox[open] figure").count(), 2);
-    await press("Escape");
 
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((v) => v.readyState >= 2));
-    await stage.locator("video").last().evaluate((v) => { v.currentTime = 1; });
-    await press("Space");
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((v) => !v.paused && v.currentTime > 0.1));
-    maxVideoDrift = Math.max(maxVideoDrift, await page.locator("#stage video").evaluateAll(([a, b]) => Math.abs(a.currentTime - b.currentTime)));
-    assert.ok(maxVideoDrift <= 0.15, `video drift ${maxVideoDrift}s`);
-    await pause();
-    await press("Space");
-    assert.ok(await page.locator("#stage video").evaluateAll((videos) => videos.every((video) => video.paused)));
-    const videos = stage.locator("video");
-    assert.ok(await videos.evaluateAll((clips) => clips.every((clip) => !clip.controls && clip.loop && clip.muted && clip.playsInline)));
-    await videos.first().evaluate((video) => video.play());
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((video) => !video.paused));
-    await videos.last().evaluate((video) => video.pause());
-    await page.waitForFunction(() => [...document.querySelectorAll("#stage video")].every((video) => video.paused));
-
-    await press("2");
-    await press("n");
+    const more = page.getByRole("button", { name: "More actions" });
+    await more.click();
+    await page.getByRole("button", { name: "Add Note…" }).click();
     assert.equal(await input.evaluate((element) => element === document.activeElement), true);
     await input.fill(note);
-    await press("1");
-    assert.equal(await page.locator(".act-edge-left").getAttribute("aria-pressed"), "true");
-    await input.fill(note);
-    await press("Escape");
-    assert.equal(await input.inputValue(), note);
-    assert.equal(await input.isVisible(), false);
-    await page.getByRole("button", { name: "Edit note…" }).click();
-    assert.equal(await input.isVisible(), true);
-    await press("Escape");
     await pause();
-    const scrollBefore = await page.evaluate(() => scrollY);
     const vote = page.waitForResponse((response) => response.url().endsWith(`/api/duels/${first}/vote`));
-    await press("Enter");
-    assert.equal((await vote).status(), 201);
+    await page.getByRole("group", { name: "Vote with note" }).getByRole("button", { name: "Edge A" }).click();
+    const response = await vote;
+    assert.equal(response.status(), 201);
+    assert.deepEqual(response.request().postDataJSON(), { winner_slot: "A", conviction: "edge", taste_note: note });
     await page.waitForURL(`**/app/judge/duels/${second}`);
-    await stage.locator(".duel-card").last().waitFor();
+    await active.waitFor();
     assert.equal(await input.inputValue(), "");
-    assert.equal(await page.locator(".taste-chip").count(), 0);
-    assert.equal(await page.evaluate(() => scrollY), scrollBefore);
-    const [remaining, total] = initialProgress.match(/\d+/g).map(Number);
-    assert.equal(await progress.textContent(), `${remaining - 1} / ${total} remaining`);
+    assert.equal(await active.getAttribute("data-slot"), "A");
+    assert.equal(await page.evaluate(() => scrollY), 0);
     await page.getByText("Edge A recorded", { exact: true }).waitFor();
     await pause();
     await inspect(page);
@@ -221,6 +218,7 @@ async function run({ width, height, theme, record, first, second }) {
     const mouseVote = page.waitForResponse((response) => response.url().endsWith(`/api/duels/${second}/vote`));
     await page.getByRole("button", { name: /Clear B/ }).click();
     assert.equal((await mouseVote).status(), 201);
+    await page.getByRole("link", { name: "Back to Decks" }).click();
     await page.locator("#verbs [data-view=analyze]").click();
     await page.getByText(note, { exact: true }).waitFor();
     await page.waitForLoadState("networkidle");
@@ -249,6 +247,7 @@ async function run({ width, height, theme, record, first, second }) {
 }
 
 try {
+  generateFixtures();
   const historical = await fixture("Which archived comparison gave clearer feedback?");
   const historicalPath = `${server.url}/api/duels/${historical}`;
   const post = (action, body) => fetch(`${historicalPath}/${action}`, {
@@ -260,26 +259,30 @@ try {
   const first = await fixture("Which page makes the stronger first impression?");
   for (const theme of ["light", "dark"]) {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
-      await run({ width, height, theme, record: theme === "light", first, second });
+      await run({ width, height, theme, record: recordVideo && theme === "light", first, second });
     }
   }
   assert.deepEqual(errors, { console: [], page: [], request: [], http: [], csp: [] });
-  const mp4 = join(out, "walkthrough.mp4");
-  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", recordings[0], "-i", recordings[1],
-    "-filter_complex", "[0:v]fps=30,setsar=1[a];[1:v]fps=30,pad=1440:900:(ow-iw)/2:(oh-ih)/2,setsar=1[b];[a][b]concat=n=2:v=1[out]",
-    "-map", "[out]", "-c:v", "libx264", "-threads", "4", "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4]);
-  const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries",
-    "format=duration:stream=codec_name,pix_fmt,width,height", "-of", "json", mp4]));
-  const header = readFileSync(mp4).subarray(0, 4096);
-  assert.equal(probe.streams[0].codec_name, "h264");
-  assert.equal(probe.streams[0].pix_fmt, "yuv420p");
-  assert.ok(header.includes("moov") && (!header.includes("mdat") || header.indexOf("moov") < header.indexOf("mdat")));
+  let video;
+  if (recordVideo) {
+    const mp4 = join(out, "walkthrough.mp4");
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", recordings[0], "-i", recordings[1],
+      "-filter_complex", "[0:v]fps=30,setsar=1[a];[1:v]fps=30,pad=1440:900:(ow-iw)/2:(oh-ih)/2,setsar=1[b];[a][b]concat=n=2:v=1[out]",
+      "-map", "[out]", "-c:v", "libx264", "-threads", "4", "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4]);
+    const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries",
+      "format=duration:stream=codec_name,pix_fmt,width,height", "-of", "json", mp4]));
+    const header = readFileSync(mp4).subarray(0, 4096);
+    assert.equal(probe.streams[0].codec_name, "h264");
+    assert.equal(probe.streams[0].pix_fmt, "yuv420p");
+    assert.ok(header.includes("moov") && (!header.includes("mdat") || header.indexOf("moov") < header.indexOf("mdat")));
+    video = { ...probe.streams[0], duration: Number(probe.format.duration), faststart: true };
+  }
   const metrics = {
     chrome: browser.version(), headed: process.argv.includes("--headed"), viewportRuns: viewportMetrics.length, viewports: viewportMetrics,
     errors: Object.fromEntries(Object.entries(errors).map(([key, value]) => [key, value.length])),
-    brokenImages, horizontalOverflow, maxVideoDrift,
+    brokenImages, horizontalOverflow,
     endpoints: Object.fromEntries([...endpoints].map(([path, codes]) => [path, [...codes]])),
-    video: { ...probe.streams[0], duration: Number(probe.format.duration), faststart: true },
+    video,
   };
   writeFileSync(join(out, "judging-metrics.json"), JSON.stringify(metrics, null, 2) + "\n");
   console.log(JSON.stringify(metrics, null, 2));
