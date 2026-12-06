@@ -1,6 +1,6 @@
 import { ARTIFACT_LINK, blindMedia, runnerBody, stripJson } from "./judging-content.mjs";
 import { scanProvenance } from "./science/blind.mjs";
-import { proxiedMedia } from "./media.mjs";
+import { ARTIFACT_ORIGIN, proxiedMedia } from "./media.mjs";
 // Storage over the Cloudflare D1 API (prepare / bind / all / first / run / batch). The same code runs against D1 in
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
@@ -356,10 +356,46 @@ export function candidateLink(value) {
   } catch { return null; }
 }
 
+export const CANDIDATE_KINDS = ["live_code", "visual_concept"];
 const initiativeProvenance = ["linen", "juice", "tryjuice", "chatgpt", "agy"];
 const candidateProvenance = (candidate) => object(candidate?.provenance) ? withoutLineage(candidate.provenance) : null;
-const declaredProvenance = (candidate) => Object.values(candidateProvenance(candidate) ?? {})
-  .filter((value) => typeof value === "string");
+/** Every string held anywhere inside a value: the leaves of nested objects and arrays, at any depth. */
+function collectStrings(value) {
+  const strings = [];
+  const stack = [value];
+  while (stack.length) {
+    const entry = stack.pop();
+    if (typeof entry === "string") strings.push(entry);
+    else if (entry && typeof entry === "object") stack.push(...Object.values(entry).reverse());
+  }
+  return strings;
+}
+/** Every builder value a candidate declares, however deeply its provenance nests it. */
+const declaredProvenance = (candidate) => collectStrings(candidateProvenance(candidate) ?? {});
+
+/** Provenance fields that hold the candidate's own address. Their host is where the work is stored, not who built it. */
+const ARTIFACT_FIELDS = new Set(["preview_url", "artifact_url"]);
+/** Verdict's own artifact store serves every deck. A provenance copy of an address there names the store, not a builder. */
+const ARTIFACT_HOST = new URL(ARTIFACT_ORIGIN).hostname;
+/**
+ * The hostname of every address a candidate declares as a builder value, at any depth. A builder given as an address
+ * ("https://studio.example.test") names itself by its host, so a blind link on that host names the builder too.
+ */
+function declaredHosts(provenance) {
+  const hosts = [];
+  const stack = [provenance];
+  while (stack.length) {
+    const entry = stack.pop();
+    if (typeof entry === "string") {
+      if (!/^https?:\/\//i.test(entry)) continue;
+      try { hosts.push(new URL(entry).hostname.replace(/^www\./, "")); } catch { /* Not an address after all. */ }
+    } else if (Array.isArray(entry)) stack.push(...entry);
+    else if (entry && typeof entry === "object") {
+      for (const [key, field] of Object.entries(entry)) if (!ARTIFACT_FIELDS.has(key)) stack.push(field);
+    }
+  }
+  return hosts.filter((host) => host && host !== ARTIFACT_HOST);
+}
 
 function blindCandidateUrl(src, declared) {
   let decoded = src;
@@ -368,6 +404,31 @@ function blindCandidateUrl(src, declared) {
     try { decoded = decodeURIComponent(decoded); } catch { return false; }
   }
   return !scanProvenance([src, decoded], declared, { artifactLink: true }).length;
+}
+
+/** Terms a blind link may not contain: every declared builder value, builder hostname and lineage marker in the deck. */
+export function blindTerms(items) {
+  const terms = new Set(initiativeProvenance);
+  for (const item of items) {
+    for (const value of declaredProvenance(item.meta)) if (!SAFE_LINK.test(value)) terms.add(value);
+    for (const host of declaredHosts(candidateProvenance(item.meta) ?? {})) terms.add(host);
+    if (item.generation >= 1 || item.origin || item.parent_id) {
+      for (const term of [`Gen ${item.generation}`, `Generation ${item.generation}`, item.parent_id, item.origin]) {
+        if (term) terms.add(term);
+      }
+    }
+  }
+  return [...terms];
+}
+
+/**
+ * A stored link that a blind judge may open. The whole link is scanned as stored: setting the deck or candidate id
+ * aside first would let an id that is part of a declared builder ("press" in "Orchid Press") mask that builder.
+ */
+export function blindLink(value, terms) {
+  const link = candidateLink(value);
+  if (!link) return null;
+  return blindCandidateUrl(link, terms) ? link : null;
 }
 
 function initiativeCandidate(candidate, blind, declared) {
@@ -408,7 +469,12 @@ function initiativeCandidate(candidate, blind, declared) {
     throw new StoreError("Blinded candidate text and URLs must omit provenance.", 422);
   }
   if (preview_url) media.preview_url = preview_url;
-  return { id, title, body: body.slice(0, 600), url, lineage, kind: Object.keys(media).length ? "image" : "text", meta: { media, provenance, blind } };
+  const { candidate_kind } = candidate;
+  if (candidate_kind != null && !CANDIDATE_KINDS.includes(candidate_kind)) {
+    throw new StoreError("candidate_kind must be live_code or visual_concept.", 422);
+  }
+  return { id, title, body: body.slice(0, 600), url, lineage, kind: Object.keys(media).length ? "image" : "text",
+    meta: { media, provenance, blind, ...(candidate_kind ? { candidate_kind } : {}) } };
 }
 
 export async function addInitiativeCandidates(db, listId, candidates, { blind } = {}) {

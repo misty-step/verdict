@@ -565,6 +565,20 @@ kbd svg { width: 12px; height: 12px; }
 .lineage-entries { margin-top: 12px; }
 .lineage-entries li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
 
+/* Candidate identity: codename, artifact kind and the live punch-out. Sentence-case tags, never tracked capitals. */
+.kind-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 1px solid var(--hair); border-radius: 999px; padding: 3px 9px; background: var(--surface); color: var(--soft); font: 500 12px/1.3 var(--sans); white-space: nowrap; }
+.kind-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
+.kind-badge[data-kind="live_code"] { border-color: color-mix(in srgb, var(--cobalt) 35%, var(--hair)); background: var(--wash); color: var(--cobalt-ink); }
+.kind-badge[data-kind="live_code"]::before { opacity: 1; }
+.open-live { display: inline-flex; align-items: center; flex: none; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--cobalt); color: #fff; font: 600 13px/1 var(--sans); text-decoration: none; white-space: nowrap; pointer-events: auto; transition: background-color .12s var(--ease); }
+.open-live:hover { background: var(--cobalt-ink); }
+.open-live:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+:root[data-theme="dark"] .open-live { color: #0b1020; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .open-live { color: #0b1020; } }
+.rank-identity, .candidate-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.open-live-arrow { margin-left: 5px; }
+.rank-identity .rank-codename { font: 500 14px/1.3 var(--sans); color: var(--ink); }
+.candidate-identity { margin-top: 0; color: var(--soft); }
 .rank-record, .promotion-control { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .promotion-callout { color: var(--soft); margin-bottom: 12px; }
 .promotion-control { margin-top: 6px; }
@@ -607,13 +621,14 @@ body.is-immersive-judge,
 .judge:has(.judge-assets:not([hidden])) { --judge-asset-space: 37px; }
 .judge:has(.judge-bottom .judge-playback:not([hidden])) { --judge-playback-space: 55px; }
 .judge:has(.judge-fallback:not([hidden])) { --judge-fallback-space: 26px; }
+.judge:has(.judge-identity:not([hidden])) { --judge-identity-space: 38px; }
 .judge #stage {
   display: grid;
   place-items: center;
   position: relative;
   width: 100%;
   height: 100%;
-  padding: calc(var(--judge-top) + 48px) var(--judge-end) var(--judge-media-bottom) var(--judge-start);
+  padding: calc(var(--judge-top) + 48px + var(--judge-identity-space, 0px)) var(--judge-end) var(--judge-media-bottom) var(--judge-start);
   touch-action: pan-y pinch-zoom;
 }
 .judge #stage.is-comparing { display: block; padding: 0; }
@@ -626,7 +641,7 @@ body.is-immersive-judge,
   inset: 0;
   display: grid;
   place-items: center;
-  padding: calc(var(--judge-top) + 48px) var(--judge-end) var(--judge-media-bottom) var(--judge-start);
+  padding: calc(var(--judge-top) + 48px + var(--judge-identity-space, 0px)) var(--judge-end) var(--judge-media-bottom) var(--judge-start);
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   border: 0;
   border-radius: 0;
@@ -673,7 +688,7 @@ body.is-immersive-judge,
 }
 .judge-overlay-side { display: flex; align-items: center; gap: 4px; grid-column: 1; }
 .judge-overlay-end { grid-column: 3; justify-content: flex-end; }
-.judge :is(.judge-chip-button, .judge-progress, .judge-switch, .judge-votes, .judge-assets, .judge-menu, .judge-error) {
+.judge :is(.judge-chip-button, .judge-progress, .judge-switch, .judge-identity, .judge-votes, .judge-assets, .judge-menu, .judge-error) {
   border: 1px solid var(--hair);
   border-radius: 999px;
   background: var(--judge-glass);
@@ -683,9 +698,37 @@ body.is-immersive-judge,
 .judge .judge-chip-button { display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 7px; text-decoration: none; font-size: 13px; pointer-events: auto; }
 .judge .judge-progress { padding: 5px 7px; font: 500 11px/1 var(--mono); white-space: nowrap; }
 .judge-switch { grid-column: 2; display: flex; gap: 2px; padding: 2px; pointer-events: auto; }
-.judge-switch button { width: 40px; height: 32px; border-radius: 999px; font-weight: 750; }
+.judge-switch button { min-width: 40px; height: 32px; padding: 0 12px; border-radius: 999px; font-weight: 750; white-space: nowrap; }
+.judge-switch-name { display: none; font-weight: 500; }
+/* Wide screens name both candidates in the switch, so the row beneath carries only the kind and the punch-out. */
+@media (min-width: 900px) {
+  .judge-switch-name { display: inline; }
+  .judge-identity-name { display: none; }
+  .judge-identity { padding-left: 4px; }
+  .judge-identity:not(:has(.open-live)) { border-color: transparent; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+.judge-identity {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--judge-top) + 44px);
+  left: 50%;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - var(--judge-start) - var(--judge-end));
+  min-height: 34px;
+  padding: 3px 4px 3px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.judge-identity[hidden] { display: none; }
+.judge-identity-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.judge-identity-name b { font-weight: 750; }
+.judge-identity:not(:has(.open-live)) { padding-right: 4px; }
 .judge-switch button[aria-pressed="true"], .judge-assets button[aria-pressed="true"] { background: #0562ef; color: white; }
-.judge-error { position: absolute; z-index: 2; top: calc(var(--judge-top) + 46px); left: 50%; translate: -50%; width: max-content; max-width: 90%; padding: 6px 12px; }
+.judge-error { position: absolute; z-index: 2; top: calc(var(--judge-top) + 46px + var(--judge-identity-space, 0px)); left: 50%; translate: -50%; width: max-content; max-width: 90%; padding: 6px 12px; }
 
 .judge-bottom {
   position: absolute;
@@ -707,7 +750,7 @@ body.is-immersive-judge,
 .judge-assets { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .judge-assets button { flex: none; max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 999px; min-height: 26px; padding: 0 10px; font-size: 12px; }
 .judge-ack { padding: 4px 10px; border-radius: 999px; background: var(--ink); color: var(--canvas); font-size: 12px; }
-.judge.is-chrome-hidden :is(.judge-overlay, .judge-bottom) { display: none; }
+.judge.is-chrome-hidden :is(.judge-overlay, .judge-identity, .judge-bottom) { display: none; }
 .judge.is-chrome-hidden .judge-candidate { padding: 0; }
 
 .judge .judge-menu {
