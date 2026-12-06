@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { handle } from "../src/app.mjs";
+import { handle, isLivePageUrl } from "../src/app.mjs";
 import { ADJECTIVES, CODENAME_SPACE, NOUNS, codenameFor, codenamesForDeck } from "../src/codename.mjs";
 import { assetsFromDir, createEnv, startServer } from "../src/dev-server.mjs";
 import { scanProvenance } from "../src/science/blind.mjs";
@@ -289,6 +289,48 @@ test("previews with less common image, video and audio extensions are visual con
   assert.deepEqual(Object.fromEntries(items.map((item) => [item.id, item.candidate_kind])), kinds);
   const { rows } = await (await handle(new Request(`${origin}/api/lists/static-kinds/lenses/default/rank`), env)).json();
   assert.deepEqual(Object.fromEntries(rows.map((row) => [row.id, row.candidate_kind])), kinds);
+});
+
+test("only an extensionless or web-document preview is live code; any other file extension is a visual concept", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const post = (path, body) => handle(new Request(origin + path, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await post("/api/lists", { title: "Page kinds", blind: false })).status, 201);
+  const cdn = "https://cdn.example.test";
+  const candidate = (id, preview_url, extra) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/page-kinds/${id}.png`, preview_url }, ...extra });
+  assert.equal((await post("/api/lists/page-kinds/items", { candidates: [
+    candidate("heif", `${cdn}/shot.heif`),
+    candidate("mpeg", `${cdn}/clip.MPEG?v=2#t=1`),
+    candidate("pdf", `${cdn}/deck/brief.pdf`),
+    candidate("zip", `${cdn}/bundle.zip`),
+    candidate("html", `${cdn}/sp205.html`),
+    candidate("root", `${cdn}/`),
+    candidate("path", `${cdn}/app/demo`),
+    candidate("declared-live", `${cdn}/build.pdf`, { candidate_kind: "live_code" }),
+    candidate("declared-concept", `${cdn}/app/demo`, { candidate_kind: "visual_concept" }),
+  ] })).status, 201);
+  const kinds = {
+    heif: "visual_concept", mpeg: "visual_concept", pdf: "visual_concept", zip: "visual_concept",
+    html: "live_code", root: "live_code", path: "live_code",
+    "declared-live": "live_code", "declared-concept": "visual_concept",
+  };
+  const { items } = await (await handle(new Request(`${origin}/api/lists/page-kinds`), env)).json();
+  assert.deepEqual(Object.fromEntries(items.map((item) => [item.id, item.candidate_kind])), kinds);
+  const { rows } = await (await handle(new Request(`${origin}/api/lists/page-kinds/lenses/default/rank`), env)).json();
+  assert.deepEqual(Object.fromEntries(rows.map((row) => [row.id, row.candidate_kind])), kinds);
+
+  for (const path of ["/", "/app", "/demo/v2", "/preview", "/sp205.html", "/index.HTM", "/doc.xhtml", "/still.png/viewer", "/app?file=a.png"]) {
+    assert.equal(isLivePageUrl(cdn + path), true, path);
+  }
+  for (const ext of ["png", "jpg", "bmp", "heif", "heic", "mp4", "m4v", "mpeg", "mpg", "webm", "pdf", "zip"]) {
+    assert.equal(isLivePageUrl(`${cdn}/file.${ext}`), false, ext);
+    assert.equal(isLivePageUrl(`${cdn}/a/FILE.${ext.toUpperCase()}?v=2#top`), false, ext);
+  }
+  for (const raw of [undefined, null, "", "/app/demo", "ftp://cdn.example.test/app", "javascript:alert(1)", "not a url"]) {
+    assert.equal(isLivePageUrl(raw), false, String(raw));
+  }
 });
 
 test("a builder-bearing address stored as a still or a video is withheld from blind next and pre-vote rank", async (t) => {

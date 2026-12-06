@@ -113,8 +113,20 @@ function deckOf(ctx) {
 /** Provenance fields that hold an address. */
 const PROVENANCE_LINKS = ["preview_url", "artifact_url", "url", "href"];
 
-const isStaticMediaUrl = (value) => typeof value === "string"
-  && /\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico|tiff?|heic|mp4|webm|mov|m4v|ogv|mkv|avi|mp3|wav|ogg|m4a)$/i.test(value.split(/[?#]/, 1)[0]);
+const WEB_DOCUMENT = /\.x?html?$/i;
+
+/**
+ * Whether an address is a web page a judge can open and use. Only an http(s) address whose last path segment has no
+ * file extension, or an explicit web-document one (.html, .htm, .xhtml), is a page. Every other extension is a file.
+ */
+export function isLivePageUrl(raw) {
+  if (typeof raw !== "string") return false;
+  let url;
+  try { url = new URL(raw); } catch { return false; }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  const segment = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+  return !segment.includes(".") || WEB_DOCUMENT.test(segment);
+}
 
 /**
  * What the judging screen may see of an item: content only, never a rating. Every card carries its deck codename and
@@ -144,7 +156,7 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   const stored = candidateLink(previewUrl);
   const declaredKind = item.meta?.candidate_kind;
   const live = declaredKind === "live_code" || (declaredKind !== "visual_concept"
-    && !visualPreview(stored) && !isStaticMediaUrl(stored) && /^https?:\/\//i.test(stored ?? ""));
+    && !visualPreview(stored) && isLivePageUrl(stored));
   const identity = {
     codename: deck.codenames.get(item.id),
     candidate_kind: live ? "live_code" : "visual_concept",
