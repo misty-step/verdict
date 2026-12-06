@@ -33,46 +33,63 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const DEFAULT_QUESTION = "Which is better?";
 const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
-  : deck.progress.round.target > 0 && !deck.progress.round.complete;
+  : deck.cadence === "forever" ? deck.entries >= 2
+    : deck.progress.round.target > 0 && !deck.progress.round.complete;
+
+export const defaultDeckLens = (lenses) => lenses.find((lens) => lens.id === "default") ?? lenses[0];
+
+export function deckProgress(cadence, items, votes) {
+  const view = progress({ judgments: votes.length, activeItems: items.length, msSamples: votes.map((v) => v.ms) });
+  view.round = roundProgress({ items, votes });
+  if (cadence === "forever") {
+    view.cadence = cadence;
+    view.round.complete = false;
+  }
+  return view;
+}
+
+export async function rankingDeck(db, ctx, lens, judge) {
+  const items = lensItems(ctx, lens);
+  const ids = new Set(items.map((i) => i.id));
+  const votes = liveVotes(await getRecords(db, ctx.list.id, lens.id))
+    .filter((v) => ids.has(v.left) && ids.has(v.right));
+  const mine = votes.filter((v) => v.judge === judge);
+  const pairs = (items.length * (items.length - 1)) / 2;
+  const seen = new Set(mine.map((v) => pairKey(v.left, v.right))).size;
+  const visual = isAestheticList(ctx.list, ctx.lenses);
+  const prog = deckProgress(ctx.list.cadence, [...ids], mine);
+  return {
+    id: `${ctx.list.id}/${lens.id}`,
+    kind: "ranking",
+    cadence: ctx.list.cadence,
+    list: ctx.list.id,
+    lens: lens.id,
+    title: ctx.list.meta ? ctx.list.title : lens.title,
+    question: ctx.list.meta ? lens.question : DEFAULT_QUESTION,
+    initiative: Boolean(ctx.list.meta),
+    blind: Boolean(ctx.list.meta?.blind),
+    collection: ctx.list.title,
+    tags: [visual ? "Visual" : "Text", plural(items.length, "entry", "entries")],
+    entries: items.length,
+    pairs,
+    unjudged: Math.max(0, pairs - seen),
+    votes: votes.length,
+    myVotes: mine.length,
+    judges: new Set(votes.map((v) => v.judge)).size,
+    progress: prog,
+    covers: items.map(coverOf).filter(Boolean).slice(0, 4),
+    rank_href: `/app/rank/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
+    href: `/app/judge/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
+  };
+}
 
 export async function listDecks(db, judge, env) {
   const decks = [];
   for (const summary of await listLists(db)) {
-    const lens = summary.lenses.find((lens) => lens.id === "default") ?? summary.lenses[0];
+    const lens = defaultDeckLens(summary.lenses);
     if (!lens) continue;
     const ctx = await getList(db, summary.id);
-    const items = lensItems(ctx, lens);
-    const ids = new Set(items.map((i) => i.id));
-    const votes = liveVotes(await getRecords(db, summary.id, lens.id))
-      .filter((v) => ids.has(v.left) && ids.has(v.right));
-    const mine = votes.filter((v) => v.judge === judge);
-    const pairs = (items.length * (items.length - 1)) / 2;
-    const seen = new Set(mine.map((v) => pairKey(v.left, v.right))).size;
-    const visual = isAestheticList(ctx.list, ctx.lenses);
-    const prog = progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) });
-    prog.round = roundProgress({ items: [...ids], votes: mine });
-    decks.push({
-      id: `${ctx.list.id}/${lens.id}`,
-      kind: "ranking",
-      list: ctx.list.id,
-      lens: lens.id,
-      title: ctx.list.meta ? ctx.list.title : lens.title,
-      question: ctx.list.meta ? lens.question : DEFAULT_QUESTION,
-      initiative: Boolean(ctx.list.meta),
-      blind: Boolean(ctx.list.meta?.blind),
-      collection: ctx.list.title,
-      tags: [visual ? "Visual" : "Text", plural(items.length, "entry", "entries")],
-      entries: items.length,
-      pairs,
-      unjudged: Math.max(0, pairs - seen),
-      votes: votes.length,
-      myVotes: mine.length,
-      judges: new Set(votes.map((v) => v.judge)).size,
-      progress: prog,
-      covers: items.map(coverOf).filter(Boolean).slice(0, 4),
-      rank_href: `/app/rank/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
-      href: `/app/judge/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
-    });
+    decks.push(await rankingDeck(db, ctx, lens, judge));
   }
   const duels = await listOpenDuelDecks(db, judge, env);
   const byAwaiting = (a, b) => Number(awaitingRound(b)) - Number(awaitingRound(a));

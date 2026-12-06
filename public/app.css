@@ -159,6 +159,12 @@ kbd svg { width: 12px; height: 12px; }
 .deck-body { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 20px; flex: 1; }
 .deck-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .deck-tags li { font: 400 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .04em; padding: 5px 8px; border-radius: 999px; border: 1px solid var(--hair); color: var(--soft); }
+.deck-tags .cadence-badge {
+  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--hair));
+  color: var(--color-primary);
+}
+
 .deck-question { font: 400 25px/1.12 var(--serif); letter-spacing: -.01em; }
 .deck-link { text-decoration: none; }
 .deck-link:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
@@ -534,6 +540,7 @@ body.is-immersive-judge,
   overflow: clip;
 }
 .is-immersive-judge :is(#bar, #deck-strip, .cockpit-strip) { display: none; }
+.is-immersive-judge #live { inset-block-start: 0; }
 
 .is-immersive-judge .judge {
   --judge-top: max(4px, env(safe-area-inset-top));

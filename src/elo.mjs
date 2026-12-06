@@ -282,6 +282,60 @@ export function selectPair({ items, votes, seed, recent }) {
   return { left, right, anchor: pick.anchor, priorMeetings: pick.prior };
 }
 
+/** Sweep unseen pairs before revisiting close comparisons with a discount for recent repeats. */
+export function selectForeverPair({ items, votes, seed, previous }) {
+  const ids = [...new Set(items)];
+  if (ids.length < 2) return null;
+  const active = new Set(ids);
+  const counted = votes.filter((v) => active.has(v.left) && active.has(v.right));
+  const { ratings } = replayElo(counted, { items: ids });
+  const sweepSize = ids.length * (ids.length - 1) / 2;
+  const recentStart = counted.length - sweepSize;
+  const history = new Map();
+  counted.forEach((v, index) => {
+    const key = pairKey(v.left, v.right);
+    const meetings = history.get(key) ?? { recent: 0 };
+    if (index >= recentStart) meetings.recent++;
+    meetings.last = index;
+    history.set(key, meetings);
+  });
+
+  const latest = votes.at(-1);
+  const previousKey = previous ? pairKey(...previous) : latest && pairKey(latest.left, latest.right);
+  const rng = makeRng(seed);
+  let unseen = null;
+  let revisit = null;
+  for (const [index, left] of ids.entries()) {
+    const a = ratings.get(left);
+    for (let j = index + 1; j < ids.length; j++) {
+      const right = ids[j];
+      const key = pairKey(left, right);
+      if (ids.length >= 3 && key === previousKey) continue;
+
+      const b = ratings.get(right);
+      const meeting = history.get(key);
+      const jitter = rng();
+      if (!meeting) {
+        const fewest = Math.min(a.games, b.games);
+        const total = a.games + b.games;
+        if (!unseen || (fewest - unseen.fewest || total - unseen.total || jitter - unseen.jitter) < 0) {
+          unseen = { left, right, fewest, total, jitter };
+        }
+      } else {
+        const p = expectedScore(0, Math.abs(a.rating - b.rating));
+        const information = p * (1 - p) / (1 + meeting.recent);
+        if (!revisit || (revisit.information - information || meeting.last - revisit.last || jitter - revisit.jitter) < 0) {
+          revisit = { left, right, information, last: meeting.last, jitter };
+        }
+      }
+    }
+  }
+
+  const { left, right } = unseen ?? revisit;
+  const sides = rng() < 0.5 ? { left, right } : { left: right, right: left };
+  return { ...sides, revisiting: history.size === sweepSize };
+}
+
 /**
  * Progress toward a settled order, as information and never a score: judgments per item against the mark of 12,
  * and a plain estimate of the time left at the judge's own median pace.

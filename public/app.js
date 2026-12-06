@@ -47,7 +47,8 @@ const rankPath = (list, lens) => `/app/rank/${enc(list)}/${enc(lens)}`;
 const duelPath = (id, verb = "judge") => `/app/${verb}/duels/${enc(id)}`;
 const duelApi = (id) => `/api/duels/${enc(id)}`;
 const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
-  : deck.progress.round.target > 0 && !deck.progress.round.complete;
+  : deck.cadence === "forever" ? deck.entries >= 2
+    : deck.progress.round.target > 0 && !deck.progress.round.complete;
 
 function resolveDeck(listId, lensId) {
   const decks = rankingDecks();
@@ -239,21 +240,24 @@ function deckCard(d, index) {
       h("span", { class: "deck-glyph" }, d.kind === "duel" ? "A · B" : "Aa"));
   const round = d.progress?.round;
   const waiting = awaitingRound(d);
+  const forever = d.cadence === "forever";
   const pct = d.duel ? d.myVotes * 100 : round?.complete ? 100 : Math.round(100 * round.judged / (round.target || 1));
   const status = d.duel
     ? d.myVotes ? "Your vote is in" : d.canJudge ? "1 blind pair waiting" : d.lane === "human" ? "Human judges only" : "Frontier judges only"
+    : forever && waiting ? `${plural(d.myVotes, "vote")} · ∞`
     : round.complete ? "Round complete" : round.target ? `${round.judged} of ${round.target} pairs judged` : "Add at least two entries";
   return h("article", { class: `deck-card${waiting ? "" : " is-done"}`, "data-deck": d.id },
     covers,
     h("div", { class: "deck-body" },
-      h("ul", { class: "deck-tags", "aria-label": "Tags" }, ...(d.initiative ? [plural(d.entries, "candidate")] : d.tags).map((t) => h("li", {}, t))),
+      h("ul", { class: "deck-tags", "aria-label": "Tags" }, ...(d.initiative ? [plural(d.entries, "candidate")] : d.tags).map((t) => h("li", {}, t)),
+        forever ? h("li", { class: "cadence-badge" }, "Forever") : null),
       h("h3", { class: "deck-question" },
         h("a", { href: d.href, "data-link": true, class: "deck-link" }, d.initiative ? d.collection : d.question)),
       d.duel ? null : h("p", { class: "deck-meta" }, d.initiative ? d.question : d.collection),
       h("div", { class: "deck-progress" },
-        h("span", { class: "deck-progress-bar", role: "img", "aria-label": `${pct}% of pairs judged` },
+        forever ? null : h("span", { class: "deck-progress-bar", role: "img", "aria-label": `${pct}% of pairs judged` },
           h("span", { class: `deck-progress-fill ${presentation({ width: `${pct}%` })}` })),
-        h("span", { class: "deck-progress-text" }, d.initiative && round.target ? `${status} · ${round.label}` : status)),
+        h("span", { class: "deck-progress-text" }, !forever && d.initiative && round.target ? `${status} · ${round.label}` : status)),
       h("div", { class: "deck-actions" },
         h("a", { class: `pill ${waiting && d.canJudge !== false ? "primary" : ""}`, href: d.href, "data-link": true }, d.duel && (!waiting || !d.canJudge) ? "View duel" : waiting ? "Judge" : "Open deck", h("span", { "aria-hidden": "true" }, " →")),
         d.kind === "ranking" ? h("a", { class: "pill quiet", href: d.rank_href ?? rankPath(d.list, d.lens), "data-link": true }, "Rank") : null)));
@@ -458,7 +462,7 @@ function renderRound({ pair, progress, empty }) {
   renderProgress();
   if (!pair) return renderEmpty(empty);
   const round = progress.round;
-  if (round.complete && (!state.keepJudging || (round.converged && !wasConverged))) {
+  if (progress.cadence !== "forever" && round.complete && (!state.keepJudging || (round.converged && !wasConverged))) {
     return renderComplete(round.converged ? "The leading entry has separated from the field."
       : "You’ve reached the round target. More judgments can clarify the lead.", pair);
   }
@@ -725,6 +729,13 @@ const eligibleDuels = () => state.decks.filter((d) => d.duel && d.canJudge);
 
 function renderProgress() {
   const round = state.progress?.round;
+  if (state.progress?.cadence === "forever") {
+    const votes = plural(round.judged, "vote");
+    els.progress.hidden = false;
+    els.progress.textContent = `${votes} · ∞`;
+    els.progress.setAttribute("aria-label", `${votes}, Forever deck`);
+    return;
+  }
   const duels = state.duelId && round ? eligibleDuels() : null;
   const pairs = state.progress?.pairs;
   const target = round?.target || pairs?.total || duels?.length || 0;

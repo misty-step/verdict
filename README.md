@@ -112,6 +112,10 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | `POST /api/client-error` | Validates and rate limits same-origin browser error reports. Accepts an error kind and an optional known source file and position. |
 | `GET /api/session` | The judge, environment and release |
 | `GET /api/decks` · `GET /api/flows` | Unified Deck Queue and vote flows, including taste analysis |
+| `POST /api/decks` | Creates an Elo deck from `{title, id?, description?, question?, kind?, blind?, cadence?}`. Cadence defaults to `finite`. |
+| `GET /api/decks/:id` · `PATCH /api/decks/:id` | Read a deck or change its list's cadence with `{cadence: "finite" \| "forever"}`. Use the URL-encoded deck ID from the queue, or the list ID for its default lens. |
+| `GET /api/decks/:id/next` | The next blind pair and progress. Forever decks also report `total_votes` across judges for active candidates, `candidate_count`, and `revisiting` once the current judge has seen every active pair. |
+| `POST /api/lists/:list/items` | Add candidates with `{candidates: [...]}`. Forever pairing prioritizes new references as soon as they are added. |
 | `GET /api/export/taste.json` | Visible taste votes and tag frequencies by verdict |
 | `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
 | `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`; `preview: true` writes nothing; importing into an existing `list` syncs ([LIST-3]) |
