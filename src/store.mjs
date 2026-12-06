@@ -359,8 +359,19 @@ export function candidateLink(value) {
 export const CANDIDATE_KINDS = ["live_code", "visual_concept"];
 const initiativeProvenance = ["linen", "juice", "tryjuice", "chatgpt", "agy"];
 const candidateProvenance = (candidate) => object(candidate?.provenance) ? withoutLineage(candidate.provenance) : null;
-const declaredProvenance = (candidate) => Object.values(candidateProvenance(candidate) ?? {})
-  .filter((value) => typeof value === "string");
+/** Every string held anywhere inside a value: the leaves of nested objects and arrays, at any depth. */
+function collectStrings(value) {
+  const strings = [];
+  const stack = [value];
+  while (stack.length) {
+    const entry = stack.pop();
+    if (typeof entry === "string") strings.push(entry);
+    else if (entry && typeof entry === "object") stack.push(...Object.values(entry).reverse());
+  }
+  return strings;
+}
+/** Every builder value a candidate declares, however deeply its provenance nests it. */
+const declaredProvenance = (candidate) => collectStrings(candidateProvenance(candidate) ?? {});
 
 function blindCandidateUrl(src, declared) {
   let decoded = src;

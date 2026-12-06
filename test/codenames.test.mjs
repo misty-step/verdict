@@ -299,6 +299,50 @@ test("pre-vote rank strips a builder-bearing address nested anywhere inside prov
   assert.equal(after["arm-n"].provenance.attachments.preview_url, leak);
 });
 
+test("a builder declared only inside nested provenance withholds a matching preview_url from next and pre-vote rank", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  // A two-candidate blind deck, so next always deals both.
+  await send("/api/lists", { title: "Nested builders", question: "Which page earns the click?" });
+  const nested = "/api/lists/nested-builders/lenses/default";
+  const leak = "https://artifacts.mistystep.io/a/sample/orchid-press.html";
+  const second = "https://artifacts.mistystep.io/a/sample/tidewater-studio.html";
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, url, position, meta, created_at)
+    VALUES ('nested-builders', ?, ?, 'image', '', ?, ?, ?, '2026-12-01T00:00:00.000Z')`);
+  // Each builder is named only below the top level of provenance: inside an object, and inside an array of objects.
+  await insert.bind("arm-p", "Landing arm-p", leak, 0, JSON.stringify({
+    media: { desktop: `${host}/nested-builders/arm-p/desktop.png`, preview_url: leak },
+    provenance: { production: { engine: "Orchid Press" }, attachments: { preview_url: leak }, mirrors: [leak] } })).run();
+  await insert.bind("arm-q", "Landing arm-q", null, 1, JSON.stringify({
+    media: { desktop: `${host}/nested-builders/arm-q/desktop.png`, preview_url: second },
+    provenance: { runs: [{ builders: ["Tidewater Studio"] }] } })).run();
+
+  const { pair } = await send(`${nested}/next`);
+  assert.deepEqual([pair.left.id, pair.right.id].sort(), ["arm-p", "arm-q"]);
+  for (const card of [pair.left, pair.right]) {
+    assert.equal(card.candidate_kind, "live_code");
+    assert.equal(card.media.preview_url, undefined);
+    assert.equal(card.media.desktop.includes("desktop.png"), true);
+  }
+  assert.doesNotMatch(JSON.stringify(pair), /orchid-press|tidewater-studio|Orchid Press|Tidewater Studio/i);
+
+  // Rank before this judge votes: the preview, the row address and every provenance copy of it stay withheld.
+  const before = Object.fromEntries((await send(`${nested}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(before["arm-p"].media.preview_url, undefined);
+  assert.equal("url" in before["arm-p"], false);
+  assert.deepEqual(before["arm-p"].provenance, { production: { engine: "Orchid Press" } });
+  assert.equal(before["arm-q"].media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(before), /orchid-press\.html|tidewater-studio\.html/i);
+
+  // Once the judge has voted the page and its provenance copies are revealed.
+  await send(`${nested}/votes`, { left: "arm-p", right: "arm-q", outcome: "left", conviction: "clear" });
+  const after = Object.fromEntries((await send(`${nested}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(after["arm-p"].media.preview_url, leak);
+  assert.equal(after["arm-p"].url, leak);
+  assert.equal(after["arm-p"].provenance.attachments.preview_url, leak);
+  assert.equal(after["arm-q"].media.preview_url, second);
+});
+
 test("previews with less common image, video and audio extensions are visual concepts", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
