@@ -271,6 +271,34 @@ test("pre-vote rank withholds a builder-bearing row.url and provenance.artifact_
   assert.equal(after.provenance.artifact_url, leak);
 });
 
+test("pre-vote rank strips a builder-bearing address nested anywhere inside provenance", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  const leak = "https://artifacts.mistystep.io/a/showcase/claude-study.html";
+  const clean = `${host}/landing-gen2/arm-n/page.html`;
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('landing-gen2', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z')`);
+  await insert.bind("arm-m", "Landing arm-m", 12, JSON.stringify({ media: { desktop: `${host}/landing-gen2/arm-m/desktop.png` },
+    provenance: { label: "Builder Twelve", attachments: { preview_url: leak },
+      history: [{ note: "first pass", href: leak }, [leak], { deep: { mirrors: [leak, clean], source: leak } }] } })).run();
+  await insert.bind("arm-n", "Landing arm-n", 13, JSON.stringify({ media: { desktop: `${host}/landing-gen2/arm-n/desktop.png` },
+    provenance: { attachments: { preview_url: leak } } })).run();
+  const before = Object.fromEntries((await send(`${lens}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(before["arm-m"].provenance.attachments, undefined);
+  assert.deepEqual(before["arm-m"].provenance,
+    { label: "Builder Twelve", history: [{ note: "first pass" }, { deep: { mirrors: [clean] } }] });
+  assert.doesNotMatch(JSON.stringify(before["arm-m"]), /claude|showcase/i);
+  // Provenance that held nothing but the nested address is left off the row entirely.
+  assert.equal("provenance" in before["arm-n"], false);
+  assert.doesNotMatch(JSON.stringify(before["arm-n"]), /claude|showcase/i);
+
+  // Once the judge has voted the nested address is revealed untouched.
+  await send(`${lens}/votes`, { left: "arm-a", right: "arm-b", outcome: "left", conviction: "clear" });
+  const after = Object.fromEntries((await send(`${lens}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(after["arm-m"].provenance.attachments.preview_url, leak);
+  assert.equal(after["arm-n"].provenance.attachments.preview_url, leak);
+});
+
 test("previews with less common image, video and audio extensions are visual concepts", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());

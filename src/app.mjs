@@ -113,6 +113,32 @@ function deckOf(ctx) {
 /** Provenance fields that hold an address. */
 const PROVENANCE_LINKS = ["preview_url", "artifact_url", "url", "href"];
 
+/**
+ * Pre-vote blind provenance with every address that names a builder removed, at any depth. A string that looks like an
+ * address, and any value under a link key, survives only when it passes the blind scan; emptied containers are dropped.
+ */
+function scrubBlindProvenance(value, deck, itemId) {
+  const clean = (raw) => Boolean(blindLink(raw, deck.terms, [deck.id, itemId]));
+  if (typeof value === "string") {
+    const text = value.trim();
+    return (/^https?:\/\//i.test(text) || text.startsWith("/")) && !clean(value) ? undefined : value;
+  }
+  if (Array.isArray(value)) {
+    const kept = value.map((entry) => scrubBlindProvenance(entry, deck, itemId)).filter((entry) => entry !== undefined);
+    return kept.length ? kept : undefined;
+  }
+  if (value && typeof value === "object") {
+    const kept = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (PROVENANCE_LINKS.includes(key) && !clean(entry)) continue;
+      const scrubbed = scrubBlindProvenance(entry, deck, itemId);
+      if (scrubbed !== undefined) kept[key] = scrubbed;
+    }
+    return Object.keys(kept).length ? kept : undefined;
+  }
+  return value;
+}
+
 const WEB_DOCUMENT = /\.x?html?$/i;
 
 /**
@@ -568,16 +594,12 @@ async function api(request, env, url, judge) {
         const item = byId.get(row.id);
         // Rank shows the full dossier. Until this judge has voted on a blind deck, a preview link that names its builder stays withheld.
         const card = cardOf(item, deck, { blind: false, safeLinks: !revealLineage });
-        let provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
-        // Every address kept in provenance is held to the same scan as the preview link itself.
-        if (!revealLineage && provenance && typeof provenance === "object") {
-          const kept = Object.entries(provenance).filter(([key, value]) => {
-            if (!PROVENANCE_LINKS.includes(key) && !(typeof value === "string" && /^https?:\/\//i.test(value.trim()))) return true;
-            if (key === "preview_url" && !card.media?.preview_url) return false;
-            return Boolean(blindLink(value, deck.terms, [deck.id, item.id]));
-          });
-          provenance = kept.length ? Object.fromEntries(kept) : null;
-        }
+        // Every address kept in provenance, at any depth, is held to the same scan as the preview link itself.
+        const provenance = revealLineage ? item.meta?.provenance
+          : scrubBlindProvenance(withoutLineage(item.meta?.provenance), deck, item.id) ?? null;
+        // A provenance copy of the preview link is never shown while the preview itself is withheld.
+        if (!revealLineage && provenance && typeof provenance === "object" && !Array.isArray(provenance)
+          && "preview_url" in provenance && !card.media?.preview_url) delete provenance.preview_url;
         // A withheld address is left off the row rather than sent empty.
         return { ...row, codename: card.codename, candidate_kind: card.candidate_kind,
           promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
