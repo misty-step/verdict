@@ -1,4 +1,4 @@
-import { h, plural } from "./app-kit.js";
+import { h, lineageOrigin, lineageTags, plural } from "./app-kit.js";
 import { scienceTables } from "./landing-components.js";
 
 // Analyze: where do the votes flow? Pure-SVG Sankey diagrams (no chart library, no CDN), with hover tooltips,
@@ -163,6 +163,36 @@ const percent = (x) => `${Math.round(x * 100)}%`;
 const VERDICTS = { left: "Left win", right: "Right win", control: "Control win", treatment: "Treatment win",
   tie: "Tie", both_weak: "Both weak" };
 
+const hasBreakdown = ({ by_generation, by_origin }) => by_generation.length > 1 || by_origin.length > 1;
+
+function lineageTable(title, groups, label) {
+  return h("table", { class: "data-table lineage-table" },
+    h("caption", {}, title),
+    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Group"), h("th", { scope: "col", class: "num" }, "Entries"),
+      h("th", { scope: "col", class: "num" }, "Avg. Elo"), h("th", { scope: "col", class: "num" }, "Win rate"))),
+    h("tbody", {}, ...groups.map((group) => h("tr", {},
+      h("th", { scope: "row" }, label(group)),
+      h("td", { class: "num" }, group.candidates),
+      h("td", { class: "num" }, group.average_elo.toFixed(1)),
+      h("td", { class: "num" }, group.win_rate === null ? "—" : percent(group.win_rate))))));
+}
+
+function lineagePanel(decks) {
+  const breakdown = decks.some((deck) => hasBreakdown(deck.generation_breakdown));
+  return h("section", { class: "panel lineage-panel", "aria-labelledby": "lineage-title" },
+    h("div", { class: "panel-head" }, h("h2", { class: "panel-title", id: "lineage-title" }, breakdown ? "Generation breakdown" : "Candidate lineage")),
+    ...decks.map(({ title, rank_href, candidates, generation_breakdown }) => {
+      const { by_generation, by_origin } = generation_breakdown;
+      return h("section", { class: "lineage-deck" },
+        h("h3", {}, h("a", { href: rank_href, "data-link": true }, title)),
+        hasBreakdown(generation_breakdown) ? h("div", { class: "lineage-tables" },
+          lineageTable("By generation", by_generation, (group) => `Gen ${group.generation}`),
+          by_origin.length ? lineageTable("By origin", by_origin, (group) => lineageOrigin[group.origin]) : null) : null,
+        h("ul", { class: "lineage-entries" }, ...candidates.map((candidate) =>
+          h("li", {}, h("span", {}, candidate.title), lineageTags(candidate)))));
+    }));
+}
+
 function tastePanel(taste) {
   const tags = taste.taste_tag_summary.filter(({ total }) => total);
   const notes = taste.votes.filter((vote) => vote.taste_note).slice(0, 10);
@@ -220,7 +250,8 @@ export async function showAnalyze(main, { api, isCurrent }) {
     h("p", { class: "panel-sub" }, "Settled duels only: open duels stay blind. Control and Treatment are revealed at settlement."),
     duelHost, duelTable);
 
-  page.lastChild.replaceWith(tastePanel(flows.taste), stats, deckPanel, duelPanel,
+  const lineage = flows.lineage?.length ? [lineagePanel(flows.lineage)] : [];
+  page.lastChild.replaceWith(...lineage, tastePanel(flows.taste), stats, deckPanel, duelPanel,
     h("section", { class: "panel", "aria-label": "Paired statistics" },
       h("div", { class: "panel-head" }, h("h2", { class: "panel-title" }, "Paired statistics")),
       scienceTables(sci),

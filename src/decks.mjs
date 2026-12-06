@@ -2,8 +2,9 @@ import { proxiedMedia, visualPreview } from "./media.mjs";
 // The Deck Queue projects one default lens per list and every open blind duel.
 import { tasteExport, tasteFields } from "./export.mjs";
 import { listOpenDuelDecks } from "./duels.mjs";
-import { isBothWeak, liveVotes, pairKey, progress, roundProgress } from "./elo.mjs";
+import { isBothWeak, leaderboard, liveVotes, pairKey, progress, roundProgress } from "./elo.mjs";
 import { isAestheticList } from "./import.mjs";
+import { canRevealLineage, generationBreakdown, lineageOf, usesLineage } from "./lineage.mjs";
 import { getList, getRecords, lensItems, listDeckInputs, listLists, tasteFromRow } from "./store.mjs";
 
 /** A judge is `frontier` when it is a Frontier seat or a service identity, else `human`. */
@@ -107,11 +108,14 @@ export async function voteFlows(db, env, judge) {
   const frontier = frontierJudges(env);
   const votes = [];
   const tasteVotes = [];
+  const lineage = [];
   for (const summary of await listLists(db)) {
     const ctx = await getList(db, summary.id);
     const titles = new Map(ctx.items.map((i) => [i.id, i.title]));
     const lenses = new Map(ctx.lenses.map((l) => [l.id, l]));
-    for (const v of liveVotes(await getRecords(db, summary.id))) {
+    const records = await getRecords(db, summary.id);
+    const live = liveVotes(records);
+    for (const v of live) {
       const lens = lenses.get(v.lens);
       if (!lens || lens.archived) continue;
       const winner = v.outcome === "tie" ? null : v.outcome === "left" ? v.left : v.right;
@@ -131,6 +135,24 @@ export async function voteFlows(db, env, judge) {
         winner: winner ? titles.get(winner) ?? winner : null,
         note: Boolean(v.note),
       });
+    }
+    if (ctx.items.some(usesLineage)) {
+      const liveByLens = Map.groupBy(live, (vote) => vote.lens);
+      const recordsByLens = Map.groupBy(records, (record) => record.lens);
+      for (const lens of ctx.lenses.filter((lens) => !lens.archived)) {
+        if (!canRevealLineage(ctx.list, liveByLens.get(lens.id) ?? [], judge)) continue;
+        const items = lensItems(ctx, lens);
+        if (!items.some(usesLineage)) continue;
+        const byId = new Map(items.map((item) => [item.id, item]));
+        const board = leaderboard(recordsByLens.get(lens.id) ?? [], { items, lens: lens.id });
+        const candidates = board.rows.map(({ id, title, rating, wins, games }) => {
+          const item = byId.get(id);
+          return { id, title: item.meta?.provenance?.label || title, rating, wins, games, ...lineageOf(item) };
+        });
+        lineage.push({ deck: `${ctx.list.id}/${lens.id}`, title: ctx.list.meta ? ctx.list.title : `${ctx.list.title} · ${lens.title}`,
+          rank_href: `/app/rank/${encodeURIComponent(ctx.list.id)}/${encodeURIComponent(lens.id)}`,
+          candidates, generation_breakdown: generationBreakdown(candidates) });
+      }
     }
   }
   const { results } = await db.prepare(`SELECT d.lane, d.varied_factor, v.winner_arm, v.conviction
@@ -154,5 +176,5 @@ export async function voteFlows(db, env, judge) {
     tasteVotes.push({ duel: row.id, title: row.title, at: row.created_at, outcome,
       conviction: row.conviction, ...tasteFromRow(row) });
   }
-  return { votes, duels, taste: tasteExport(tasteVotes) };
+  return { votes, duels, taste: tasteExport(tasteVotes), lineage };
 }
