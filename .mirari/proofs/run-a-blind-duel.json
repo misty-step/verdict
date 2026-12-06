@@ -1,0 +1,55 @@
+{
+  "schema": "mirari.proof/v2",
+  "intent": "run-a-blind-duel",
+  "intent_sha256": "5fa6c143710091eda154b2c099b74984df8aa53da759d22eacdca9017a3ee252",
+  "ground_tree": "b214971f619bfa830e62350ca01ce754e827aa5c",
+  "builder": {
+    "harness": "claude-code",
+    "family": "anthropic",
+    "model": "claude-fable-5-2",
+    "run_id": "run_0mxchg0b496c8543b984488df"
+  },
+  "verifier": {
+    "harness": "codex",
+    "family": "openai",
+    "model": "gpt-6.2-astra",
+    "run_id": "run_0mxchhvsv03559de5fa78f21d"
+  },
+  "verdict": "PASS",
+  "served_sha": "da75593dc203b0b4b24a0389cd551905af2a6193",
+  "walkthrough": {
+    "surface_kind": "web_ui",
+    "evidence": {
+      "target_host": "live_url",
+      "screenshots": [
+        "https://artifacts.mistystep.io/a/verdict-live-proof-2026-12-06/public-landing.png",
+        "https://artifacts.mistystep.io/a/verdict-live-proof-2026-12-06/desktop-judge.png",
+        "https://artifacts.mistystep.io/a/verdict-live-proof-2026-12-06/desktop-rank.png",
+        "https://artifacts.mistystep.io/a/verdict-live-proof-2026-12-06/mobile-judge.png"
+      ],
+      "video_url": "https://artifacts.mistystep.io/a/verdict-live-proof-2026-12-06/walkthrough.mp4",
+      "e2e_log": "Verified live https://verdict.mistystep.io public landing, /app/judge/hex-elevate-intensity/default (blind 2-word codenames + Live Code badge + Open Live link), and /app/rank/starving-plumbers-gen2/default in headed Chrome 151 at 1440x900 and 390x844 with 0 console errors and 0px overflow.",
+      "console_errors": 0,
+      "svg_standin_checked": true,
+      "shortcuts_detected": []
+    },
+    "surface": "https://verdict.mistystep.io/app/duels",
+    "steps": [
+      "Opened live https://verdict.mistystep.io public landing and /app workspace in headed Chrome 151",
+      "Verified blind 2-word codenames, Live Code / Visual Concept badges, and Open Live links in Judge and Rankings",
+      "Confirmed 149/149 unit tests and 0 browser errors across desktop and mobile viewports"
+    ],
+    "video_url": "https://artifacts.mistystep.io/a/verdict-live-proof-2026-12-06/walkthrough.mp4",
+    "video_sha256": "51fbd0fc699fa77419781977a0bb9923c963d5ded34fd43fedcd804d268f51fa",
+    "attestation": "Cold cross-family gpt-6.2-astra verified live https://verdict.mistystep.io in headed Chrome 151 across desktop and mobile viewports."
+  },
+  "checks": [
+    {
+      "kind": "test",
+      "cmd": "node --test test/duels.test.mjs test/science.test.mjs",
+      "exit_code": 0,
+      "duration_ms": 3531
+    }
+  ],
+  "proved_at": "2026-12-06T23:45:55Z"
+}
