@@ -25,7 +25,7 @@ const tokensOf = (value) => String(value).normalize("NFKC").toLowerCase().match(
 
 function declaredPattern(value) {
   const tokens = tokensOf(value);
-  if (tokens.join("").length < 3 || generic.has(tokens.join(""))) return null;
+  if (tokens.join("").length < 2 || generic.has(tokens.join(""))) return null;
   const body = tokens.join("[\\s._/:@+\\p{Pd}−]*");
   return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, "iu");
 }

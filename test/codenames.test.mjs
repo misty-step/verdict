@@ -382,6 +382,52 @@ test("a candidate or deck id that is part of a declared builder does not mask th
   assert.equal(after.url, leak);
 });
 
+test("a two-character declared builder such as v0 withholds a preview_url that names it from next and pre-vote rank", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  await send("/api/lists", { title: "Short builders", question: "Which page earns the click?" });
+  const base = "/api/lists/short-builders/lenses/default";
+  const leak = "https://artifacts.mistystep.io/a/sample/v0/sp205.html";
+  // "v0" only counts as a whole segment: inside a longer word or number it is not the builder.
+  const clean = "https://artifacts.mistystep.io/a/sample/nav0/rev01/sp206.html";
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('short-builders', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z')`);
+  await insert.bind("sp205", "Landing sp205", 0, JSON.stringify({
+    media: { desktop: `${host}/short-builders/sp205/desktop.png`, preview_url: leak },
+    provenance: { engine: "v0" } })).run();
+  await insert.bind("sp206", "Landing sp206", 1, JSON.stringify({
+    media: { desktop: `${host}/short-builders/sp206/desktop.png`, preview_url: clean } })).run();
+
+  const { pair } = await send(`${base}/next`);
+  const cards = Object.fromEntries([pair.left, pair.right].map((card) => [card.id, card]));
+  assert.deepEqual(Object.keys(cards).sort(), ["sp205", "sp206"]);
+  assert.equal(cards.sp205.candidate_kind, "live_code");
+  assert.equal(cards.sp205.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(pair), /\/v0\//);
+  assert.equal(cards.sp206.media.preview_url, clean);
+
+  const before = Object.fromEntries((await send(`${base}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(before.sp205.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(before), /\/v0\//);
+  assert.equal(before.sp206.media.preview_url, clean);
+
+  // Once the judge has voted the page is revealed.
+  await send(`${base}/votes`, { left: "sp205", right: "sp206", outcome: "left", conviction: "clear" });
+  const after = (await send(`${base}/rank`)).rows.find((row) => row.id === "sp205");
+  assert.equal(after.media.preview_url, leak);
+});
+
+test("a declared builder term needs two characters and matches only between word boundaries", () => {
+  const link = { artifactLink: true };
+  assert.deepEqual(scanProvenance("https://artifacts.mistystep.io/a/sample/v0/sp205.html", ["v0"], link), ["declared"]);
+  assert.deepEqual(scanProvenance("Built with V0.", ["v0"]), ["declared"]);
+  for (const text of ["https://cdn.example.test/nav0/index", "https://cdn.example.test/v01/index", "https://cdn.example.test/rev0/index"]) {
+    assert.deepEqual(scanProvenance(text, ["v0"], link), [], text);
+  }
+  // A single character is too little to name a builder.
+  assert.deepEqual(scanProvenance("https://cdn.example.test/a/v/index", ["v", "a"], link), []);
+});
+
 test("previews with less common image, video and audio extensions are visual concepts", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
