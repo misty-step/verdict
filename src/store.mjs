@@ -397,17 +397,13 @@ export function blindTerms(items) {
 }
 
 /**
- * A stored link that a blind judge may open. The deck and candidate ids are already on the judge's screen, so they
- * are set aside before the scan; anything else that names a model, vendor, builder or lineage withholds the link.
+ * A stored link that a blind judge may open. The whole link is scanned as stored: setting the deck or candidate id
+ * aside first would let an id that is part of a declared builder ("press" in "Orchid Press") mask that builder.
  */
-export function blindLink(value, terms, known = []) {
+export function blindLink(value, terms) {
   const link = candidateLink(value);
   if (!link) return null;
-  let rest = link;
-  for (const id of [...known].filter((id) => typeof id === "string" && id.length > 2).sort((a, b) => b.length - a.length)) {
-    rest = rest.split(id).join("-");
-  }
-  return blindCandidateUrl(rest, terms) ? link : null;
+  return blindCandidateUrl(link, terms) ? link : null;
 }
 
 function initiativeCandidate(candidate, blind, declared) {

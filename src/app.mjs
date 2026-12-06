@@ -118,7 +118,7 @@ const PROVENANCE_LINKS = ["preview_url", "artifact_url", "url", "href"];
  * address, and any value under a link key, survives only when it passes the blind scan; emptied containers are dropped.
  */
 function scrubBlindProvenance(value, deck, itemId) {
-  const clean = (raw) => Boolean(blindLink(raw, deck.terms, [deck.id, itemId]));
+  const clean = (raw) => Boolean(blindLink(raw, deck.terms));
   if (typeof value === "string") {
     const text = value.trim();
     return (/^https?:\/\//i.test(text) || text.startsWith("/")) && !clean(value) ? undefined : value;
@@ -161,7 +161,7 @@ export function isLivePageUrl(raw) {
 function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   const media = {};
   // Stored stills and clips are held to the same scan as the preview link: an address that names its builder is withheld.
-  const shown = (raw) => proxiedMedia(safeLinks ? blindLink(raw, deck.terms, [deck.id, item.id]) : raw);
+  const shown = (raw) => proxiedMedia(safeLinks ? blindLink(raw, deck.terms) : raw);
   for (const key of ["desktop", "desktop_dark", "mobile", "video"]) {
     const src = shown(item.meta?.media?.[key]);
     if (src) media[key] = src;
@@ -171,7 +171,7 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   }
   const previewUrl = item.meta?.media?.preview_url;
   // Scanned on every read: a later import can declare a builder that an already stored link names.
-  const link = safeLinks ? blindLink(previewUrl, deck.terms, [deck.id, item.id]) : candidateLink(previewUrl);
+  const link = safeLinks ? blindLink(previewUrl, deck.terms) : candidateLink(previewUrl);
   // Only a link the judge may open is rendered, so a withheld address never reaches the stills or the video.
   const preview = visualPreview(link);
   if (preview?.kind === "video") media.video ??= preview.src;
@@ -189,7 +189,7 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   };
   if (blind) return { id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
   // The candidate's own address is held to the same scan, and its domain is only read from an address that is shown.
-  const itemUrl = safeLinks ? blindLink(item.url, deck.terms, [deck.id, item.id]) : item.url;
+  const itemUrl = safeLinks ? blindLink(item.url, deck.terms) : item.url;
   let domain = null;
   if (itemUrl) {
     try { domain = new URL(itemUrl).hostname.replace(/^www\./, ""); } catch {}

@@ -343,6 +343,45 @@ test("a builder declared only inside nested provenance withholds a matching prev
   assert.equal(after["arm-q"].media.preview_url, second);
 });
 
+test("a candidate or deck id that is part of a declared builder does not mask that builder in a blind link", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  // The deck id "orchid" and the candidate id "press" are both pieces of the declared builder "Orchid Press".
+  await send("/api/lists", { title: "Orchid", question: "Which page earns the click?" });
+  const base = "/api/lists/orchid/lenses/default";
+  const leak = "https://artifacts.mistystep.io/a/sample/orchid-press.html";
+  const clean = `${host}/sample/press/index.html`;
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, url, position, meta, created_at)
+    VALUES ('orchid', ?, ?, 'image', '', ?, ?, ?, '2026-12-01T00:00:00.000Z')`);
+  await insert.bind("press", "Landing press", leak, 0, JSON.stringify({
+    media: { desktop: `${host}/sample/one/desktop.png`, preview_url: leak },
+    provenance: { production: { engine: "Orchid Press" }, attachments: { preview_url: leak } } })).run();
+  await insert.bind("other", "Landing other", null, 1, JSON.stringify({
+    media: { desktop: `${host}/sample/two/desktop.png`, preview_url: clean } })).run();
+
+  const { pair } = await send(`${base}/next`);
+  const cards = Object.fromEntries([pair.left, pair.right].map((card) => [card.id, card]));
+  assert.deepEqual(Object.keys(cards).sort(), ["other", "press"]);
+  assert.equal(cards.press.candidate_kind, "live_code");
+  assert.equal(cards.press.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(pair), /orchid-press|Orchid Press/i);
+  // An address that only carries the candidate's own id, and no whole builder name, is still openable.
+  assert.equal(cards.other.media.preview_url, clean);
+
+  const before = Object.fromEntries((await send(`${base}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(before.press.media.preview_url, undefined);
+  assert.equal("url" in before.press, false);
+  assert.deepEqual(before.press.provenance, { production: { engine: "Orchid Press" } });
+  assert.doesNotMatch(JSON.stringify(before), /orchid-press\.html/i);
+  assert.equal(before.other.media.preview_url, clean);
+
+  // Once the judge has voted the page is revealed.
+  await send(`${base}/votes`, { left: "press", right: "other", outcome: "left", conviction: "clear" });
+  const after = (await send(`${base}/rank`)).rows.find((row) => row.id === "press");
+  assert.equal(after.media.preview_url, leak);
+  assert.equal(after.url, leak);
+});
+
 test("previews with less common image, video and audio extensions are visual concepts", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
