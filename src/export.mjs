@@ -1,6 +1,7 @@
 // Export formats, as pure functions over log records. PRODUCT.md *The vote log* and *Interop and headless use*.
 import { TASTE_TAGS } from "./taste.mjs";
 import { liveVotes, replayElo } from "./elo.mjs";
+import { lineageOf, withoutLineage } from "./lineage.mjs";
 
 /**
  * `votes.jsonl` for one list: every judgment and every retraction, in order of record, as `verdict.vote/v1`.
@@ -27,7 +28,7 @@ export function votesJsonl(records, { list }) {
  * `eval-trial/v1` rows: two per live judgment, one per item, so tools/eval-pipe can compare items head to head.
  * `judge` null pools every judge. `commit` is the first 12 hex of the SHA-256 of the list's items at export.
  */
-export function evalTrialRows(records, { list, lens, judge = null, commit, repo = "verdict" }) {
+export function evalTrialRows(records, { list, lens, judge = null, commit, repo = "verdict", candidates = null }) {
   const votes = liveVotes(records).filter((v) => v.lens === lens && (judge === null || v.judge === judge));
   const trials = new Map();
   const rows = [];
@@ -54,7 +55,7 @@ export function evalTrialRows(records, { list, lens, judge = null, commit, repo 
         k: 1,
         ok: !tie && winner === arm,
         duration_ms: Number.isInteger(v.ms) ? v.ms : 0,
-        metrics: { lens, opponent, seq: v.seq, tie, side, ...(v.conviction ? { conviction: v.conviction } : {}) },
+        metrics: { lens, opponent, seq: v.seq, tie, side, ...(v.conviction ? { conviction: v.conviction } : {}), ...candidates?.get(arm) },
       });
     }
   }
@@ -69,7 +70,7 @@ export const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + (
  * Use votes.jsonl for a lossless export of conviction.
  * `items` are the list's items: every active lens item, plus any item a live judgment names.
  */
-export function eloDeck(records, { list, lens, title, k = 32, items, activeIds, judge = null, now }) {
+export function eloDeck(records, { list, lens, title, k = 32, items, activeIds, judge = null, now, revealLineage = true }) {
   const votes = liveVotes(records).filter((v) => v.lens === lens && (judge === null || v.judge === judge));
   const named = new Set(votes.flatMap((v) => [v.left, v.right]));
   const deckItems = items.filter((it) => activeIds.has(it.id) || named.has(it.id));
@@ -93,7 +94,10 @@ export function eloDeck(records, { list, lens, title, k = 32, items, activeIds, 
     updatedAt: votes.at(-1)?.at ?? createdAt,
     items: deckItems.map((it) => {
       const r = ratings.get(it.id);
-      return { id: it.id, title: it.title, meta: it.meta ?? {}, rating: r.rating, wins: r.wins, losses: r.losses, ties: r.ties, matches: r.games, addedAt: it.createdAt };
+      const meta = { ...it.meta };
+      if (!revealLineage && meta.provenance) meta.provenance = withoutLineage(meta.provenance);
+      return { id: it.id, title: it.title, meta, ...(revealLineage ? lineageOf(it) : {}),
+        rating: r.rating, wins: r.wins, losses: r.losses, ties: r.ties, matches: r.games, addedAt: it.createdAt };
     }),
     votes: deckVotes,
     ...(votes.some((v) => v.taste_tags?.length) ? { taste_tag_summary: tasteTagSummary(votes) } : {}),

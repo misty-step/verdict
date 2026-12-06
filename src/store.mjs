@@ -5,6 +5,7 @@ import { proxiedMedia } from "./media.mjs";
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
 import { assertVisualProof, assignIds, matchesFilter, slugify } from "./import.mjs";
+import { lineageOf, readLineage, withoutLineage } from "./lineage.mjs";
 import { resolveLensQuestion, seedStatements } from "./seed.mjs";
 
 export class StoreError extends Error {
@@ -29,6 +30,7 @@ function itemFromRow(r) {
     body: r.body,
     url: r.url,
     meta: parseJson(r.meta, {}),
+    ...lineageOf(r),
     position: r.position,
     retired: Boolean(r.retired),
     createdAt: r.created_at,
@@ -137,7 +139,7 @@ export async function getList(db, listId) {
   const [list, lenses, items] = await db.batch([
     db.prepare("SELECT id, title, description, source, created_at, archived_at, meta_json, cadence FROM lists WHERE id = ?").bind(listId),
     db.prepare("SELECT id, title, question, k, filter, position, archived FROM lenses WHERE list_id = ? ORDER BY position, id").bind(listId),
-    db.prepare("SELECT id, title, kind, body, url, meta, position, retired, created_at FROM items WHERE list_id = ? ORDER BY position, id").bind(listId),
+    db.prepare("SELECT * FROM items WHERE list_id = ? ORDER BY position, id").bind(listId),
   ]);
   const row = list.results[0];
   if (!row) throw new StoreError(`No list called ${JSON.stringify(listId)}.`, 404);
@@ -257,10 +259,15 @@ export async function importItems(db, { listId = null, title, description = "", 
     const hit = (it.id && byId.get(it.id)) || (it.url && byUrl.get(it.url)) || bySlug.get(slugify(it.title));
     if (hit && !matched.has(hit.id)) {
       matched.add(hit.id);
-      if (hit.title === it.title && hit.body === it.body && (hit.url ?? null) === (it.url ?? null) && sameMeta(hit.meta, it.meta)) {
+      const { generation, parent_id, origin } = it.lineage ?? hit;
+      const sameLineage = generation === hit.generation && parent_id === hit.parent_id && origin === hit.origin;
+      if (hit.title === it.title && hit.body === it.body && (hit.url ?? null) === (it.url ?? null) && sameMeta(hit.meta, it.meta) && sameLineage) {
         report.unchanged++;
       } else {
-        statements.push(db.prepare("UPDATE items SET title = ?, kind = ?, body = ?, url = ?, meta = ? WHERE list_id = ? AND id = ?").bind(it.title, it.kind, it.body, it.url ?? null, JSON.stringify(it.meta ?? {}), id, hit.id));
+        const lineageSet = it.lineage ? ", generation = ?, parent_id = ?, origin = ?" : "";
+        const lineageValues = it.lineage ? [generation, parent_id, origin] : [];
+        statements.push(db.prepare(`UPDATE items SET title = ?, kind = ?, body = ?, url = ?, meta = ?${lineageSet} WHERE list_id = ? AND id = ?`)
+          .bind(it.title, it.kind, it.body, it.url ?? null, JSON.stringify(it.meta ?? {}), ...lineageValues, id, hit.id));
         report.updated++;
       }
     } else fresh.push(it);
@@ -268,7 +275,9 @@ export async function importItems(db, { listId = null, title, description = "", 
   const withIds = assignIds(fresh.map((it) => (it.id && byId.has(it.id) ? { ...it, id: undefined } : it)), new Set(byId.keys()));
   let position = ctx.items.reduce((m, it) => Math.max(m, it.position ?? 0), 0);
   for (const it of withIds) {
-    statements.push(db.prepare("INSERT INTO items (list_id, id, title, kind, body, url, meta, position, retired, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)").bind(id, it.id, it.title, it.kind, it.body, it.url ?? null, JSON.stringify(it.meta ?? {}), ++position, at));
+    statements.push(db.prepare("INSERT INTO items (list_id, id, title, kind, body, url, meta, position, retired, created_at, generation, parent_id, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)")
+      .bind(id, it.id, it.title, it.kind, it.body, it.url ?? null, JSON.stringify(it.meta ?? {}), ++position, at,
+        it.lineage?.generation ?? null, it.lineage?.parent_id ?? null, it.lineage?.origin ?? null));
     report.added++;
   }
   const missing = ctx.items.filter((it) => !it.retired && !matched.has(it.id)).map((it) => it.id);
@@ -348,7 +357,8 @@ export function candidateLink(value) {
 }
 
 const initiativeProvenance = ["linen", "juice", "tryjuice", "chatgpt", "agy"];
-const declaredProvenance = (candidate) => Object.values(object(candidate?.provenance) ? candidate.provenance : {})
+const candidateProvenance = (candidate) => object(candidate?.provenance) ? withoutLineage(candidate.provenance) : null;
+const declaredProvenance = (candidate) => Object.values(candidateProvenance(candidate) ?? {})
   .filter((value) => typeof value === "string");
 
 function blindCandidateUrl(src, declared) {
@@ -369,7 +379,12 @@ function initiativeCandidate(candidate, blind, declared) {
     throw new StoreError("Candidates must describe the work without Build result titles or runner JSON.", 422);
   }
   if (title.length > 200) throw new StoreError("Candidate title is too long.", 422);
-  const provenance = object(candidate.provenance) ? candidate.provenance : null;
+  const provenance = candidateProvenance(candidate);
+  const lineage = readLineage(candidate);
+  if (blind && lineage) {
+    const { generation, parent_id, origin } = lineage;
+    declared = [...declared, `Gen ${generation}`, `Generation ${generation}`, parent_id, origin].filter(Boolean);
+  }
   const input = candidate.media ?? {};
   // A preview can be a live page. Only proxyable visual media can be rendered as screenshots or video.
   const { preview_url, ...visual } = input;
@@ -393,7 +408,7 @@ function initiativeCandidate(candidate, blind, declared) {
     throw new StoreError("Blinded candidate text and URLs must omit provenance.", 422);
   }
   if (preview_url) media.preview_url = preview_url;
-  return { id, title, body: body.slice(0, 600), url, kind: Object.keys(media).length ? "image" : "text", meta: { media, provenance, blind } };
+  return { id, title, body: body.slice(0, 600), url, lineage, kind: Object.keys(media).length ? "image" : "text", meta: { media, provenance, blind } };
 }
 
 export async function addInitiativeCandidates(db, listId, candidates, { blind } = {}) {
@@ -406,9 +421,10 @@ export async function addInitiativeCandidates(db, listId, candidates, { blind } 
   const entries = input.map((candidate) => initiativeCandidate(candidate, isBlind, declared));
   const at = new Date().toISOString();
   await db.batch(entries.map((it) => db.prepare(`INSERT INTO items
-    (list_id, id, title, kind, body, url, meta, position, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE list_id = ?), ?)
-    ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, it.id, it.title, it.kind, it.body, it.url, JSON.stringify(it.meta), listId, at)));
+    (list_id, id, title, kind, body, url, meta, position, created_at, generation, parent_id, origin)
+    VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE list_id = ?), ?, ?, ?, ?)
+    ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, it.id, it.title, it.kind, it.body, it.url, JSON.stringify(it.meta), listId, at,
+      it.lineage?.generation ?? null, it.lineage?.parent_id ?? null, it.lineage?.origin ?? null)));
   const ids = new Set(entries.map((it) => it.id));
   const stored = await getList(db, listId);
   return { items: stored.items.filter((it) => ids.has(it.id)), count: ids.size };

@@ -1,5 +1,5 @@
 import {
-  enc, expandIcon, h, liveLink, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
+  enc, expandIcon, h, lineageTags, liveLink, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
 } from "./app-kit.js";
 
 // Rank: the live Elo leaderboard for one Deck, plus a visual dossier inspector for whichever Entry is selected.
@@ -118,9 +118,10 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
           src ? h("img", { class: "item-thumb", src, alt: "", decoding: "async", draggable: "false" }) : h("span", { class: "item-thumb is-text", "aria-hidden": "true" }, r.title.slice(0, 2)),
           h("div", { class: "item-text" },
             h("div", { class: "item-name" }, label),
-            builder || Number.isFinite(provenance?.cost_usd) ? h("div", { class: "rank-provenance" },
+            builder || Number.isFinite(provenance?.cost_usd) || data.generation_breakdown ? h("div", { class: "rank-provenance" },
               builder ? h("span", {}, builder) : null,
-              Number.isFinite(provenance?.cost_usd) ? h("span", { class: "rank-cost" }, `$${provenance.cost_usd.toFixed(2)}`) : null) : null,
+              Number.isFinite(provenance?.cost_usd) ? h("span", { class: "rank-cost" }, `$${provenance.cost_usd.toFixed(2)}`) : null,
+              data.generation_breakdown ? lineageTags(r) : null) : null,
             h("div", { class: "rank-record" },
               deck.initiative && preview ? liveLink(preview, "Open preview") : null,
               h("span", { class: "item-sub" }, `${r.wins}–${r.losses}–${r.ties}`, h("span", { class: "visually-hidden" }, " wins, losses, ties"), ` · ${plural(r.games, "vote")}`)),

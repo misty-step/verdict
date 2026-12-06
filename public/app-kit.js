@@ -19,6 +19,15 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+export const lineageOrigin = { survivor: "Survivor", mutation: "Mutation", wildcard: "Wildcard" };
+
+export function lineageTags({ generation, origin, parent_id }) {
+  return h("span", { class: "lineage-tags" },
+    h("span", { class: "lineage-tag lineage-generation" }, `Gen ${generation}`),
+    origin ? h("span", { class: "lineage-tag" }, lineageOrigin[origin]) : null,
+    parent_id ? h("span", { class: "lineage-parent" }, `from ${parent_id}`) : null);
+}
+
 // Captured swatches, type specimens, bars and bands use CSSOM rules under the strict style CSP (no style="").
 const presentationSheet = new CSSStyleSheet();
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, presentationSheet];

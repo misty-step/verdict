@@ -1,5 +1,6 @@
 // List import: Markdown (bullets, tables, plain lines) and JSON (array, JSONL, {items}, supercortex.elo/v1 deck)
 // into Verdict items. Pure functions; nothing here touches storage. PRODUCT.md *Lists and items*.
+import { readLineage } from "./lineage.mjs";
 
 export const BODY_MAX = 600;
 export const TITLE_MAX = 200;
@@ -187,12 +188,14 @@ export function parseJson(text) {
     if (typeof t !== "string" || !t.trim()) throw new ImportError(`Item ${i + 1} needs a title.`);
     const meta = row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? { ...row.meta } : {};
     if (Array.isArray(row.tags) && !meta.tags) meta.tags = row.tags.filter((x) => typeof x === "string");
+    const lineage = readLineage(row);
     return {
       id: typeof row.id === "string" && row.id.trim() ? row.id.trim() : undefined,
       title: t,
       url: typeof (row.url ?? row.href) === "string" ? (row.url ?? row.href) : null,
       body: String(row.body ?? row.description ?? row.summary ?? row.note ?? ""),
       meta,
+      ...(lineage ? { lineage } : {}),
     };
   });
   return { title, sections: [], items };
@@ -232,7 +235,8 @@ export function parseSource(text, { format = "auto", section = null } = {}) {
       // A complete brand kit is the one structured meta value an import may carry (visual proof for aesthetic lists).
       if (it.meta?.brand_kit && !brandKitProblems(it.meta.brand_kit).length) meta.brand_kit = it.meta.brand_kit;
       if (it.section?.length && !meta.section) meta.section = it.section.at(-1);
-      return { id: it.id, title: clip(it.title, TITLE_MAX), kind: url ? "url" : "text", url, body: clip(it.body, BODY_MAX), meta };
+      return { id: it.id, title: clip(it.title, TITLE_MAX), kind: url ? "url" : "text", url, body: clip(it.body, BODY_MAX), meta,
+        ...(it.lineage ? { lineage: it.lineage } : {}) };
     })
     .filter((it) => it.title);
   return { format: fmt, title: parsed.title, sections: parsed.sections, items: normalized };

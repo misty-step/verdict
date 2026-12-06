@@ -12,6 +12,7 @@ import { deckProgress, defaultDeckLens, listDecks, rankingDeck, voteFlows } from
 import { leaderboard, liveVotes, pairKey, progress, selectForeverPair, selectPair, validConviction } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
+import { LineageError, canRevealLineage, generationBreakdown, lineageOf, usesLineage, withoutLineage } from "./lineage.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
   StoreError, addInitiativeCandidates, archiveList, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
@@ -500,30 +501,36 @@ async function api(request, env, url, judge) {
 
   if (["leaderboard", "rank"].includes(action) && method === "GET") {
     const records = await getRecords(db, ctx.list.id, lens.id);
+    const votes = liveVotes(records);
+    const mine = votes.filter((v) => v.judge === judge);
+    const revealLineage = canRevealLineage(ctx.list, mine, judge);
     const forJudge = judgeParam(url, judge);
     const items = lensItems(ctx, lens);
     const board = leaderboard(records, { items, lens: lens.id, judge: forJudge });
+    const byId = new Map(items.map((item) => [item.id, item]));
+    if (revealLineage) board.rows = board.rows.map((row) => ({ ...row, ...lineageOf(byId.get(row.id)) }));
+    if (revealLineage && board.rows.some(usesLineage)) board.generation_breakdown = generationBreakdown(board.rows);
     if (action === "rank") {
       const { results } = await db.prepare("SELECT item_id, status FROM item_promotions WHERE list_id = ?").bind(ctx.list.id).all();
       const promotions = new Map(results.map(({ item_id, status }) => [item_id, status]));
-      const byId = new Map(items.map((item) => [item.id, item]));
       board.rows = board.rows.map((row) => {
         const item = byId.get(row.id);
         const card = cardOf(item);
-        const provenance = item.meta?.provenance;
+        const provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
         return { ...row, promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
           ...(provenance ? { provenance } : {}), url: card.url };
       });
     }
-    const judges = [...new Set(liveVotes(records).map((v) => v.judge))].sort();
-    const mine = liveVotes(records).filter((v) => v.judge === judge && v.lens === lens.id);
+    const judges = [...new Set(votes.map((v) => v.judge))].sort();
     return json({ list: ctx.list, lens: lensSummary(lens), judges, progress: progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) }), ...board });
   }
 
   if (action === "export/eval-trial.jsonl" && method === "GET") {
     const records = await getRecords(db, ctx.list.id, lens.id);
     const commit = (await itemsDigest(ctx.items)).slice(0, 12);
-    const rows = evalTrialRows(records, { list: ctx.list.id, lens: lens.id, judge: judgeParam(url, judge), commit, repo: env.EXPORT_REPO || "verdict" });
+    const revealLineage = canRevealLineage(ctx.list, liveVotes(records), judge);
+    const candidates = revealLineage ? new Map(ctx.items.map((item) => [item.id, lineageOf(item)])) : null;
+    const rows = evalTrialRows(records, { list: ctx.list.id, lens: lens.id, judge: judgeParam(url, judge), commit, repo: env.EXPORT_REPO || "verdict", candidates });
     return download(jsonl(rows), `${fileSafe(ctx.list.id)}.${fileSafe(lens.id)}.eval-trial.jsonl`, "application/x-ndjson");
   }
 
@@ -537,6 +544,7 @@ async function api(request, env, url, judge) {
       items: ctx.items,
       activeIds: new Set(lensItems(ctx, lens).map((i) => i.id)),
       judge: judgeParam(url, judge),
+      revealLineage: canRevealLineage(ctx.list, liveVotes(records), judge),
       now: new Date().toISOString(),
     });
     return download(JSON.stringify(deck, null, 2) + "\n", `${fileSafe(ctx.list.id)}.${fileSafe(lens.id)}.elo.json`, "application/json");
@@ -598,7 +606,7 @@ export async function handle(request, env, ctx) {
     if (!read) return withHeaders(json({ error: "Method not allowed." }, 405, { Allow: "GET, HEAD" }), {}, { https });
     return await asset(request, env, url, isPublic, https);
   } catch (err) {
-    const status = err instanceof HttpError || err instanceof StoreError ? err.status : err instanceof ImportError ? 400 : 500;
+    const status = err instanceof HttpError || err instanceof StoreError ? err.status : err instanceof LineageError ? 422 : err instanceof ImportError ? 400 : 500;
     if (status === 500) reportWorkerError(err, env, ctx);
     const message = status === 500 ? "Something went wrong on the server. Nothing was lost; try again." : err.message;
     const body = err instanceof VisualProofError ? { error: message, offenders: err.offenders } : { error: message };
