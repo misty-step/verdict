@@ -417,6 +417,33 @@ test("a two-character declared builder such as v0 withholds a preview_url that n
   assert.equal(after.media.preview_url, leak);
 });
 
+test("an explicitly stored generation 1 withholds a preview_url that names it from next and pre-vote rank", async (t) => {
+  const env = createEnv();
+  const { send } = await legacyDeck(t, env);
+  await send("/api/lists", { title: "First generation", question: "Which page earns the click?" });
+  const base = "/api/lists/first-generation/lenses/default";
+  const leak = "https://artifacts.mistystep.io/a/gen-1/sp205.html";
+  const clean = "https://artifacts.mistystep.io/a/sample/sp206.html";
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at, generation)
+    VALUES ('first-generation', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z', ?)`);
+  await insert.bind("sp205", "Landing sp205", 0, JSON.stringify({
+    media: { desktop: `${host}/first-generation/sp205/desktop.png`, preview_url: leak } }), 1).run();
+  await insert.bind("sp206", "Landing sp206", 1, JSON.stringify({
+    media: { desktop: `${host}/first-generation/sp206/desktop.png`, preview_url: clean } }), null).run();
+
+  const { pair } = await send(`${base}/next`);
+  const cards = Object.fromEntries([pair.left, pair.right].map((card) => [card.id, card]));
+  assert.deepEqual(Object.keys(cards).sort(), ["sp205", "sp206"]);
+  assert.equal(cards.sp205.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(pair), /gen-1/);
+  assert.equal(cards.sp206.media.preview_url, clean);
+
+  const before = Object.fromEntries((await send(`${base}/rank`)).rows.map((row) => [row.id, row]));
+  assert.equal(before.sp205.media.preview_url, undefined);
+  assert.doesNotMatch(JSON.stringify(before), /gen-1/);
+  assert.equal(before.sp206.media.preview_url, clean);
+});
+
 test("a builder declared as an address withholds a preview_url on its host from next and pre-vote rank", async (t) => {
   const env = createEnv();
   const { send } = await legacyDeck(t, env);

@@ -412,7 +412,7 @@ export function blindTerms(items) {
   for (const item of items) {
     for (const value of declaredProvenance(item.meta)) if (!SAFE_LINK.test(value)) terms.add(value);
     for (const host of declaredHosts(candidateProvenance(item.meta) ?? {})) terms.add(host);
-    if (item.generation > 1 || item.origin || item.parent_id) {
+    if (item.generation >= 1 || item.origin || item.parent_id) {
       for (const term of [`Gen ${item.generation}`, `Generation ${item.generation}`, item.parent_id, item.origin]) {
         if (term) terms.add(term);
       }
