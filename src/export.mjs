@@ -1,11 +1,11 @@
-// Export formats, as pure functions over log records. PRODUCT.md *The vote log* and *Interop and headless use*.
+// Export formats, as pure functions over log records.
 import { TASTE_TAGS } from "./taste.mjs";
 import { liveVotes, replayElo } from "./elo.mjs";
 import { lineageOf, withoutLineage } from "./lineage.mjs";
 
 /**
  * `votes.jsonl` for one list: every judgment and every retraction, in order of record, as `verdict.vote/v1`.
- * `seq` is renumbered 1, 2, 3 … within the list (gap-free, [LOG-2]) and `retracts` follows the renumbering.
+ * `seq` is renumbered 1, 2, 3 … within the list (gap-free) and `retracts` follows the renumbering.
  */
 export function votesJsonl(records, { list }) {
   const sorted = [...records].sort((a, b) => a.seq - b.seq);
@@ -65,7 +65,7 @@ export function evalTrialRows(records, { list, lens, judge = null, commit, repo 
 export const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : "");
 
 /**
- * One lens for one judge as a complete `supercortex.elo/v1` deck that tools/elo loads as-is ([API-2]). The deck's
+ * One lens for one judge as a complete `supercortex.elo/v1` deck that tools/elo loads as-is. The deck's
  * ratings are a constant-K, zero-sum replay (the format's own semantics), so `replay()` reproduces them exactly.
  * Use votes.jsonl for a lossless export of conviction.
  * `items` are the list's items: every active lens item, plus any item a live judgment names.

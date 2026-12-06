@@ -14,7 +14,7 @@ with a public landing at `/` and an Access-protected cockpit at `/app`. Both wor
 | **Entry** | One thing to judge: hero, dark/mid-page and mobile screenshots plus a looping H.264 Motion clip on the card face, and a live link (new tab, `noopener noreferrer`). |
 | **Deck** | One default question per list, plus one deck per open Twincast. |
 | **Vote** | An append-only judgment with clear, edge or both weak conviction. |
-| **Judge** | Use `1`–`5` to select conviction, then `Enter` to submit. A click submits immediately. Use `t` for an equal tie. Select **Add note…** or press `n` to open the optional taste note. List decks also support `u` to undo, `s` to skip, and `i` to inspect. |
+| **Judge** | Press `1`–`5` or tap a conviction control to vote. Use `t` for an equal tie. Select **Add note…** or press `n` to open the optional taste note. List decks also support `u` to undo, `s` to skip, and `i` to inspect. |
 | **Rank** | Live Elo with 95% intervals, counts for Both Weak, and a visual dossier for the selected entry. A Twincast shows your result under its blind labels. |
 | **Analyze** | SVG Sankey diagrams for deck votes and settled duels, plus paired statistics and taste feedback. |
 
@@ -28,22 +28,9 @@ DISPLAY=:0 npm run verify:browser -- http://127.0.0.1:8787 --out artifacts/v2
 # headed Chrome, desktop and phone screenshots and 12–15 s H.264 walkthroughs
 ```
 
-## Active Folio
+## Mirari v2
 
-Verdict is specified before it is built. The Folio is the source of truth, and code that disagrees with it is a bug.
-
-| File | What it holds |
-| :--- | :--- |
-| [`folio/`](folio/) | Atomic Intent Units: one promise per file, each with numbered acceptance criteria |
-| [`PRODUCT.md`](PRODUCT.md) | What Verdict promises, compiled from `folio/` (never edited by hand) |
-| [`DESIGN.md`](DESIGN.md) + [`design/tokens.json`](design/tokens.json) | How it looks, moves and feels |
-| [`.chimera/factory.yaml`](.chimera/factory.yaml) | Which standing Misty Step delivery loops this repo inherits |
-
-```sh
-node scripts/folio.mjs build            # recompile PRODUCT.md after editing folio/
-node scripts/folio.mjs check            # exit 1 on drift, malformed units, dangling references or a broken token contract
-node --test scripts/folio.test.mjs      # the compiler's own tests (Node >= 22, no install)
-```
+The [product intent](intent/overview.md) and [design contract](DESIGN.md) are authored directly. Run `mirari view` to read the intent and `mirari check` to check the freshness of its proof. Mirari v2 records cross-family walkthrough receipts with `mirari prove` and keeps the recordings outside Git.
 
 ## Run it locally
 
@@ -66,7 +53,7 @@ To run on the real Workers runtime (workerd + local D1) instead: `npm install`, 
 ## Test
 
 ```sh
-node scripts/folio.mjs check && npm test
+npm test
 node scripts/seed.mjs check                                                          # seed SQL matches seed/lists.json
 DISPLAY=:0 npm run verify:browser -- http://127.0.0.1:8787                           # headed Chrome and signed Access simulation
 DISPLAY=:0 node scripts/verify-brand-kits.mjs [--out dir]                            # brand-kit dossier proof, all 10 companies
@@ -87,12 +74,13 @@ Run `node scripts/verify-judging.mjs --headed` for the Twincast keyboard, media,
 
 | Intent | Keyboard | Phone |
 | :--- | :--- | :--- |
-| Clear Left, Edge Left, Both Weak, Edge Right, Clear Right | `1`–`5`, then `Enter` | Tap the conviction control once |
+| Clear A, Edge A, Both Weak, Edge B, Clear B | `1`–`5` | Tap the conviction control once |
 | Tie (Equal) | `t` | **Tie (Equal)** |
 | Undo the last list judgment | `u` | **Undo** |
-| Write an optional taste note | `n`, type, `Enter` to submit a selected vote or `Esc` to leave the field | Taste note input |
+| Write an optional taste note | `n`, type, then choose a verdict in the note dialog | Taste note input |
 | Switch both previews | `d` / `m` | **Desktop** / **Mobile** |
-| Play or pause both clips | `Space` | **Play / pause** |
+| Flip A/B | `Space` on the stage, `←` / `→` | Tap **A** or **B** |
+| Play or pause the walkthrough | `p` | **Play / pause** |
 | Zoom both screenshots | `z`, `Esc` to close | Tap a screenshot |
 | Skip this list pair | `s` | **Skip** |
 | Inspect the brand kits and notes | `i` | **Inspect brand kit & notes** |
@@ -118,7 +106,7 @@ The landing and demo routes listed under *Deploy* are public. Workspace APIs req
 | `POST /api/lists/:list/items` | Add candidates with `{candidates: [...]}`. Forever pairing prioritizes new references as soon as they are added. |
 | `GET /api/export/taste.json` | Visible taste votes and tag frequencies by verdict |
 | `GET /api/lists` · `GET /api/lists/:list` | Lists with lenses and counts; one list's lenses and items |
-| `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`; `preview: true` writes nothing; importing into an existing `list` syncs ([LIST-3]) |
+| `POST /api/lists/import` | `{text, format?, preview?, select?, section?, list?, title?, lens?: {title, question}}`. `preview: true` writes nothing. Importing into an existing `list` syncs entries. |
 | `GET /api/lists/:list/lenses/:lens/pair` | The next pair (blind: no ratings) and progress; `?skip=a~b` asks for a different one |
 | `POST /api/lists/:list/lenses/:lens/votes` | `{left, right, outcome: left\|right\|tie\|both_weak, conviction?, note?, ms?, taste_note?, taste_tags?}` → the vote and the next pair |
 | `POST /api/lists/:list/lenses/:lens/undo` | Retracts the judge's latest live vote in the lens and returns the restored pair |
@@ -195,7 +183,7 @@ public path overrides or more specific Access applications with Bypass policies.
 - Site and health `/`, `/healthz`, `/api/health`, `/api/public/showcase`, `/api/client-error`, `/index.md`, `/llms.txt` and `/favicon.svg`.
 - Workspace assets `/app.css`, `/app.js`, `/app-errors.js`, `/app-kit.js`, `/app-rank.js`, `/app-analyze.js` and `/duels.js`. Include new root `/app-*.js` modules as they are added.
 - Landing assets `/landing.html`, `/landing.css`, `/landing.js`, `/landing-theme.js`, `/landing-components.css` and `/landing-components.js`.
-- Shared assets `/brand/*`, `/fonts/*`, `/media/landing/*`, `/gallery` and `/gallery/*`.
+- Shared assets `/brand/*`, `/fonts/*` and `/media/landing/*`.
 
 Keep `/app`, `/app/*`, the legacy workspace routes, `/brand-kits/*`, private media and the remaining `/api/*` routes
 protected. The Worker independently enforces the public routes and their permitted methods, including same-origin,
@@ -203,14 +191,6 @@ bounded, rate-limited `POST /api/client-error`.
 
 Worker logs and traces are enabled. Set the optional `SENTRY_DSN` with `npx wrangler secret put SENTRY_DSN` to forward
 Worker 500s and browser errors. Events carry a fixed error category and known code location when available.
-
-## Misty Step Foundations
-
-`mirari.yaml` pins the shared package, and `.mirari/receipts/foundations/` records the evidence. Run `mirari pkg verify`,
-`mirari gallery check`, and `mirari gate` in this checkout. `gallery/manifest.json` binds the screenshots and videos to the
-captured revision. After updating the captures, run `mirari gallery render`. Wrangler stages the gallery at `/gallery/`
-with same-origin styles and fonts. The deployment canary binds health evidence to a specific environment and Git SHA.
-
 
 ## Seed lists
 

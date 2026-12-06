@@ -239,7 +239,7 @@ async function run(browser, combo) {
       await page.keyboard.up("ArrowLeft");
       await nextPair(page, skipped);
       await page.waitForTimeout(200);
-      check(combo.name, "a held key casts exactly one judgment ([JUDGE-3])", (await voteCount(base)) === c0 + 1);
+      check(combo.name, "a held key casts exactly one judgment", (await voteCount(base)) === c0 + 1);
       await page.keyboard.press("?");
       check(combo.name, "? opens the keys sheet; Esc closes it", await page.isVisible("#keys-sheet"));
       await page.keyboard.press("Escape");

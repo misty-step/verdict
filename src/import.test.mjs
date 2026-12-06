@@ -8,7 +8,7 @@ import { ImportError, assignIds, matchesFilter, parseBullet, parseSource, slugif
 
 const repo = resolve(fileURLToPath(import.meta.url), "..", "..");
 
-test("testdata/companies.md previews as seven URL items plus three lens-definition text items ([LIST-1])", () => {
+test("testdata/companies.md previews as seven URL items plus three lens-definition text items", () => {
   const { format, title, items } = parseSource(readFileSync(join(repo, "testdata", "companies.md"), "utf8"));
   assert.equal(format, "markdown");
   assert.equal(title, "Cool Companies & Admired Operators");
@@ -78,7 +78,7 @@ test("unsafe URLs are dropped and bodies are capped at 600 characters", () => {
   assert.ok(items[0].body.endsWith("…"));
 });
 
-test("ids are stable: explicit ids kept, else a slug, with -2, -3 on collision ([LIST-2])", () => {
+test("ids are stable: explicit ids kept, else a slug, with -2, -3 on collision", () => {
   assert.equal(slugify("Café & Co. — Ünïcode!"), "cafe-and-co-unicode");
   assert.equal(slugify("***"), "item");
   const out = assignIds([{ title: "Stripe" }, { title: "stripe" }, { title: "Stripe!" }, { id: "keep-me", title: "Stripe" }], new Set(["stripe-2"]));
@@ -87,7 +87,7 @@ test("ids are stable: explicit ids kept, else a slug, with -2, -3 on collision (
   assert.throws(() => assignIds([{ id: "has space", title: "A" }]), /no spaces/);
 });
 
-test("lens filters match every key, and arrays match by membership ([LENS-6])", () => {
+test("lens filters match every key, and arrays match by membership", () => {
   assert.ok(matchesFilter({ hiring: true, tags: ["calm", "warm"] }, { hiring: true, tags: "warm" }));
   assert.ok(!matchesFilter({ hiring: false }, { hiring: true }));
   assert.ok(!matchesFilter({}, { tags: "warm" }));

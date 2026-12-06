@@ -162,7 +162,7 @@ test("app shell styles, fonts and the recursive module graph load without an Acc
   assert.ok(seen.has("/app.js"), "the shell loads the app entry module");
   for (const path of ["/app", "/app/", "/app/analyze", "/index.html", "/api", "/api/session", "/api/decks",
     "/api/client-error", "/api/export/taste.json", "/api/lists/companies/votes.jsonl", "/brand-kits/warp/kit.json", "/media/references/",
-    "/gallery/%2e%2e%2fbrand-kits/warp/kit.json", "/api/duels", "/api/duels/demo-retry-copy", "/app/judge/duels/demo-retry-copy"]) {
+    "/brand/%2e%2e%2fbrand-kits/warp/kit.json", "/api/duels", "/api/duels/demo-retry-copy", "/app/judge/duels/demo-retry-copy"]) {
     assert.equal((await c.get(path)).status, 401, path);
   }
   assert.equal((await c.post(`${LENS}/votes`)).status, 401);
@@ -521,7 +521,7 @@ const keysDeep = (v, out = new Set()) => {
   return out;
 };
 
-test("the judging pair is blind: no rating, rank, record or prediction ([JUDGE-6])", async () => {
+test("the judging pair is blind: no rating, rank, record or prediction", async () => {
   const c = client();
   for (let i = 0; i < 3; i++) {
     const { pair } = (await c.get(`${LENS}/pair`)).json;
@@ -560,7 +560,7 @@ test("votes append, return the next pair, and are validated", async () => {
   assert.equal(c.sql("SELECT COUNT(*) AS n FROM votes")[0].n, 1, "rejected judgments write nothing");
 });
 
-test("undo appends a retraction and restores the exact pair, sides and note, walking back ([JUDGE-5], [LOG-1])", async () => {
+test("undo appends a retraction and restores the exact pair, sides and note, walking back", async () => {
   const c = client();
   const p1 = (await c.get(`${LENS}/pair`)).json.pair;
   const v1 = await c.post(`${LENS}/votes`, { left: p1.left.id, right: p1.right.id, outcome: "left", note: "first" });
@@ -583,7 +583,7 @@ test("undo appends a retraction and restores the exact pair, sides and note, wal
   assert.deepEqual(after.slice(before.length).map((r) => [r.kind, r.retracts]), [["retract", before[1].id], ["retract", before[0].id]]);
   const view = c.sql("SELECT id, retracted_by FROM vote_log WHERE kind = 'vote' ORDER BY id");
   assert.deepEqual(view.map((r) => r.retracted_by), [after[3].id, after[2].id]);
-  assert.equal((await c.get(`${LENS}/leaderboard`)).json.judgments, 0, "retracted judgments count in no view ([LOG-5])");
+  assert.equal((await c.get(`${LENS}/leaderboard`)).json.judgments, 0, "retracted judgments count in no view");
 });
 
 test("one judge's undo never retracts another judge's judgment", async () => {
@@ -625,10 +625,10 @@ test("the leaderboard updates per lens with Elo, W-L-T, confidence band and note
   assert.ok(board.rows.some((r) => r.notes.includes("the type does the work")));
   assert.equal((await c.get("/api/lists/companies/lenses/work/leaderboard")).json.judgments, 0, "another lens is untouched");
   const again = (await c.get(`${LENS}/leaderboard`)).text;
-  assert.equal((await c.get(`${LENS}/leaderboard`)).text, again, "byte-identical on every read ([RANK-1])");
+  assert.equal((await c.get(`${LENS}/leaderboard`)).text, again, "byte-identical on every read");
 });
 
-test("import: preview writes nothing; import creates a list; re-import syncs instead of duplicating ([LIST-3])", async () => {
+test("import: preview writes nothing; import creates a list; re-import syncs instead of duplicating", async () => {
   const c = client();
   const text = readFileSync(join(repo, "testdata", "companies.md"), "utf8");
   const preview = await c.post("/api/lists/import", { text, preview: true });

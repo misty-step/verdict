@@ -1,5 +1,5 @@
 // List import: Markdown (bullets, tables, plain lines) and JSON (array, JSONL, {items}, supercortex.elo/v1 deck)
-// into Verdict items. Pure functions; nothing here touches storage. PRODUCT.md *Lists and items*.
+// into Verdict items. Pure functions; nothing here touches storage.
 import { readLineage } from "./lineage.mjs";
 
 export const BODY_MAX = 600;
@@ -8,7 +8,7 @@ export const ITEMS_MAX = 2000;
 
 export class ImportError extends Error {}
 
-/** A lowercase slug: diacritics dropped, runs of anything else become one hyphen ([LIST-2]). */
+/** A lowercase slug: diacritics dropped, runs of anything else become one hyphen. */
 export function slugify(text) {
   const slug = String(text ?? "")
     .normalize("NFKD")
@@ -217,7 +217,7 @@ function cleanUrl(url) {
 
 /**
  * Parse any supported source into normalized items with stable IDs. An explicit id is kept; otherwise the ID is the
- * title's slug, and a collision within one import gets -2, -3, … ([LIST-2]). `taken` holds IDs already in the list
+ * title's slug, and a collision within one import gets -2, -3, …. `taken` holds IDs already in the list
  * so new items never collide with them (re-import matching happens before IDs are minted; see store.mjs).
  */
 export function parseSource(text, { format = "auto", section = null } = {}) {

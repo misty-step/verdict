@@ -97,7 +97,7 @@ function assertSameOrigin(request, url) {
   if (site && !["same-origin", "none"].includes(site)) throw new HttpError(403, "Cross-site writes are not allowed.");
 }
 
-/** What the judging screen may see of an item: content only, never a rating ([JUDGE-6]). */
+/** What the judging screen may see of an item: content only, never a rating. */
 function cardOf(item, { blind = false } = {}) {
   const media = {};
   for (const key of ["desktop", "desktop_dark", "mobile", "video"]) {
@@ -564,7 +564,7 @@ async function healthz(env) {
 }
 
 // Only these file families contain public UI code or published media. The app shell, brand kits and other media stay gated.
-const PUBLIC_ASSET = /^\/(?:app\.(?:css|js)|app-[a-z0-9-]+\.js|duels\.js|landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|favicon\.svg|(?:brand|fonts|media\/landing|gallery)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)$/;
+const PUBLIC_ASSET = /^\/(?:app\.(?:css|js)|app-[a-z0-9-]+\.js|duels\.js|landing\.(?:html|css|js)|landing-theme\.js|landing-components\.(?:js|css)|llms\.txt|index\.md|favicon\.svg|(?:brand|fonts|media\/landing)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)$/;
 // The cockpit: /app (Deck Queue), /app/judge|rank/<list>/<lens>, /app/duels[/<id>], /app/analyze, /app/new, plus the
 // v0.x paths (/judge, /leaderboard, /lists, /app/science, /app/lists) that the client canonicalises.
 const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists|analyze|decks|new|judge|rank)|\/(?:judge|rank|duels)(?:\/[^/]+){1,2})?|lists|(?:judge|leaderboard)(?:\/[^/]+){0,2})\/?$/;
@@ -572,7 +572,6 @@ const WORKSPACE = /^\/(?:app(?:\/(?:duels|science|lists|analyze|decks|new|judge|
 async function asset(request, env, url, isPublic, https) {
   let path = url.pathname;
   if (path === "/") path = "/landing.html";
-  else if (path === "/gallery/") path = "/gallery/index.html";
   else if (WORKSPACE.test(path)) path = "/index.html";
   const target = path === url.pathname ? request : new Request(new URL(path, url), request);
   const res = await env.ASSETS.fetch(target);
@@ -590,14 +589,13 @@ export async function handle(request, env, ctx) {
   try {
     const read = request.method === "GET" || request.method === "HEAD";
     if (read && ["/healthz", "/api/health"].includes(url.pathname)) return withHeaders(await healthz(env), {}, { https });
-    if (read && url.pathname === "/gallery") return withHeaders(Response.redirect(new URL("/gallery/", url), 308), {}, { https });
     if (read && url.pathname === "/api/public/showcase") return withHeaders(json(await showcase(env.DB)), {}, { https });
     if (request.method === "POST" && url.pathname === "/api/client-error") {
       assertSameOrigin(request, url);
       if (request.headers.get("Origin") !== url.origin) throw new HttpError(403, "Same-origin telemetry is required.");
       return withHeaders(await clientError(request, env, ctx), {}, { https });
     }
-    const isPublic = read && (["/", "/gallery/"].includes(url.pathname) || PUBLIC_ASSET.test(url.pathname));
+    const isPublic = read && (url.pathname === "/" || PUBLIC_ASSET.test(url.pathname));
     const judge = isPublic ? null : await judgeFor(request, env);
     if (!isPublic && !judge) return withHeaders(json({ error: "Sign in through Cloudflare Access to use Verdict." }, 401), {}, { https });
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {

@@ -8,10 +8,9 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "predev": "node scripts/prepare-gallery.mjs",
     "dev": "node src/dev-server.mjs",
-    "test": "node --test scripts/folio.test.mjs src/*.test.mjs test/*.test.mjs",
-    "check": "node scripts/folio.mjs check",
+    "test": "node --test scripts/*.test.mjs src/*.test.mjs test/*.test.mjs",
+    "check": "node --test scripts/design-tokens.test.mjs",
     "seed:build": "node scripts/seed.mjs build",
     "verify:browser": "node scripts/verify-v2.mjs",
     "verify:brand-kits": "node scripts/verify-brand-kits.mjs",

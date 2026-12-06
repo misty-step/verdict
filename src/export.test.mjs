@@ -22,7 +22,7 @@ const records = [
   { seq: 31, kind: "vote", lens: "craft", judge: "owner", left: "stripe", right: "linear", outcome: "left", note: null, ms: 1500, at: at(6) },
 ];
 
-test("votes.jsonl holds every judgment and undo as verdict.vote/v1, renumbered gap-free ([LOG-2])", () => {
+test("votes.jsonl holds every judgment and undo as verdict.vote/v1, renumbered gap-free", () => {
   const lines = votesJsonl(records, { list: "companies" }).trimEnd().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => l.seq), [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(lines[0], { schema: "verdict.vote/v1", seq: 1, at: at(1), kind: "vote", list: "companies", lens: "craft", judge: "owner", left: "stripe", right: "linear", winner: "stripe", loser: "linear", tie: false, ms: 1840, note: "the type does the work" });
@@ -47,7 +47,7 @@ function validateTrial(row) {
   return errors;
 }
 
-test("eval-trial/v1: two rows per live judgment, valid, with per-judge trial numbering ([API-3])", async (t) => {
+test("eval-trial/v1: two rows per live judgment, valid, with per-judge trial numbering", async (t) => {
   const rows = evalTrialRows(records, { list: "companies", lens: "craft", judge: null, commit: "0123456789ab" });
   assert.equal(rows.length, 6, "three live craft judgments (one retracted, one in another lens) → six rows");
   for (const r of rows) assert.deepEqual(validateTrial(r), [], JSON.stringify(r));
@@ -72,7 +72,7 @@ test("eval-trial/v1: two rows per live judgment, valid, with per-judge trial num
 
 const listItems = ["stripe", "linear", "warp", "vercel"].map((id, i) => ({ id, title: id[0].toUpperCase() + id.slice(1), meta: { n: i }, createdAt: "2026-12-01T00:00:00.000Z" }));
 
-test("elo/v1 decks carry the live judgments in order with ratings a constant-K replay reproduces ([API-2])", async (t) => {
+test("elo/v1 decks carry the live judgments in order with ratings a constant-K replay reproduces", async (t) => {
   const deck = eloDeck(records, { list: "companies", lens: "craft", title: "Companies · Craft", k: 32, items: listItems, activeIds: new Set(["stripe", "linear", "vercel"]), judge: "owner", now: "2026-12-03T12:00:00.000Z" });
   assert.equal(deck.schema, "supercortex.elo/v1");
   assert.equal(deck.deck, "companies.craft");
