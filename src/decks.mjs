@@ -4,7 +4,7 @@ import { tasteExport, tasteFields } from "./export.mjs";
 import { listOpenDuelDecks } from "./duels.mjs";
 import { isBothWeak, liveVotes, pairKey, progress, roundProgress } from "./elo.mjs";
 import { isAestheticList } from "./import.mjs";
-import { getList, getRecords, lensItems, listLists, tasteFromRow } from "./store.mjs";
+import { getList, getRecords, lensItems, listDeckInputs, listLists, tasteFromRow } from "./store.mjs";
 
 /** A judge is `frontier` when it is a Frontier seat or a service identity, else `human`. */
 export const judgeKind = (judge, frontierJudges = {}) =>
@@ -49,9 +49,13 @@ export function deckProgress(cadence, items, votes) {
 }
 
 export async function rankingDeck(db, ctx, lens, judge) {
+  return projectRankingDeck(ctx, lens, judge, await getRecords(db, ctx.list.id, lens.id));
+}
+
+function projectRankingDeck(ctx, lens, judge, records) {
   const items = lensItems(ctx, lens);
   const ids = new Set(items.map((i) => i.id));
-  const votes = liveVotes(await getRecords(db, ctx.list.id, lens.id))
+  const votes = liveVotes(records)
     .filter((v) => ids.has(v.left) && ids.has(v.right));
   const mine = votes.filter((v) => v.judge === judge);
   const pairs = (items.length * (items.length - 1)) / 2;
@@ -84,14 +88,13 @@ export async function rankingDeck(db, ctx, lens, judge) {
 }
 
 export async function listDecks(db, judge, env) {
+  const [inputs, duels] = await Promise.all([listDeckInputs(db), listOpenDuelDecks(db, judge, env)]);
   const decks = [];
-  for (const summary of await listLists(db)) {
-    const lens = defaultDeckLens(summary.lenses);
+  for (const { ctx, recordsForLens } of inputs) {
+    const lens = defaultDeckLens(ctx.lenses.filter((lens) => !lens.archived));
     if (!lens) continue;
-    const ctx = await getList(db, summary.id);
-    decks.push(await rankingDeck(db, ctx, lens, judge));
+    decks.push(projectRankingDeck(ctx, lens, judge, recordsForLens(lens.id)));
   }
-  const duels = await listOpenDuelDecks(db, judge, env);
   const byAwaiting = (a, b) => Number(awaitingRound(b)) - Number(awaitingRound(a));
   return [...decks.sort((a, b) => Number(b.initiative) - Number(a.initiative) || byAwaiting(a, b)), ...duels.sort(byAwaiting)];
 }
