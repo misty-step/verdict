@@ -87,6 +87,7 @@ export async function listLists(db) {
   ]);
   const itemCount = new Map(items.results.map((r) => [r.list_id, r.n]));
   const voteCount = new Map();
+  const lensesByList = Map.groupBy(lenses.results.filter((r) => !r.archived), (r) => r.list_id);
   for (const r of votes.results) voteCount.set(r.list_id, (voteCount.get(r.list_id) ?? 0) + (r.kind === "vote" ? r.n : -r.n));
   return lists.results.map((l) => ({
     id: l.id,
@@ -97,8 +98,38 @@ export async function listLists(db) {
     ...listMeta(l),
     itemCount: itemCount.get(l.id) ?? 0,
     judgments: voteCount.get(l.id) ?? 0,
-    lenses: lenses.results.filter((x) => x.list_id === l.id && !x.archived).map((x) => lensFromRow(x, l.id)),
+    lenses: (lensesByList.get(l.id) ?? []).map((x) => lensFromRow(x)),
   }));
+}
+
+function listFromRow(row) {
+  return { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at, cadence: row.cadence, ...listMeta(row),
+    ...(row.archived_at ? { archived_at: row.archived_at } : {}) };
+}
+
+/** Load the ranking queue's list contexts and vote logs in one D1 batch. */
+export async function listDeckInputs(db) {
+  const [lists, lenses, items, votes] = await db.batch([
+    db.prepare("SELECT id, title, description, source, created_at, meta_json, cadence FROM lists WHERE archived_at IS NULL ORDER BY position, created_at, id"),
+    db.prepare("SELECT lenses.* FROM lenses JOIN lists ON lists.id = lenses.list_id WHERE lists.archived_at IS NULL ORDER BY lenses.list_id, lenses.position, lenses.id"),
+    db.prepare("SELECT items.* FROM items JOIN lists ON lists.id = items.list_id WHERE lists.archived_at IS NULL AND items.retired = 0 ORDER BY items.list_id, items.position, items.id"),
+    db.prepare("SELECT votes.* FROM votes JOIN lists ON lists.id = votes.list_id WHERE lists.archived_at IS NULL ORDER BY votes.id"),
+  ]);
+  const lensesByList = Map.groupBy(lenses.results, (r) => r.list_id);
+  const itemsByList = Map.groupBy(items.results, (r) => r.list_id);
+  const votesByList = Map.groupBy(votes.results, (r) => r.list_id);
+  return lists.results.map((row) => {
+    const voteRows = votesByList.get(row.id) ?? [];
+    const votesByLens = Map.groupBy(voteRows, (r) => r.lens_id);
+    return {
+      ctx: {
+        list: listFromRow(row),
+        lenses: (lensesByList.get(row.id) ?? []).map((r) => lensFromRow(r)),
+        items: (itemsByList.get(row.id) ?? []).map(itemFromRow),
+      },
+      recordsForLens: (lensId) => (votesByLens.get(lensId) ?? []).map(recordFromRow),
+    };
+  });
 }
 
 /** The list, its lenses and all its items (retired included, flagged). Throws 404 for an unknown list. */
@@ -111,8 +142,7 @@ export async function getList(db, listId) {
   const row = list.results[0];
   if (!row) throw new StoreError(`No list called ${JSON.stringify(listId)}.`, 404);
   return {
-    list: { id: row.id, title: row.title, description: row.description, source: row.source, createdAt: row.created_at, cadence: row.cadence, ...listMeta(row),
-      ...(row.archived_at ? { archived_at: row.archived_at } : {}) },
+    list: listFromRow(row),
     lenses: lenses.results.map((x) => lensFromRow(x, row.id)),
     items: items.results.map(itemFromRow),
   };
