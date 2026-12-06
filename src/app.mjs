@@ -1,3 +1,4 @@
+import { codenamesForDeck } from "./codename.mjs";
 import { ARTIFACT_ORIGIN, mediaUpstream, proxiedMedia, visualPreview } from "./media.mjs";
 import { TASTE_TAGS, validateTaste } from "./taste.mjs";
 // Verdict's HTTP surface: the JSON API, exports, /healthz, and the app shell. One `handle(request, env)` serves both
@@ -15,7 +16,7 @@ import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKi
 import { LineageError, canRevealLineage, generationBreakdown, lineageOf, usesLineage, withoutLineage } from "./lineage.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
-  StoreError, addInitiativeCandidates, archiveList, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
+  StoreError, addInitiativeCandidates, archiveList, blindLink, blindTerms, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
 } from "./store.mjs";
 
 export const CSP = [
@@ -97,8 +98,23 @@ function assertSameOrigin(request, url) {
   if (site && !["same-origin", "none"].includes(site)) throw new HttpError(403, "Cross-site writes are not allowed.");
 }
 
-/** What the judging screen may see of an item: content only, never a rating. */
-function cardOf(item, { blind = false } = {}) {
+/** Per-request deck facts every card needs: the blind flag, each candidate's codename, and the terms a blind link may not carry. */
+function deckOf(ctx) {
+  const blind = ctx.list.meta?.blind === true;
+  let terms;
+  return {
+    id: ctx.list.id,
+    blind,
+    codenames: codenamesForDeck(ctx.list.id, ctx.items.map((item) => item.id)),
+    get terms() { return terms ??= blindTerms(ctx.items); },
+  };
+}
+
+/**
+ * What the judging screen may see of an item: content only, never a rating. Every card carries its deck codename and
+ * whether it is live code or a visual concept. `safeLinks` withholds a preview link that names its builder.
+ */
+function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   const media = {};
   for (const key of ["desktop", "desktop_dark", "mobile", "video"]) {
     const src = proxiedMedia(item.meta?.media?.[key]);
@@ -111,10 +127,16 @@ function cardOf(item, { blind = false } = {}) {
   const preview = visualPreview(previewUrl);
   if (preview?.kind === "video") media.video ??= preview.src;
   if (preview?.kind === "image" && !media.images?.includes(preview.src)) (media.images ??= []).push(preview.src);
-  if ((!blind || item.meta?.blind === true) && candidateLink(previewUrl)) {
-    media.preview_url = preview?.src ?? previewUrl;
-  }
-  if (blind) return { id: item.id, title: "Visual candidate", kind: item.kind, body: item.body, media };
+  // Candidates ingested as blind were scanned on the way in. Anything older is scanned here before a judge can open it.
+  const link = !safeLinks || item.meta?.blind === true ? candidateLink(previewUrl) : blindLink(previewUrl, deck.terms, [deck.id, item.id]);
+  if (link) media.preview_url = preview?.src ?? previewUrl;
+  // A page a judge can open and use is live code. Screenshots, clips and prose are visual concepts.
+  const live = !preview && /^https?:\/\//i.test(candidateLink(previewUrl) ?? "");
+  const identity = {
+    codename: deck.codenames.get(item.id),
+    candidate_kind: live || item.meta?.candidate_kind === "live_code" ? "live_code" : "visual_concept",
+  };
+  if (blind) return { id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
   let domain = null;
   if (item.url) {
     try { domain = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
@@ -131,6 +153,7 @@ function cardOf(item, { blind = false } = {}) {
   return {
     id: item.id,
     title: item.title,
+    ...identity,
     ...(Object.keys(media).length ? { media } : {}),
     kind: item.kind,
     body: item.body,
@@ -173,10 +196,10 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
       ? `This lens matches ${items.length} item${items.length === 1 ? "" : "s"}. Change its filter or add items.`
       : "Add at least two items to start judging.";
   }
-  const options = { blind: ctx.list.meta?.blind === true };
+  const deck = deckOf(ctx);
   return {
     cadence,
-    pair: pair ? { left: cardOf(byId.get(pair.left), options), right: cardOf(byId.get(pair.right), options) } : null,
+    pair: pair ? { left: cardOf(byId.get(pair.left), deck), right: cardOf(byId.get(pair.right), deck) } : null,
     progress: prog,
     empty,
     ...(cadence === "forever" ? { total_votes: votes.length, candidate_count: items.length, revisiting: pair?.revisiting ?? false } : {}),
@@ -426,10 +449,11 @@ async function api(request, env, url, judge) {
     if (parts[2] === "archive") return json(await archiveList(db, parts[1]));
   }
   const ctx = await getList(db, parts[1]);
-  const blind = ctx.list.meta?.blind === true;
+  const deck = deckOf(ctx);
+  const { blind } = deck;
 
   if (parts.length === 2 && method === "GET") {
-    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it, { blind }), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
+    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it, deck), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
   }
   if (parts.length === 3 && parts[2] === "votes.jsonl" && method === "GET") {
     const records = await getRecords(db, ctx.list.id);
@@ -494,7 +518,7 @@ async function api(request, env, url, judge) {
     return json({
       retraction,
       retracted,
-      restored: { left: cardOf(byId.get(retracted.left), { blind }), right: cardOf(byId.get(retracted.right), { blind }), note: retracted.note ?? "" },
+      restored: { left: cardOf(byId.get(retracted.left), deck), right: cardOf(byId.get(retracted.right), deck), note: retracted.note ?? "" },
       progress: view.progress,
     });
   }
@@ -515,9 +539,11 @@ async function api(request, env, url, judge) {
       const promotions = new Map(results.map(({ item_id, status }) => [item_id, status]));
       board.rows = board.rows.map((row) => {
         const item = byId.get(row.id);
-        const card = cardOf(item);
+        // Rank shows the full dossier. Until this judge has voted on a blind deck, a preview link that names its builder stays withheld.
+        const card = cardOf(item, deck, { blind: false, safeLinks: !revealLineage });
         const provenance = revealLineage ? item.meta?.provenance : withoutLineage(item.meta?.provenance);
-        return { ...row, promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
+        return { ...row, codename: card.codename, candidate_kind: card.candidate_kind,
+          promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
           ...(provenance ? { provenance } : {}), url: card.url };
       });
     }

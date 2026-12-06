@@ -2,7 +2,7 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, api, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, keyCap, liveLink,
+  $, announce, api, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, keyCap, kindBadge, liveLink, liveUrl, openLive,
   mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, store, swatchEl, toggleSyncedVideos, toggleVideo,
 } from "./app-kit.js";
 
@@ -342,6 +342,7 @@ function buildJudge() {
         if (event.detail) els.stage.focus({ preventScroll: true });
       },
     }, slot)));
+  const identity = h("div", { class: "judge-identity", role: "group", "aria-label": "Candidate on screen", hidden: true });
   const viewport = h("button", { class: "judge-chip-button", type: "button", hidden: true,
     onclick: () => setViewport(els.selectedView === "mobile" ? "desktop" : "mobile"),
   });
@@ -359,11 +360,12 @@ function buildJudge() {
       switcher,
       h("div", { class: "judge-overlay-side judge-overlay-end" }, viewport,
         h("button", { class: "judge-chip-button", type: "button", popovertarget: "judge-menu", "aria-label": "More actions" }, "⋯"))),
+    identity,
     h("p", { class: "error-line judge-error", id: "error-line", role: "alert", hidden: true }),
     h("div", { class: "judge-bottom" }, ack, fallback, playback.element, assets, legend),
     menu, note, details);
   main.replaceChildren(view);
-  els = { view, question, prompt, stage, noteInput, note, details, detailsContent, menu, switcher, viewport, assets, zoom, inspect,
+  els = { view, question, prompt, stage, noteInput, note, details, detailsContent, menu, switcher, identity, viewport, assets, zoom, inspect,
     pairActions, error: $("#error-line"), legend, ack, progress, options, playback, fallback };
 
   let touchStart;
@@ -569,10 +571,13 @@ export function openLightbox(item, tab) {
   lb.tabs.querySelector('[aria-pressed="true"]')?.focus();
 }
 
+/** How a candidate is named aloud: its codename when it has one, so two blind entries never sound alike. */
+const spoken = (item) => item.codename ?? item.title;
+
 function candidateLayer(item, slot) {
   const assets = judgeAssets(item, { previews: Boolean(state.duelId) });
   const nodes = new Map(assets.map((asset) => [asset, judgeAssetNode(asset, `${slot} · ${asset.label}`)]));
-  const layer = h("article", { class: "judge-candidate card", "data-slot": slot, "data-item": item.id, "aria-label": slot },
+  const layer = h("article", { class: "judge-candidate card", "data-slot": slot, "data-item": item.id, "aria-label": item.codename ? `${slot} · ${item.codename}` : slot },
     ...nodes.values(),
     assets.length ? null : h("div", { class: "judge-text" },
       h("h2", {}, item.title), item.copy || item.body ? h("p", {}, item.copy ?? item.body) : null));
@@ -606,6 +611,14 @@ function setCandidate(slot) {
   for (const button of els.switcher.children) {
     button.setAttribute("aria-pressed", String(button.dataset.slot === slot));
   }
+  const { item } = candidate;
+  const live = liveUrl(item);
+  els.identity.hidden = !item.codename;
+  els.identity.replaceChildren(...(item.codename ? [
+    h("span", { class: "judge-identity-name" }, h("b", {}, slot), " · ", item.codename),
+    kindBadge(item),
+    live ? openLive(live, item.codename) : null,
+  ].filter(Boolean) : []));
   const mobile = els.selectedView === "mobile";
   els.viewport.textContent = mobile ? "Mob" : "Desk";
   els.viewport.setAttribute("aria-label", mobile ? "Mobile preview. Switch to Desktop" : "Desktop preview. Switch to Mobile");
@@ -665,11 +678,15 @@ function openDetails() {
   if (!state.pair) return;
   const { item } = els.candidates[els.active];
   const kit = item.brandKit;
+  const live = liveUrl(item);
   els.detailsContent.replaceChildren(
-    h("h3", {}, item.title),
+    h("h3", {}, item.codename ? `${els.active} · ${item.codename}` : item.title),
+    ...(item.codename ? [h("p", { class: "candidate-identity" },
+      item.title && item.title !== "Visual candidate" ? h("span", {}, item.title) : null,
+      kindBadge(item), live ? openLive(live, item.codename) : null)] : []),
     notesSection(item, [
       ...(item.links ?? []).map((link) => liveLink(link.href, link.label, "drawer-link")),
-      item.media?.preview_url ? liveLink(item.media.preview_url, "Open preview", "drawer-link") : null,
+      item.media?.preview_url && !live ? liveLink(item.media.preview_url, "Open preview", "drawer-link") : null,
       item.url ? liveLink(item.url, `Visit ${item.domain ?? siteHost(item.url)}`, "drawer-link") : null,
       kit?.site && kit.site !== item.url ? liveLink(kit.site, `Visit ${siteHost(kit.site)}`, "drawer-link") : null,
     ].filter(Boolean)),
@@ -689,7 +706,7 @@ function hideMediaControls() {
   els.video?.pause();
   els.video = undefined;
   els.playback.show();
-  for (const control of [els.viewport, els.switcher, els.assets, els.fallback, els.zoom, els.inspect, els.pairActions]) control.hidden = true;
+  for (const control of [els.viewport, els.switcher, els.identity, els.assets, els.fallback, els.zoom, els.inspect, els.pairActions]) control.hidden = true;
 }
 
 /** Mount both candidates once for the lifetime of the pair. */
@@ -701,6 +718,10 @@ function showPair(pair, canVote = true) {
   els.video = undefined;
   els.selectedView = undefined;
   els.candidates = { A: candidateLayer(pair.left, "A"), B: candidateLayer(pair.right, "B") };
+  for (const button of els.switcher.children) {
+    const { codename } = els.candidates[button.dataset.slot].item;
+    button.replaceChildren(button.dataset.slot, ...(codename ? [h("span", { class: "judge-switch-name", "aria-hidden": "true" }, ` · ${codename}`)] : []));
+  }
   els.stage.className = "stage is-comparing";
   els.stage.replaceChildren(els.candidates.A.layer, els.candidates.B.layer);
   els.switcher.hidden = els.inspect.hidden = false;
@@ -815,7 +836,7 @@ async function choose({ outcome, conviction, label }) {
     renderRound(next);
     if (state.pair) {
       acknowledge(`${label} recorded · u to undo`);
-      announce(`${label} recorded. New pair: ${next.pair.left.title} or ${next.pair.right.title}.`);
+      announce(`${label} recorded. New pair: ${spoken(next.pair.left)} or ${spoken(next.pair.right)}.`);
     }
   } catch (err) {
     if (!isCurrent()) return;
@@ -859,7 +880,7 @@ async function undo() {
     state.progress = res.progress;
     renderProgress();
     acknowledge("Vote retracted — the log keeps both records");
-    announce(`Vote undone. Back to ${res.restored.left.title} or ${res.restored.right.title}.`);
+    announce(`Vote undone. Back to ${spoken(res.restored.left)} or ${spoken(res.restored.right)}.`);
   } catch {
     if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     showError("Couldn't undo that vote. Nothing changed; try again.");
@@ -887,7 +908,7 @@ async function skip() {
     if (!res.pair) return renderEmpty(res.empty);
     showPair(res.pair);
     acknowledge("Skipped, nothing recorded");
-    announce(`Skipped. New pair: ${res.pair.left.title} or ${res.pair.right.title}.`);
+    announce(`Skipped. New pair: ${spoken(res.pair.left)} or ${spoken(res.pair.right)}.`);
   } catch {
     if (!isCurrentView(gen, "judge", listId, lensId) || state.requestSeq !== reqSeq) return;
     showError("Couldn't load another pair. Try again.");

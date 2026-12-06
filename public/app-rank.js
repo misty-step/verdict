@@ -1,5 +1,5 @@
 import {
-  enc, expandIcon, h, lineageTags, liveLink, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
+  enc, expandIcon, h, kindBadge, lineageTags, liveLink, liveUrl, openLive, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
 } from "./app-kit.js";
 
 // Rank: the live Elo leaderboard for one Deck, plus a visual dossier inspector for whichever Entry is selected.
@@ -107,17 +107,22 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
     const media = r.media ?? {};
     const src = media.desktop ?? media.desktop_dark ?? media.images?.[0] ?? media.mobile ?? thumb(it);
     const provenance = r.provenance;
-    const label = provenance?.label || r.title;
+    // An unrevealed blind entry has no name of its own, so its codename is the headline.
+    const named = provenance?.label || (r.title && r.title !== "Visual candidate") || !r.codename;
+    const label = provenance?.label || (named ? r.title : r.codename);
     const builder = [provenance?.engine, provenance?.model].filter(Boolean).join(" · ");
     const rawPreview = provenance?.preview_url ?? media.preview_url ?? r.url ?? provenance?.artifact_url;
-    const preview = typeof rawPreview === "string" && /^(?:https?:\/\/|\/(?![\/\\]))[^\s\\]+$/i.test(rawPreview) ? rawPreview : null;
+    const live = liveUrl(r);
+    const preview = live ? null : typeof rawPreview === "string" && /^(?:https?:\/\/|\/(?![\/\\]))[^\s\\]+$/i.test(rawPreview) ? rawPreview : null;
     const tr = h("tr", { "data-item": r.id, tabindex: deck.initiative ? null : "0", "aria-selected": deck.initiative ? null : "false" },
       h("td", { class: "col-rank" }, h("span", { class: `rank-num${r.rank <= 3 ? " podium" : ""}` }, deck.initiative ? `#${r.rank}` : String(r.rank))),
       h("td", { class: "col-item" },
         h("div", { class: "item-line" },
           src ? h("img", { class: "item-thumb", src, alt: "", decoding: "async", draggable: "false" }) : h("span", { class: "item-thumb is-text", "aria-hidden": "true" }, r.title.slice(0, 2)),
           h("div", { class: "item-text" },
-            h("div", { class: "item-name" }, label),
+            h("div", { class: named ? "item-name" : "item-name rank-codename" }, label),
+            r.codename ? h("div", { class: "rank-identity" },
+              named ? h("span", { class: "rank-codename" }, r.codename) : null, kindBadge(r), live ? openLive(live, r.codename) : null) : null,
             builder || Number.isFinite(provenance?.cost_usd) || data.generation_breakdown ? h("div", { class: "rank-provenance" },
               builder ? h("span", {}, builder) : null,
               Number.isFinite(provenance?.cost_usd) ? h("span", { class: "rank-cost" }, `$${provenance.cost_usd.toFixed(2)}`) : null,

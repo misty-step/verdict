@@ -337,6 +337,26 @@ export function liveLink(url, label, className = "site-link") {
     h("span", {}, label), externalIcon(), h("span", { class: "visually-hidden" }, " (opens in a new tab)"));
 }
 
+const kindLabels = { live_code: "Live Code", visual_concept: "Visual Concept" };
+
+/** Whether a candidate is a page you can open and use, or a still or clip of an idea. */
+export function kindBadge(item) {
+  const kind = item?.candidate_kind === "live_code" ? "live_code" : "visual_concept";
+  return h("span", { class: "kind-badge", "data-kind": kind }, kindLabels[kind]);
+}
+
+/** The live page behind a Live Code candidate, when the server lets this judge open it. */
+export function liveUrl(item) {
+  const url = item?.media?.preview_url;
+  return item?.candidate_kind === "live_code" && typeof url === "string" && /^https?:\/\/[^\s\\]+$/i.test(url) ? url : null;
+}
+
+/** Punch out to the running page: always a new tab, never an opener or referrer. */
+export function openLive(url, name) {
+  return h("a", { class: "open-live", href: url, target: "_blank", rel: "noopener noreferrer", title: name ? `Open ${name} in a new tab` : "Open in a new tab" },
+    "Open Live", h("span", { class: "open-live-arrow", "aria-hidden": "true" }, " ↗"), h("span", { class: "visually-hidden" }, name ? ` ${name} (opens in a new tab)` : " (opens in a new tab)"));
+}
+
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const syncedStages = new WeakMap();

@@ -356,6 +356,7 @@ export function candidateLink(value) {
   } catch { return null; }
 }
 
+export const CANDIDATE_KINDS = ["live_code", "visual_concept"];
 const initiativeProvenance = ["linen", "juice", "tryjuice", "chatgpt", "agy"];
 const candidateProvenance = (candidate) => object(candidate?.provenance) ? withoutLineage(candidate.provenance) : null;
 const declaredProvenance = (candidate) => Object.values(candidateProvenance(candidate) ?? {})
@@ -368,6 +369,34 @@ function blindCandidateUrl(src, declared) {
     try { decoded = decodeURIComponent(decoded); } catch { return false; }
   }
   return !scanProvenance([src, decoded], declared, { artifactLink: true }).length;
+}
+
+/** Terms a blind link may not contain: every declared builder value and lineage marker in the deck. */
+export function blindTerms(items) {
+  const terms = new Set(initiativeProvenance);
+  for (const item of items) {
+    for (const value of declaredProvenance(item.meta)) if (!SAFE_LINK.test(value)) terms.add(value);
+    if (item.generation > 1 || item.origin || item.parent_id) {
+      for (const term of [`Gen ${item.generation}`, `Generation ${item.generation}`, item.parent_id, item.origin]) {
+        if (term) terms.add(term);
+      }
+    }
+  }
+  return [...terms];
+}
+
+/**
+ * A stored link that a blind judge may open. The deck and candidate ids are already on the judge's screen, so they
+ * are set aside before the scan; anything else that names a model, vendor, builder or lineage withholds the link.
+ */
+export function blindLink(value, terms, known = []) {
+  const link = candidateLink(value);
+  if (!link) return null;
+  let rest = link;
+  for (const id of [...known].filter((id) => typeof id === "string" && id.length > 2).sort((a, b) => b.length - a.length)) {
+    rest = rest.split(id).join("-");
+  }
+  return blindCandidateUrl(rest, terms) ? link : null;
 }
 
 function initiativeCandidate(candidate, blind, declared) {
@@ -408,7 +437,12 @@ function initiativeCandidate(candidate, blind, declared) {
     throw new StoreError("Blinded candidate text and URLs must omit provenance.", 422);
   }
   if (preview_url) media.preview_url = preview_url;
-  return { id, title, body: body.slice(0, 600), url, lineage, kind: Object.keys(media).length ? "image" : "text", meta: { media, provenance, blind } };
+  const { candidate_kind } = candidate;
+  if (candidate_kind != null && !CANDIDATE_KINDS.includes(candidate_kind)) {
+    throw new StoreError("candidate_kind must be live_code or visual_concept.", 422);
+  }
+  return { id, title, body: body.slice(0, 600), url, lineage, kind: Object.keys(media).length ? "image" : "text",
+    meta: { media, provenance, blind, ...(candidate_kind ? { candidate_kind } : {}) } };
 }
 
 export async function addInitiativeCandidates(db, listId, candidates, { blind } = {}) {

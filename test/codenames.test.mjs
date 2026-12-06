@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { handle } from "../src/app.mjs";
+import { ADJECTIVES, CODENAME_SPACE, NOUNS, codenameFor, codenamesForDeck } from "../src/codename.mjs";
+import { assetsFromDir, createEnv, startServer } from "../src/dev-server.mjs";
+import { scanProvenance } from "../src/science/blind.mjs";
+
+const builders = ["linen", "juice", "tryjuice", "chatgpt", "agy", "evoke", "cursor", "copilot", "arm", "gen", "generation"];
+
+test("codename word lists are 64 × 64 distinct words with no model, vendor, engine or generation term", () => {
+  assert.equal(ADJECTIVES.length, 64);
+  assert.equal(NOUNS.length, 64);
+  assert.equal(new Set([...ADJECTIVES, ...NOUNS]).size, 128);
+  assert.equal(CODENAME_SPACE, 4096);
+  for (const word of [...ADJECTIVES, ...NOUNS]) {
+    assert.match(word, /^[A-Z][a-z]{2,7}$/, word);
+    assert.deepEqual(scanProvenance(word, builders), [], word);
+  }
+});
+
+test("codenames are deterministic, unique within a deck, and resolve collisions without moving other names", () => {
+  const ids = Array.from({ length: 400 }, (_, i) => `item-${i}`);
+  const names = codenamesForDeck("deck", ids);
+  assert.equal(names.size, 400);
+  assert.equal(new Set(names.values()).size, 400);
+  assert.deepEqual([...codenamesForDeck("deck", [...ids].reverse())].sort(), [...names].sort());
+  for (const name of names.values()) assert.match(name, /^[A-Z][a-z]+ [A-Z][a-z]+$/);
+
+  // item-4 and item-73 hash to the same slot in this deck. The first id in sort order keeps the name; the other probes on.
+  assert.equal(codenameFor("deck", "item-4"), codenameFor("deck", "item-73"));
+  assert.equal(names.get("item-4"), codenameFor("deck", "item-4"));
+  assert.notEqual(names.get("item-73"), names.get("item-4"));
+  assert.deepEqual(codenamesForDeck("deck", ["item-73", "item-4"]), new Map([["item-4", names.get("item-4")], ["item-73", names.get("item-73")]]));
+  const uncontested = ids.filter((id) => names.get(id) === codenameFor("deck", id));
+  assert.ok(uncontested.length > 350);
+
+  // The deck id is part of the hash, so the same candidate id reads differently in another deck.
+  const other = codenamesForDeck("another-deck", ids);
+  assert.ok(ids.filter((id) => other.get(id) === names.get(id)).length < 5);
+
+  // A deck larger than the name space still gets unique, speakable names.
+  const huge = codenamesForDeck("deck", Array.from({ length: CODENAME_SPACE + 40 }, (_, i) => `c${i}`));
+  assert.equal(new Set(huge.values()).size, CODENAME_SPACE + 40);
+});
+
+test("codenames carry nothing from the candidate's id, model, arm or generation", () => {
+  const ids = ["claude-fable-arm-a-gen2", "gpt-5-arm-b-gen3", "gemini-arm-c", "codex-survivor", "linen-wildcard"];
+  for (const name of codenamesForDeck("openai-vs-anthropic-gen2", ids).values()) {
+    assert.deepEqual(scanProvenance(name, [...builders, ...ids, "Gen 2", "Gen 3", "survivor", "wildcard"]), [], name);
+    assert.doesNotMatch(name, /\d/);
+  }
+});
+
+const origin = "https://verdict.example.test";
+const host = "https://artifacts.mistystep.io/a";
+const deck = "/api/lists/landing-gen2";
+const lens = `${deck}/lenses/default`;
+
+/** A blind deck whose items were stored before blind ingest existed: no meta.blind, provenance alongside. */
+async function legacyDeck(t, env = createEnv()) {
+  if (t) t.after(() => env.DB.close());
+  const send = async (path, body) => {
+    const response = await handle(new Request(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+    assert.ok(response.ok, `${path} ${response.status}`);
+    return response.json();
+  };
+  await send("/api/lists", { title: "Landing gen2", question: "Which landing page earns the click?" });
+  const stored = {
+    "arm-a": { media: { desktop: `${host}/landing-gen2/arm-a/desktop.png`, preview_url: `${host}/landing-gen2/arm-a/index.html` },
+      provenance: { engine: "anthropic", model: "claude-fable", label: "Builder One" } },
+    "arm-b": { media: { desktop: `${host}/landing-gen2/arm-b/desktop.png`, preview_url: "https://landing-b.example.test/" },
+      provenance: { engine: "openai", model: "gpt-5", label: "Builder Two" } },
+    "arm-c": { media: { desktop: `${host}/landing-gen2/arm-c/desktop.png`, preview_url: "https://claude-fable.example.test/landing" },
+      provenance: { engine: "anthropic", model: "claude-fable", label: "Builder Three" } },
+    "arm-d": { media: { desktop: `${host}/landing-gen2/arm-d/desktop.png`, preview_url: "https://builder-one.example.test/landing" } },
+    "arm-e": { media: { desktop: `${host}/landing-gen2/arm-e/desktop.png` } },
+    "arm-f": { media: { desktop: `${host}/landing-gen2/arm-f/desktop.png`, preview_url: `${host}/landing-gen2/arm-f/hero.png` } },
+    "arm-g": { media: { desktop: `${host}/landing-gen2/arm-g/desktop.png` }, candidate_kind: "live_code" },
+  };
+  const insert = env.DB.prepare(`INSERT INTO items (list_id, id, title, kind, body, position, meta, created_at)
+    VALUES ('landing-gen2', ?, ?, 'image', '', ?, ?, '2026-12-01T00:00:00.000Z')`);
+  let position = 0;
+  for (const [id, meta] of Object.entries(stored)) await insert.bind(id, `Landing ${id}`, position++, JSON.stringify(meta)).run();
+  return { send, stored };
+}
+
+const expected = {
+  "arm-a": ["live_code", `${host}/landing-gen2/arm-a/index.html`],
+  "arm-b": ["live_code", "https://landing-b.example.test/"],
+  // Live code whose address names a model or a declared builder: labelled, but not openable while blind.
+  "arm-c": ["live_code", undefined],
+  "arm-d": ["live_code", undefined],
+  "arm-e": ["visual_concept", undefined],
+  // A preview that is only a screenshot is a visual concept, not a page to open.
+  "arm-f": ["visual_concept", `/api/media?url=${encodeURIComponent(`${host}/landing-gen2/arm-f/hero.png`)}`],
+  "arm-g": ["live_code", undefined],
+};
+
+test("blind next, vote, undo and list responses expose codename, candidate_kind and a provenance-safe preview_url", async (t) => {
+  const { send } = await legacyDeck(t);
+  const names = codenamesForDeck("landing-gen2", Object.keys(expected));
+  const seen = new Set();
+  const check = (card) => {
+    seen.add(card.id);
+    assert.equal(card.title, "Visual candidate");
+    assert.equal(card.codename, names.get(card.id));
+    assert.deepEqual([card.candidate_kind, card.media.preview_url], expected[card.id], card.id);
+    assert.doesNotMatch(JSON.stringify(card), /provenance|anthropic|openai|claude|gpt|Builder|builder-one/);
+  };
+  const list = await send(deck);
+  assert.equal(list.items.length, 7);
+  list.items.forEach(check);
+  assert.equal(seen.size, 7);
+  assert.ok(list.items.every((item) => !item.meta));
+
+  let { pair } = await send(`${lens}/next`);
+  for (let i = 0; i < 6 && pair; i++) {
+    check(pair.left);
+    check(pair.right);
+    assert.notEqual(pair.left.codename, pair.right.codename);
+    ({ next: { pair } } = await send(`${lens}/votes`, { left: pair.left.id, right: pair.right.id, outcome: "left", conviction: "clear" }));
+  }
+  const undo = await send(`${lens}/undo`, {});
+  check(undo.restored.left);
+  check(undo.restored.right);
+  check((await send("/api/decks/landing-gen2/default/next")).pair.left);
+});
+
+test("rank rows expose codename and candidate_kind, and withhold a leaking preview_url until the judge has voted", async (t) => {
+  const { send, stored } = await legacyDeck(t);
+  const names = codenamesForDeck("landing-gen2", Object.keys(expected));
+  const before = (await send(`${lens}/rank`)).rows;
+  assert.equal(before.length, 7);
+  for (const row of before) {
+    assert.equal(row.codename, names.get(row.id));
+    assert.deepEqual([row.candidate_kind, row.media.preview_url], expected[row.id], row.id);
+    assert.doesNotMatch(JSON.stringify(row.media), /claude|builder-one/);
+  }
+  await send(`${lens}/votes`, { left: "arm-a", right: "arm-b", outcome: "left", conviction: "clear" });
+  const after = Object.fromEntries((await send(`${lens}/rank`)).rows.map((row) => [row.id, row]));
+  for (const id of Object.keys(expected)) {
+    assert.equal(after[id].codename, names.get(id));
+    assert.equal(after[id].candidate_kind, expected[id][0]);
+  }
+  // Provenance is revealed to a judge with a live vote, and so is the full link.
+  assert.equal(after["arm-c"].media.preview_url, stored["arm-c"].media.preview_url);
+  assert.equal(after["arm-d"].media.preview_url, stored["arm-d"].media.preview_url);
+  assert.equal(after["arm-a"].provenance.model, "claude-fable");
+});
+
+test("open decks carry codenames too, and initiative ingest validates candidate_kind", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const post = (path, body) => handle(new Request(origin + path, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await post("/api/lists", { title: "Checkout studies", blind: false })).status, 201);
+  const candidate = (id, extra) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/checkout/${id}.png` }, ...extra });
+  assert.equal((await post("/api/lists/checkout-studies/items", { candidates: [candidate("one", { candidate_kind: "prototype" })] })).status, 422);
+  assert.equal((await post("/api/lists/checkout-studies/items", { candidates: [
+    candidate("one", { candidate_kind: "live_code" }),
+    candidate("two", { media: { desktop: `${host}/checkout/two.png`, preview_url: "https://two.example.test/" } }),
+    candidate("three"),
+  ] })).status, 201);
+  const { pair } = await (await handle(new Request(`${origin}/api/lists/checkout-studies/lenses/default/next`), env)).json();
+  const { items } = await (await handle(new Request(`${origin}/api/lists/checkout-studies`), env)).json();
+  const names = codenamesForDeck("checkout-studies", ["one", "two", "three"]);
+  assert.equal(pair.left.codename, names.get(pair.left.id));
+  assert.deepEqual(Object.fromEntries(items.map((item) => [item.id, [item.title, item.codename, item.candidate_kind]])), {
+    one: ["Study one", names.get("one"), "live_code"],
+    two: ["Study two", names.get("two"), "live_code"],
+    three: ["Study three", names.get("three"), "visual_concept"],
+  });
+});
+
+test("Chrome shows codenames, kind badges and Open Live in Judge and Rank without overflow", async (t) => {
+  const assets = assetsFromDir(fileURLToPath(new URL("../public", import.meta.url)).replace(/\/$/, ""));
+  const server = await startServer({ port: 0, vars: {
+    MEDIA_FETCH: (url, init) => assets.fetch(new Request("https://local.test/brand-kits/factory/hero-desktop.webp", { headers: init.headers })),
+  } });
+  let browser;
+  t.after(async () => { await browser?.close(); await server.close(); });
+  await legacyDeck(null, server.env);
+  const names = codenamesForDeck("landing-gen2", Object.keys(expected));
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+    const noOverflow = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    page.setDefaultTimeout(10000);
+
+    await page.goto(`${server.url}/app/judge/landing-gen2/default`);
+    const identity = page.getByRole("group", { name: "Candidate on screen" });
+    await identity.waitFor();
+    const shown = async (slot) => {
+      const id = await page.locator(`#stage [data-slot="${slot}"]`).getAttribute("data-item");
+      const [kind, link] = expected[id];
+      assert.equal((await identity.locator(".judge-identity-name").textContent()), `${slot} · ${names.get(id)}`);
+      assert.equal(await identity.locator(".kind-badge").textContent(), kind === "live_code" ? "Live Code" : "Visual Concept");
+      assert.equal(await identity.locator(".kind-badge").evaluate((badge) => getComputedStyle(badge).textTransform), "none");
+      assert.equal(await identity.evaluate((row) => row.children.length === row.childNodes.length && row.children.length), kind === "live_code" && link ? 3 : 2);
+      const open = identity.getByRole("link", { name: /^Open Live/ });
+      const live = kind === "live_code" && link ? link : null;
+      assert.equal(await open.count(), live ? 1 : 0, id);
+      if (live) {
+        assert.equal(await open.getAttribute("href"), live);
+        assert.equal(await open.getAttribute("target"), "_blank");
+        assert.equal(await open.getAttribute("rel"), "noopener noreferrer");
+        assert.match(await open.textContent(), /^Open Live ↗/);
+      }
+      const tab = page.locator(`.judge-switch [data-slot="${slot}"]`);
+      assert.equal(await tab.textContent(), `${slot} · ${names.get(id)}`);
+      assert.equal(await tab.locator(".judge-switch-name").isVisible(), width >= 900);
+      // The identity row sits clear of the top controls and of the candidate media.
+      const row = await identity.boundingBox();
+      const media = await page.locator('#stage [data-active="true"] .judge-visual:not([hidden])').boundingBox();
+      const top = await page.locator(".judge-overlay").boundingBox();
+      assert.ok(row.y >= top.y + top.height && row.y + row.height <= media.y + 1 && row.x >= 0 && row.x + row.width <= width);
+    };
+    // Vote through pairs until a Live Code candidate with an openable page and a Visual Concept have both been on screen.
+    const seen = new Set();
+    for (let i = 0; i < 8 && !(seen.has("live") && seen.has("concept")); i++) {
+      for (const slot of ["A", "B"]) {
+        await page.locator(`.judge-switch [data-slot="${slot}"]`).click();
+        await shown(slot);
+        const id = await page.locator(`#stage [data-slot="${slot}"]`).getAttribute("data-item");
+        seen.add(expected[id][0] === "live_code" && expected[id][1] ? "live" : expected[id][0] === "visual_concept" ? "concept" : "withheld");
+      }
+      await noOverflow();
+      const before = await page.locator("#progress-line").textContent();
+      await page.keyboard.press("1");
+      await page.waitForFunction((text) => document.querySelector("#progress-line")?.textContent !== text, before);
+      if (await page.getByRole("button", { name: "Keep judging" }).count()) await page.getByRole("button", { name: "Keep judging" }).click();
+    }
+    assert.ok(seen.has("live") && seen.has("concept"));
+
+    await page.goto(`${server.url}/app/rank/landing-gen2/default`);
+    await page.locator("tr[data-item]").first().waitFor();
+    assert.equal(await page.locator("tr[data-item]").count(), 7);
+    for (const [id, [kind]] of Object.entries(expected)) {
+      const row = page.locator(`tr[data-item="${id}"]`);
+      assert.equal(await row.locator(".rank-codename").textContent(), names.get(id));
+      assert.equal(await row.locator(".kind-badge").textContent(), kind === "live_code" ? "Live Code" : "Visual Concept");
+      // This judge has voted, so every stored live page opens from Rank.
+      const open = row.getByRole("link", { name: /^Open Live/ });
+      assert.equal(await open.count(), ["arm-a", "arm-b", "arm-c", "arm-d"].includes(id) ? 1 : 0, id);
+      if (await open.count()) assert.deepEqual([await open.getAttribute("target"), await open.getAttribute("rel")], ["_blank", "noopener noreferrer"]);
+      assert.equal(await row.locator(".promotion-control select").count(), 1);
+    }
+    await noOverflow();
+    if (process.env.VERDICT_SHOTS) await page.screenshot({ path: `${process.env.VERDICT_SHOTS}/rank-${width}.png`, fullPage: true });
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
