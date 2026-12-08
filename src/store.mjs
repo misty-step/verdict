@@ -1,6 +1,7 @@
+import { playabilityProblems } from "./playability-proof.mjs";
 import { ARTIFACT_LINK, blindMedia, comparisonDetails, isLivePageUrl, previewAddress, runnerBody, stripJson } from "./judging-content.mjs";
 import { scanProvenance } from "./science/blind.mjs";
-import { ARTIFACT_ORIGIN, proxiedMedia } from "./media.mjs";
+import { ARTIFACT_ORIGIN, proxiedMedia, visualPreview } from "./media.mjs";
 // Storage over the Cloudflare D1 API (prepare / bind / all / first / run / batch). The same code runs against D1 in
 // production and against src/d1-sqlite.mjs (node:sqlite) in local dev and tests.
 import { latestLiveVote } from "./elo.mjs";
@@ -9,7 +10,7 @@ import { lineageOf, readLineage, withoutLineage } from "./lineage.mjs";
 import { resolveLensQuestion, seedStatements } from "./seed.mjs";
 
 export class StoreError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
+  constructor(message, status = 400, details = {}) { super(message); this.status = status; this.details = details; }
 }
 
 const BATCH = 50;
@@ -112,7 +113,7 @@ function listFromRow(row) {
 /** Load the ranking queue's list contexts and vote logs in one D1 batch. */
 export async function listDeckInputs(db) {
   const [lists, lenses, items, votes] = await db.batch([
-    db.prepare("SELECT id, title, description, source, created_at, meta_json, cadence FROM lists WHERE archived_at IS NULL ORDER BY position, created_at, id"),
+    db.prepare("SELECT * FROM lists WHERE archived_at IS NULL ORDER BY position, created_at, id"),
     db.prepare("SELECT lenses.* FROM lenses JOIN lists ON lists.id = lenses.list_id WHERE lists.archived_at IS NULL ORDER BY lenses.list_id, lenses.position, lenses.id"),
     db.prepare("SELECT items.* FROM items JOIN lists ON lists.id = items.list_id WHERE lists.archived_at IS NULL AND items.retired = 0 ORDER BY items.list_id, items.position, items.id"),
     db.prepare("SELECT votes.* FROM votes JOIN lists ON lists.id = votes.list_id WHERE lists.archived_at IS NULL ORDER BY votes.id"),
@@ -126,6 +127,7 @@ export async function listDeckInputs(db) {
     return {
       ctx: {
         list: listFromRow(row),
+        visualCandidateGates: row.visual_candidate_gates === 1,
         lenses: (lensesByList.get(row.id) ?? []).map((r) => lensFromRow(r)),
         items: (itemsByList.get(row.id) ?? []).map(itemFromRow),
       },
@@ -137,7 +139,7 @@ export async function listDeckInputs(db) {
 /** The list, its lenses and all its items (retired included, flagged). Throws 404 for an unknown list. */
 export async function getList(db, listId) {
   const [list, lenses, items] = await db.batch([
-    db.prepare("SELECT id, title, description, source, created_at, archived_at, meta_json, cadence FROM lists WHERE id = ?").bind(listId),
+    db.prepare("SELECT * FROM lists WHERE id = ?").bind(listId),
     db.prepare("SELECT id, title, question, k, filter, position, archived FROM lenses WHERE list_id = ? ORDER BY position, id").bind(listId),
     db.prepare("SELECT * FROM items WHERE list_id = ? ORDER BY position, id").bind(listId),
   ]);
@@ -145,6 +147,7 @@ export async function getList(db, listId) {
   if (!row) throw new StoreError(`No list called ${JSON.stringify(listId)}.`, 404);
   return {
     list: listFromRow(row),
+    visualCandidateGates: row.visual_candidate_gates === 1,
     lenses: lenses.results.map((x) => lensFromRow(x, row.id)),
     items: items.results.map(itemFromRow),
   };
@@ -336,8 +339,8 @@ export async function createOrGetInitiativeList(db, input) {
   const meta = { kind: textField(kind) || "visual", blind: blind !== false, description: textField(description) };
   const at = new Date().toISOString();
   const [insert] = await db.batch([
-    db.prepare(`INSERT INTO lists (id, title, description, position, created_at, meta_json, cadence)
-      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists), ?, ?, ?)
+    db.prepare(`INSERT INTO lists (id, title, description, position, created_at, meta_json, cadence, visual_candidate_gates)
+      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM lists), ?, ?, ?, 1)
       ON CONFLICT(id) DO NOTHING`).bind(listId, name, meta.description, at, JSON.stringify(meta), cadence),
     db.prepare(`INSERT INTO lenses (list_id, id, title, question, position, created_at)
       VALUES (?, 'default', ?, ?, -1, ?) ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, prompt, prompt, at),
@@ -477,7 +480,39 @@ function initiativeCandidate(candidate, blind, declared) {
     meta: { ...comparisonDetails(candidate, [...declared, ...declaredProvenance(candidate)]), media, provenance, blind, ...(candidate_kind ? { candidate_kind } : {}) } };
 }
 
-export async function addInitiativeCandidates(db, listId, candidates, { blind } = {}) {
+export function candidateKind(item, address) {
+  const declared = item.meta?.candidate_kind;
+  return declared ?? (!visualPreview(address) && isLivePageUrl(address) ? "live_code" : "visual_concept");
+}
+
+const MIN_VISUAL_CANDIDATES = 5;
+const requiresMinimum = (ctx) => ctx.visualCandidateGates && ctx.list.kind === "visual" && ctx.list.cadence === "finite";
+
+function distinctCandidates(items) {
+  const keys = new Set();
+  for (const item of items) {
+    if (item.retired) continue;
+    const url = item.meta?.media?.preview_url ?? item.url;
+    let address = url;
+    if (url) {
+      try {
+        const parsed = new URL(url);
+        parsed.hash = "";
+        address = parsed.href;
+      } catch { /* Relative media paths already have a stable address. */ }
+    }
+    const label = (value) => (value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+    keys.add(address ? JSON.stringify([address]) : JSON.stringify([label(item.title), label(item.meta?.axis)]));
+  }
+  return keys.size;
+}
+
+export function visualReadiness(ctx) {
+  if (!requiresMinimum(ctx)) return {};
+  return { ready_to_judge: distinctCandidates(ctx.items) >= MIN_VISUAL_CANDIDATES };
+}
+
+export async function addInitiativeCandidates(db, listId, candidates, { blind, skipPlayabilityGate = false } = {}) {
   const ctx = await getList(db, listId);
   if (ctx.list.archived_at) throw new StoreError("This list has been archived.", 409);
   const input = object(candidates) && Object.hasOwn(candidates, "candidates") ? candidates.candidates : [candidates];
@@ -485,15 +520,53 @@ export async function addInitiativeCandidates(db, listId, candidates, { blind } 
   const isBlind = ctx.list.meta?.blind === true || blind === true;
   const declared = isBlind ? [...new Set([...initiativeProvenance, ...input.flatMap(declaredProvenance)])] : [];
   const entries = input.map((candidate) => initiativeCandidate(candidate, isBlind, declared));
+  const details = entries.flatMap((entry, index) => {
+    const proof = input[index].playability_proof;
+    if (candidateKind(entry, entry.meta.media.preview_url ?? entry.url) !== "live_code") return [];
+    if (!Object.hasOwn(input[index], "playability_proof") && (ctx.list.kind !== "visual" || skipPlayabilityGate)) return [];
+    const problems = playabilityProblems(proof);
+    return problems.length ? [{ index, id: entry.id, problems }] : [];
+  });
+  if (details.length) throw new StoreError("playability_gate_failed", 422, { details });
+
   const at = new Date().toISOString();
-  await db.batch(entries.map((it) => db.prepare(`INSERT INTO items
-    (list_id, id, title, kind, body, url, meta, position, created_at, generation, parent_id, origin)
-    VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE list_id = ?), ?, ?, ?, ?)
-    ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, it.id, it.title, it.kind, it.body, it.url, JSON.stringify(it.meta), listId, at,
-      it.lineage?.generation ?? null, it.lineage?.parent_id ?? null, it.lineage?.origin ?? null)));
+  if (requiresMinimum(ctx) && candidates.allow_partial !== true) {
+    const resulting = new Map(ctx.items.map((item) => [item.id, item]));
+    const additions = [];
+    for (const entry of entries) {
+      if (resulting.has(entry.id)) continue;
+      resulting.set(entry.id, entry);
+      additions.push(entry);
+    }
+    const actual = distinctCandidates(resulting.values());
+    if (actual < MIN_VISUAL_CANDIDATES) {
+      throw new StoreError("min_candidates_required", 422, { minimum: MIN_VISUAL_CANDIDATES, actual });
+    }
+    if (additions.length) {
+      // Initiative ingest only appends. Guard the snapshot so a concurrent append cannot
+      // occupy an ID used to satisfy the minimum between validation and insertion.
+      const { results } = await db.prepare(`INSERT INTO items
+        (list_id, id, title, kind, body, url, meta, position, created_at, generation, parent_id, origin)
+        SELECT ?1, value ->> '$.id', value ->> '$.title', value ->> '$.kind', value ->> '$.body',
+          value ->> '$.url', value -> '$.meta',
+          (SELECT COALESCE(MAX(position), 0) FROM items WHERE list_id = ?1) + key + 1,
+          ?2, value ->> '$.lineage.generation', value ->> '$.lineage.parent_id', value ->> '$.lineage.origin'
+        FROM json_each(?3)
+        WHERE (SELECT COUNT(*) FROM items WHERE list_id = ?1) = ?4
+          AND EXISTS (SELECT 1 FROM lists WHERE id = ?1 AND archived_at IS NULL)
+        RETURNING id`).bind(listId, at, JSON.stringify(additions), ctx.items.length).all();
+      if (!results.length) throw new StoreError("The deck changed while finalizing. Retry the batch.", 409);
+    }
+  } else {
+    await db.batch(entries.map((it) => db.prepare(`INSERT INTO items
+      (list_id, id, title, kind, body, url, meta, position, created_at, generation, parent_id, origin)
+      VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE list_id = ?), ?, ?, ?, ?)
+      ON CONFLICT(list_id, id) DO NOTHING`).bind(listId, it.id, it.title, it.kind, it.body, it.url, JSON.stringify(it.meta), listId, at,
+        it.lineage?.generation ?? null, it.lineage?.parent_id ?? null, it.lineage?.origin ?? null)));
+  }
   const ids = new Set(entries.map((it) => it.id));
   const stored = await getList(db, listId);
-  return { items: stored.items.filter((it) => ids.has(it.id)), count: ids.size };
+  return { items: stored.items.filter((it) => ids.has(it.id)), count: ids.size, ...visualReadiness(stored) };
 }
 
 export async function archiveList(db, listId) {

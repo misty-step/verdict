@@ -9,15 +9,15 @@ import { verifyAccessJwt } from "./access.mjs";
 import {
   archiveDuel, createDuel, frontierPreview, frontierSeat, getDuel, listDuels, science, settleDuel, showcase, updateDuelMedia, voteOnDuel,
 } from "./duels.mjs";
-import { deckProgress, defaultDeckLens, listDecks, rankingDeck, voteFlows } from "./decks.mjs";
-import { leaderboard, liveVotes, pairKey, progress, selectForeverPair, selectPair, validConviction } from "./elo.mjs";
+import { deckProgress, defaultDeckLens, finitePairHistory, listDecks, rankingDeck, voteFlows } from "./decks.mjs";
+import { leaderboard, liveVotes, judgedPairs, pairCapacity, selectForeverPair, selectPair, validConviction } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
 import { comparisonDetails, isLivePageUrl, previewAddress } from "./judging-content.mjs";
 import { LineageError, canRevealLineage, generationBreakdown, lineageOf, usesLineage, withoutLineage } from "./lineage.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
-  StoreError, addInitiativeCandidates, archiveList, blindLink, blindTerms, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
+  StoreError, candidateKind, visualReadiness, addInitiativeCandidates, archiveList, blindLink, blindTerms, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
 } from "./store.mjs";
 
 export { isLivePageUrl };
@@ -170,12 +170,9 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   // A page a judge can open and use is live code. Screenshots, clips and prose are visual concepts, wherever they are
   // hosted. The kind is read from the stored link, so it does not change when the link is withheld.
   const stored = candidateLink(previewUrl);
-  const declaredKind = item.meta?.candidate_kind;
-  const live = declaredKind === "live_code" || (declaredKind !== "visual_concept"
-    && !visualPreview(stored) && isLivePageUrl(stored));
   const identity = {
     codename: deck.codenames.get(item.id),
-    candidate_kind: live ? "live_code" : "visual_concept",
+    candidate_kind: candidateKind(item, stored),
   };
   const comparison = comparisonDetails(item.meta, deck.terms);
   if (blind) return { ...comparison, id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
@@ -225,25 +222,32 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
   const mine = votes.filter((v) => v.judge === judge);
   const recent = mine.slice(-2).reverse().map((v) => [v.left, v.right]);
   if (skip) recent.unshift(skip);
-  const lastSeq = records.reduce((m, r) => Math.max(m, r.seq), 0);
+  const lastSeq = records.filter((r) => r.judge === judge).reduce((m, r) => Math.max(m, r.seq), 0);
   const { cadence } = ctx.list;
   const pairing = { items: [...ids], votes: mine, seed: [ctx.list.id, lens.id, judge, lastSeq, skip?.join("~") ?? "", salt].join("|") };
-  const pair = cadence === "forever"
+  const readiness = visualReadiness(ctx);
+  const history = cadence === "forever" ? mine : finitePairHistory(records, judge, lens.id, ids);
+  const pair = readiness.ready_to_judge === false ? null : (cadence === "forever"
     ? selectForeverPair({ ...pairing, previous: recent[0] })
-    : selectPair({ ...pairing, recent });
+    : selectPair({ ...pairing, recent, history }));
   const byId = new Map(items.map((i) => [i.id, i]));
-  const prog = deckProgress(cadence, [...ids], mine);
-  const total = items.length * (items.length - 1) / 2;
-  prog.pairs = { total, remaining: total - new Set(mine.map((vote) => pairKey(vote.left, vote.right))).size };
+  const prog = deckProgress(cadence, [...ids], mine, history);
+  const total = pairCapacity(items.length);
+  prog.pairs = { total, remaining: total - judgedPairs(history).size };
+  const exhausted = readiness.ready_to_judge !== false && cadence !== "forever" && total > 0 && prog.pairs.remaining === 0;
   let empty = null;
   if (!pair) {
-    empty = lens.filter && ctx.items.filter((i) => !i.retired).length >= 2
+    if (readiness.ready_to_judge === false) empty = "Add at least five distinct candidates to start judging.";
+    else if (exhausted) empty = "All unique pairs judged.";
+    else empty = lens.filter && ctx.items.filter((i) => !i.retired).length >= 2
       ? `This lens matches ${items.length} item${items.length === 1 ? "" : "s"}. Change its filter or add items.`
       : "Add at least two items to start judging.";
   }
   const deck = deckOf(ctx);
   return {
     cadence,
+    ...readiness,
+    ...(cadence === "forever" ? {} : { exhausted }),
     pair: pair ? { left: cardOf(byId.get(pair.left), deck), right: cardOf(byId.get(pair.right), deck) } : null,
     progress: prog,
     empty,
@@ -490,7 +494,9 @@ async function api(request, env, url, judge) {
 
   if (parts[0] !== "lists" || !parts[1]) throw new HttpError(404, "Not found.");
   if (parts.length === 3 && method === "POST") {
-    if (parts[2] === "items") return json(await addInitiativeCandidates(db, parts[1], await readJson(request)), 201);
+    if (parts[2] === "items") return json(await addInitiativeCandidates(db, parts[1], await readJson(request), {
+      skipPlayabilityGate: env.ENVIRONMENT === "test" && env.SKIP_PLAYABILITY_GATE === true,
+    }), 201);
     if (parts[2] === "archive") return json(await archiveList(db, parts[1]));
   }
   const ctx = await getList(db, parts[1]);
@@ -498,7 +504,7 @@ async function api(request, env, url, judge) {
   const { blind } = deck;
 
   if (parts.length === 2 && method === "GET") {
-    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it, deck), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
+    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), ...visualReadiness(ctx), items: ctx.items.map((it) => ({ ...cardOf(it, deck), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
   }
   if (parts.length === 3 && parts[2] === "votes.jsonl" && method === "GET") {
     const records = await getRecords(db, ctx.list.id);
@@ -534,6 +540,7 @@ async function api(request, env, url, judge) {
 
   if (action === "votes" && method === "POST") {
     const body = await readJson(request);
+    if (visualReadiness(ctx).ready_to_judge === false) throw new HttpError(409, "Add at least five distinct candidates to start judging.");
     const active = new Set(lensItems(ctx, lens).map((i) => i.id));
     const { left, right } = body;
     const outcome = body.outcome === "both_weak" ? "tie" : body.outcome;
@@ -608,7 +615,10 @@ async function api(request, env, url, judge) {
       });
     }
     const judges = [...new Set(votes.map((v) => v.judge))].sort();
-    return json({ list: ctx.list, lens: lensSummary(lens), judges, progress: progress({ judgments: mine.length, activeItems: items.length, msSamples: mine.map((v) => v.ms) }), ...board });
+    const activeVotes = mine.filter((v) => byId.has(v.left) && byId.has(v.right));
+    const history = ctx.list.cadence === "forever" ? activeVotes : finitePairHistory(records, judge, lens.id, byId);
+    return json({ list: ctx.list, lens: lensSummary(lens), judges,
+      progress: deckProgress(ctx.list.cadence, [...byId.keys()], activeVotes, history), ...board });
   }
 
   if (action === "export/eval-trial.jsonl" && method === "GET") {
@@ -693,7 +703,7 @@ export async function handle(request, env, ctx) {
     const status = err instanceof HttpError || err instanceof StoreError ? err.status : err instanceof LineageError ? 422 : err instanceof ImportError ? 400 : 500;
     if (status === 500) reportWorkerError(err, env, ctx);
     const message = status === 500 ? "Something went wrong on the server. Nothing was lost; try again." : err.message;
-    const body = err instanceof VisualProofError ? { error: message, offenders: err.offenders } : { error: message };
+    const body = err instanceof VisualProofError ? { error: message, offenders: err.offenders } : { error: message, ...(err instanceof StoreError ? err.details : {}) };
     return withHeaders(json(body, status), {}, { https });
   }
 }

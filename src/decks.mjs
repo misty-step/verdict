@@ -2,10 +2,10 @@ import { proxiedMedia, visualPreview } from "./media.mjs";
 // The Deck Queue projects one default lens per list and every open blind duel.
 import { tasteExport, tasteFields } from "./export.mjs";
 import { listOpenDuelDecks } from "./duels.mjs";
-import { isBothWeak, leaderboard, liveVotes, pairKey, progress, roundProgress } from "./elo.mjs";
+import { isBothWeak, leaderboard, liveVotes, judgedPairs, pairCapacity, progress, roundProgress } from "./elo.mjs";
 import { isAestheticList } from "./import.mjs";
 import { canRevealLineage, generationBreakdown, lineageOf, usesLineage } from "./lineage.mjs";
-import { getList, getRecords, lensItems, listDeckInputs, listLists, tasteFromRow } from "./store.mjs";
+import { getList, getRecords, visualReadiness, lensItems, listDeckInputs, listLists, tasteFromRow } from "./store.mjs";
 
 /** A judge is `frontier` when it is a Frontier seat or a service identity, else `human`. */
 export const judgeKind = (judge, frontierJudges = {}) =>
@@ -34,15 +34,23 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const DEFAULT_QUESTION = "Which is better?";
 const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
-  : deck.cadence === "forever" ? deck.entries >= 2
-    : deck.progress.round.target > 0 && !deck.progress.round.complete;
+  : deck.ready_to_judge === false ? false
+    : deck.cadence === "forever" ? deck.entries >= 2
+    : deck.unjudged > 0 && !deck.progress.round.complete;
 
 export const defaultDeckLens = (lenses) => lenses.find((lens) => lens.id === "default") ?? lenses[0];
 
-export function deckProgress(cadence, items, votes) {
-  const view = progress({ judgments: votes.length, activeItems: items.length, msSamples: votes.map((v) => v.ms) });
-  view.round = roundProgress({ items, votes });
-  if (cadence === "forever") {
+export const finitePairHistory = (records, judge, lens, ids) => records.filter((v) =>
+  v.kind === "vote" && v.judge === judge && v.lens === lens && ids.has(v.left) && ids.has(v.right));
+
+export function deckProgress(cadence, items, votes, history = votes) {
+  const finite = cadence !== "forever";
+  const view = progress({ finite, judgments: finite ? judgedPairs(votes).size : votes.length, activeItems: items.length, msSamples: votes.map((v) => v.ms) });
+  view.round = roundProgress({ items, votes, finite });
+  if (finite && items.length >= 2 && judgedPairs(history).size === pairCapacity(items.length)) {
+    Object.assign(view, { remaining: 0, minutes: 0, settled: true, text: "All unique pairs judged." });
+  }
+  if (!finite) {
     view.cadence = cadence;
     view.round.complete = false;
   }
@@ -59,10 +67,11 @@ function projectRankingDeck(ctx, lens, judge, records) {
   const votes = liveVotes(records)
     .filter((v) => ids.has(v.left) && ids.has(v.right));
   const mine = votes.filter((v) => v.judge === judge);
-  const pairs = (items.length * (items.length - 1)) / 2;
-  const seen = new Set(mine.map((v) => pairKey(v.left, v.right))).size;
+  const pairs = pairCapacity(items.length);
+  const history = ctx.list.cadence === "forever" ? mine : finitePairHistory(records, judge, lens.id, ids);
+  const seen = judgedPairs(history).size;
   const visual = isAestheticList(ctx.list, ctx.lenses);
-  const prog = deckProgress(ctx.list.cadence, [...ids], mine);
+  const prog = deckProgress(ctx.list.cadence, [...ids], mine, history);
   return {
     id: `${ctx.list.id}/${lens.id}`,
     kind: "ranking",
@@ -76,6 +85,7 @@ function projectRankingDeck(ctx, lens, judge, records) {
     collection: ctx.list.title,
     tags: [visual ? "Visual" : "Text", plural(items.length, "entry", "entries")],
     entries: items.length,
+    ...visualReadiness(ctx),
     pairs,
     unjudged: Math.max(0, pairs - seen),
     votes: votes.length,

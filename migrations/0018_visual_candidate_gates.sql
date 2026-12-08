@@ -1,0 +1,1 @@
+ALTER TABLE lists ADD COLUMN visual_candidate_gates INTEGER NOT NULL DEFAULT 0;

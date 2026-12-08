@@ -1,6 +1,6 @@
 ---
 surface: https://verdict.mistystep.io/app/new
-covers: [public/app.js, src/app.mjs, src/decks.mjs, src/import.mjs, src/store.mjs, src/lineage.mjs]
+covers: [public/app.js, src/app.mjs, src/decks.mjs, src/import.mjs, src/store.mjs, src/lineage.mjs, src/playability-proof.mjs]
 checks:
   - node --test src/import.test.mjs src/app.test.mjs src/brand-kit-gate.test.mjs test/initiative-decks.test.mjs
 ---
@@ -20,6 +20,10 @@ A judge turns an existing list into judgeable entries and can update the source 
 - A sync matches by explicit ID, URL, then title slug. Matched entries keep their IDs and vote history, and entries missing from the source remain in the list.
 - Lenses share entries. Each supplies its own question, and pairing and ranking use active entries that match its filter.
 - Aesthetic lists require visual reference media. Initiative decks accept candidates and their screenshots, walkthroughs, and optional lineage through the API.
+
+- To finalize a new finite visual deck, POST to `/api/lists/:id/items` with at least five distinct active candidates after the append. Count a normalized preview URL or candidate URL once, ignoring URL fragments. For candidates without a URL, count a normalized title and axis once. Reused IDs keep the stored candidate and retired candidates contribute zero. A short batch returns HTTP 422 with `min_candidates_required`, `minimum` and `actual` before writing any rows.
+- Use `allow_partial: true` to append incrementally. The ingest response, deck, and next-pair views expose `ready_to_judge`. An underfilled deck returns no pair and rejects votes. Finite decks created before the minimum was introduced retain their original eligibility.
+- Visual live-code candidates, including inferred live pages, require a passing structured `playability_proof` from the [Chrome gate](pick-live-prototypes.md). A failed or missing required report rejects the entire batch with HTTP 422, `playability_gate_failed` and per-candidate `details`. The test environment can explicitly waive missing reports for legacy fixtures.
 
 ## Import acceptance
 

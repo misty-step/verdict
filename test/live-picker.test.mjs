@@ -58,7 +58,7 @@ test("Chromium flips two interactive full-size prototypes instantly and exports 
     { title: "Compact footer", media: { desktop: "/brand-kits/factory/hero-desktop.webp" } },
     { title: "Open footer", media: { desktop: "/brand-kits/warp/hero-desktop.webp" } },
   ] });
-  await post("/api/decks", { id: "prototype-studies", title: "Prototype studies" });
+  await post("/api/decks", { id: "prototype-studies", kind: "text", title: "Prototype studies" });
   await post("/api/lists/prototype-studies/items", { candidates: [
     { id: "compact", title: "Compact", url: prototype + "/compact", axis: "Navigation density" },
     { id: "open", title: "Open", liveUrl: prototype + "/open", tradeoffs: ["More links", "high"] },

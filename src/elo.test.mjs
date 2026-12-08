@@ -51,17 +51,17 @@ test("Both Weak lowers each rating against the quality floor even at unequal rat
 test("rounds use ceil(1.5 × entries) and report confidence separately from completion", () => {
   const ids = items(8).map((i) => i.id);
   const log = ids.map((id, i) => vote(id, ids[(i + 1) % ids.length], "tie"));
-  log.push(vote(ids[0], ids[1], "left"));
+  log.push(vote(ids[0], ids[2], "left"));
   assert.equal(roundProgress({ items: ids, votes: log.slice(0, 5) }).label, "Ranking taking shape");
   assert.equal(roundProgress({ items: ids, votes: log }).label, "Rankings stabilizing");
-  log.push(...Array.from({ length: 3 }, () => vote(ids[0], ids[1], "tie")));
+  log.push(...[3, 4, 5].map((i) => vote(ids[0], ids[i], "tie")));
   assert.deepEqual(roundProgress({ items: ids, votes: log }), {
     judged: 12, target: 12, complete: true, converged: false, label: "Rankings still provisional",
   });
   const clearLead = Array.from({ length: 200 }, () => vote("a", "b", "left"));
   assert.equal(roundProgress({ items: ["a", "b"], votes: clearLead }).label, "Rankings converged");
   assert.equal(roundProgress({ items: ["a", "b", "c"], votes: clearLead }).converged, false);
-  assert.equal(roundProgress({ items: ["a", "b", "c"], votes: [] }).target, 5);
+  assert.equal(roundProgress({ items: ["a", "b", "c"], votes: [] }).target, 3);
   assert.equal(roundProgress({ items: ["a"], votes: [] }).complete, false);
 });
 
@@ -175,7 +175,7 @@ function simulate({ n, steps, seed = "sim", strength = (id) => Number(id.slice(1
   const ids = items(n).map((i) => i.id);
   const log = [];
   const shown = [];
-  for (let s = 0; s < steps; s++) {
+  for (let s = 0; s < Math.min(steps, n * (n - 1) / 2); s++) {
     const pair = selectPair({ items: ids, votes: log, seed: `${seed}|${s}` });
     shown.push(pair);
     const p = expectedScore(strength(pair.left) * 40, strength(pair.right) * 40);
@@ -208,32 +208,33 @@ test("coverage first: every item is judged once before any is judged three times
   }
 });
 
-test("pairs never repeat back to back, never pair an item with itself, and rest items", () => {
-  for (const n of [3, 4, 6, 12, 40]) {
-    const { shown } = simulate({ n, steps: 300, seed: `rules${n}` });
-    shown.forEach((p, i) => {
-      assert.notEqual(p.left, p.right);
-      if (i === 0) return;
-      assert.notEqual(pairKey(p.left, p.right), pairKey(shown[i - 1].left, shown[i - 1].right), `n=${n} step ${i}: repeated the pair just judged`);
-      if (n >= 4 && i >= 2) {
-        for (const id of [p.left, p.right]) {
-          const streak = [shown[i - 2], shown[i - 1]].every((q) => q.left === id || q.right === id);
-          assert.ok(!streak, `n=${n} step ${i}: ${id} appeared in three consecutive pairs`);
-        }
-      }
-    });
-  }
-});
+for (const n of [2, 3, 4, 5, 6, 12]) {
+  test(`finite selection exhausts all ${n}-item pairs exactly once`, () => {
+    const total = n * (n - 1) / 2;
+    for (let seed = 0; seed < 10; seed++) {
+      const { ids, log, shown } = simulate({ n, steps: total, seed });
+      assert.equal(new Set(shown.map(({ left, right }) => pairKey(left, right))).size, total);
+      assert.ok(shown.every(({ left, right, priorMeetings }) => left !== right && priorMeetings === 0));
+      assert.equal(selectPair({ items: ids, votes: log, seed }), null);
+      const last = log.at(-1);
+      const remaining = selectPair({ items: ids, votes: log.slice(0, -1), seed, recent: [[last.right, last.left]] });
+      assert.equal(pairKey(remaining.left, remaining.right), pairKey(last.left, last.right));
+    }
+  });
+}
 
-test("a two-item list keeps serving its only pair", () => {
-  const { shown } = simulate({ n: 2, steps: 5, seed: "two" });
-  assert.ok(shown.every((p) => pairKey(p.left, p.right) === pairKey("i000", "i001")));
-  assert.equal(selectPair({ items: ["solo"], votes: [], seed: 1 }), null);
-  assert.equal(selectPair({ items: [], votes: [], seed: 1 }), null);
+test("finite selection rests items when an unjudged alternative exists", () => {
+  const { shown } = simulate({ n: 12, steps: 30, seed: "rest" });
+  for (let i = 2; i < shown.length; i++) {
+    for (const id of [shown[i].left, shown[i].right]) {
+      assert.ok(!shown.slice(i - 2, i).every(({ left, right }) => left === id || right === id));
+    }
+  }
+  for (const items of [[], ["solo"]]) assert.equal(selectPair({ items, votes: [], seed: 1 }), null);
 });
 
 test("sides are randomized, so position bias can be measured", () => {
-  const { shown } = simulate({ n: 10, steps: 400, seed: "sides" });
+  const { shown } = simulate({ n: 30, steps: 400, seed: "sides" });
   const anchorLeft = shown.filter((p) => p.anchor === p.left).length;
   assert.ok(anchorLeft > 150 && anchorLeft < 250, `anchor shown left ${anchorLeft}/400 times`);
 });
@@ -288,13 +289,15 @@ test("choosing the next pair takes under 50 ms on 200 items and 5,000 judgments"
   assert.ok(performance.now() - t1 < 200, "leaderboard over 200 ms");
 });
 
-test("progress reports judgments per item against the settled mark, never a score", () => {
-  assert.equal(progress({ judgments: 0, activeItems: 10 }).text, "0.0 judgments per item · about 3 minutes to a settled order");
+test("finite coverage progress is capped at pair capacity", () => {
+  assert.equal(progress({ judgments: 0, activeItems: 10 }).text, "0.0 judgments per item · about 2 minutes to a settled order");
   const mid = progress({ judgments: 30, activeItems: 10, msSamples: [2000, 2000, 2000] });
   assert.equal(mid.perItem, 6);
-  assert.equal(mid.remaining, 30);
+  assert.equal(mid.mark, 9);
+  assert.equal(mid.remaining, 15);
   assert.equal(mid.text, "6.0 judgments per item · about a minute to a settled order");
-  assert.equal(progress({ judgments: 60, activeItems: 10 }).text, "Settled. More judgments sharpen the edges.");
+  assert.equal(progress({ judgments: 45, activeItems: 10 }).text, "All unique pairs judged.");
+  assert.equal(progress({ judgments: 60, activeItems: 10, finite: false }).text, "Settled. More judgments sharpen the edges.");
   assert.equal(progress({ judgments: 0, activeItems: 1 }).text, "");
 });
 

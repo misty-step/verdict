@@ -47,7 +47,8 @@ const duelPath = (id, verb = "judge") => `/app/${verb}/duels/${enc(id)}`;
 const duelApi = (id) => `/api/duels/${enc(id)}`;
 const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
   : deck.cadence === "forever" ? deck.entries >= 2
-    : deck.progress.round.target > 0 && !deck.progress.round.complete;
+    : deck.ready_to_judge === false ? false
+    : deck.unjudged > 0 && !deck.progress.round.complete;
 
 function resolveDeck(listId, lensId) {
   const decks = rankingDecks();
@@ -470,10 +471,11 @@ async function showDuelJudge(id, guard) {
   }
 }
 
-function renderRound({ pair, progress, empty }) {
+function renderRound({ pair, progress, empty, exhausted }) {
   const wasConverged = state.progress?.round.converged;
   state.progress = progress;
   renderProgress();
+  if (exhausted) return renderComplete(empty);
   if (!pair) return renderEmpty(empty);
   const round = progress.round;
   if (progress.cadence !== "forever" && round.complete && (!state.keepJudging || (round.converged && !wasConverged))) {
