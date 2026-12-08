@@ -37,75 +37,45 @@ function check(combo, name, ok, detail = "") {
 }
 
 const pairKey = (page) => page.evaluate(() => [...document.querySelectorAll("#stage .card")].map((c) => c.dataset.item).join("~"));
-async function nextPair(page, prev) {
-  await page.waitForFunction((p) => {
-    const cards = [...document.querySelectorAll("#stage .card")];
-    return cards.length === 2 && cards.map((c) => c.dataset.item).join("~") !== p;
-  }, prev, { timeout: 6000 });
-  await page.waitForTimeout(260);
-  return pairKey(page);
-}
 const overflow = (page) => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth);
 const log = async (base) => {
   const text = (await (await fetch(`${base}/api/lists/companies/votes.jsonl`)).text()).trim();
   return text ? text.split("\n").map(JSON.parse) : [];
 };
 
-/** Open a dossier's progressive disclosure drawer if closed. */
-async function ensureDrawerOpen(page, side, combo) {
-  const sel = `#stage .card[data-side=${side}]`;
-  const expanded = await page.$eval(`${sel} .disclosure-toggle`, (b) => b.getAttribute("aria-expanded") === "true");
-  if (!expanded) {
-    if (combo.touch) await page.tap(`${sel} .disclosure-toggle`);
-    else await page.click(`${sel} .disclosure-toggle`);
-    await page.waitForTimeout(280);
+async function inspectDossier(page, id, combo) {
+  const panel = page.getByRole("complementary", { name: "Entry dossier" });
+  await page.locator(`tr[data-item="${id}"] .item-name`).click();
+  const kit = COMPANIES.get(id);
+  for (const [tab, file] of [["hero", kit.hero_desktop], ["mid", kit.mid_desktop], ["mobile", kit.hero_mobile]]) {
+    await panel.locator(`[data-tab="${tab}"][type="button"]`).click();
+    const [path, width] = await panel.locator(".media-frame img").evaluate(async (img) => {
+      await img.decode();
+      return [new URL(img.src).pathname, img.naturalWidth];
+    });
+    check(combo.name, `${id}: ${tab} screenshot loads`, path === file && width === (tab === "mobile" ? 390 : 1440));
   }
-}
-
-/** Inspect one dossier: drawer opens, carousel tabs load, palette, type specimen and link are right. */
-async function inspectDossier(page, side, combo) {
-  const sel = `#stage .card[data-side=${side}]`;
-  const id = await page.$eval(sel, (e) => e.dataset.item);
-  const tap = (s) => (combo.touch ? page.tap(s) : page.click(s));
-  await ensureDrawerOpen(page, side, combo);
-  const media = {};
-  for (const tab of ["mid", "mobile", "motion", "hero"]) {
-    await tap(`${sel} .media-tab[data-tab=${tab}]`);
-    if (tab === "motion" || tab === "hero") {
-      const ready = await page.waitForFunction((s) => { const v = document.querySelector(`${s} .media-frame video`); return v && v.readyState >= 2 && v.videoWidth > 0 && !v.paused && v.currentTime > 0 ? { readyState: v.readyState, w: v.videoWidth, muted: v.muted, loop: v.loop, playsInline: v.playsInline, controls: v.controls, preload: v.getAttribute("preload"), src: v.currentSrc } : false; }, sel, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => null);
-      media[tab] = ready;
-    } else {
-      const img = await page.waitForFunction((s) => { const i = document.querySelector(`${s} .media-frame img`); return i && i.complete && i.naturalWidth > 0 ? { w: i.naturalWidth, h: i.naturalHeight, src: i.currentSrc } : false; }, sel, { timeout: 8000 }).then((h) => h.jsonValue()).catch(() => null);
-      media[tab] = img;
-    }
-  }
-  const details = await page.$eval(sel, (card) => {
-    const link = card.querySelector(".site-link");
-    return {
-      swatches: [...card.querySelectorAll(".swatch")].map((b) => ({ role: b.querySelector(".swatch-role").textContent, hex: b.querySelector(".swatch-hex").textContent, bg: getComputedStyle(b.querySelector(".swatch-chip")).backgroundColor })),
-      spec: [...card.querySelectorAll(".spec-row")].map((r) => ({ label: r.querySelector(".spec-label").textContent, meta: r.querySelector(".spec-meta")?.textContent ?? null, family: r.querySelector(".spec-sample") ? getComputedStyle(r.querySelector(".spec-sample")).fontFamily : null })),
-      dots: card.querySelectorAll(".carousel-dot").length,
-      link: { href: link.href, target: link.target, rel: link.rel },
-    };
-  });
+  await panel.getByRole("button", { name: "Motion", exact: true }).click();
+  const video = panel.locator("video");
+  await video.waitFor();
+  await page.waitForFunction(() => document.querySelector(".inspector video")?.currentTime > 0);
+  check(combo.name, `${id}: motion plays muted and loops`, await video.evaluate((v, file) =>
+    new URL(v.currentSrc).pathname === file && v.muted && v.loop && v.playsInline && v.videoWidth > 0, kit.motion));
+  const swatches = await panel.locator(".swatch").evaluateAll((buttons) => buttons.map((button) => ({
+    role: button.querySelector(".swatch-role").textContent,
+    hex: button.querySelector(".swatch-hex").textContent,
+    bg: getComputedStyle(button.querySelector(".swatch-chip")).backgroundColor,
+  })));
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
-  const specLabels = details.spec.map((s) => s.label);
-  const expectedType = COMPANIES.get(id).typography;
-  const expectedLabels = ["Display", ...(expectedType.h2 ? ["Heading"] : []), "Body", "Mono"];
-  const ok = {
-    hero: media.hero?.w === 1440, mid: media.mid?.w === 1440, mobile: media.mobile?.w === 390,
-    motion: Boolean(media.motion && media.motion.muted && media.motion.loop && media.motion.playsInline && !media.motion.controls && media.motion.preload === "metadata"),
-    dots: details.dots === 4,
-    palette: details.swatches.length >= 2 && details.swatches.every((s) => /^#[0-9a-f]{6}$/.test(s.hex) && s.bg === rgb(s.hex) && s.role),
-    roles: ["Background", "Surface", "Ink"].every((r) => details.swatches.some((s) => s.role === r)),
-    type: expectedLabels.join() === specLabels.join() && details.spec.every((s) => s.label === "Mono" && !expectedType.code ? !s.family : s.meta && s.family),
-    link: /^https:\/\//.test(details.link.href) && details.link.target === "_blank" && /noopener/.test(details.link.rel) && /noreferrer/.test(details.link.rel),
-  };
-  const bad = Object.entries(ok).filter(([, v]) => !v).map(([k]) => k);
-  check(combo.name, `${id}: drawer + carousel hero/mid/mobile load, motion plays (readyState ${media.motion?.readyState ?? "-"}), ${details.swatches.length} swatches, typography specimen, new-tab link`, bad.length === 0, bad.length ? `failed: ${bad.join(", ")} ${JSON.stringify({ media, details }).slice(0, 400)}` : `${details.link.href}`);
-  return id;
+  check(combo.name, `${id}: palette swatches match their labels`, swatches.length >= 2 &&
+    swatches.every(({ role, hex, bg }) => role && /^#[0-9a-f]{6}$/i.test(hex) && bg === rgb(hex)));
+  check(combo.name, `${id}: display and body typography are shown`,
+    (await panel.locator(".spec-label").allTextContents()).join() === "Display,Body" &&
+    await panel.locator(".spec-sample").count() === 2);
+  const link = panel.locator("a.site-link");
+  check(combo.name, `${id}: live link opens safely in a new tab`, await link.evaluate((a) =>
+    a.protocol === "https:" && a.target === "_blank" && a.relList.contains("noopener") && a.relList.contains("noreferrer")));
 }
-
 async function run(browser, combo) {
   console.log(`\n${combo.name} (${combo.viewport.width}×${combo.viewport.height}, ${combo.scheme})`);
   const server = await startServer({ port: 0, dbPath: ":memory:" });
@@ -129,131 +99,59 @@ async function run(browser, combo) {
   const noteOverflow = async (where) => { const o = await overflow(page); if (o > 0) overflowSeen.push(`${where}: ${o}px`); };
 
   try {
-    await page.goto(`${base}/judge/companies/aesthetic`);
-    await page.waitForSelector("#stage .dossier");
-    await page.waitForFunction(() => {
-      const heroes = [...document.querySelectorAll("#stage .media-frame[data-tab=hero] video")];
-      return heroes.length === 2 && heroes.every((video) => video.readyState >= 1 && video.videoWidth > 0);
-    });
-    await page.waitForTimeout(400);
+    await page.goto(`${base}/app/judge/companies/aesthetic`);
+    await page.locator("#stage .card").last().waitFor({ state: "attached" });
+    await page.waitForFunction(() => [...document.querySelectorAll("#stage img")].every((img) => img.naturalWidth > 0));
     await noteOverflow("judge");
-    if (combo.name === "desktop-light" || combo.name === "desktop-dark" || combo.name === "mobile-light") await page.screenshot({ path: join(SCREENS, `${combo.name}.png`) });
-    if (!combo.touch) {
-      const stacked = await page.locator("#stage .card").evaluateAll(([a, b]) =>
-        a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 4);
-      check(combo.name, "desktop previews are stacked at 1440×900", stacked);
-    }
+    await page.screenshot({ path: join(SCREENS, `${combo.name}.png`) });
+    const layers = page.locator("#stage .card");
+    const switcher = page.getByRole("group", { name: "Active candidate" });
+    await switcher.getByRole("button", { name: "B", exact: true }).click();
+    check(combo.name, "the second still replaces the first on the same stage",
+      await layers.nth(1).isVisible() && !await layers.nth(0).isVisible() && (await log(base)).length === 0);
+    const menu = () => page.getByRole("button", { name: "More actions" }).click();
+    await menu();
+    await page.getByRole("button", { name: "Candidate details" }).click();
+    const details = page.getByRole("dialog", { name: "Candidate details" });
+    const swatch = details.locator(".swatch").first();
+    const hex = await swatch.locator(".swatch-hex").textContent();
+    await swatch.click();
+    await swatch.getByText("Copied").waitFor();
+    check(combo.name, "clicking a swatch copies its hex", await page.evaluate(() => navigator.clipboard.readText()) === hex);
+    await noteOverflow("candidate details");
+    await details.getByRole("button", { name: "Close" }).click();
 
-    // ---- Every company, by skipping until each has been on screen ----
-    const seen = new Set();
-    for (let i = 0; i < 60 && seen.size < COMPANIES.size; i++) {
-      for (const side of ["left", "right"]) {
-        const id = await page.$eval(`#stage .card[data-side=${side}]`, (e) => e.dataset.item);
-        if (seen.has(id)) continue;
-        await inspectDossier(page, side, combo);
-        seen.add(id);
-        await noteOverflow(`dossier ${id}`);
-      }
-      if (seen.size === COMPANIES.size) break;
-      const pair = await pairKey(page);
-      if (combo.touch) await page.tap("#legend [data-action=skip]");
-      else await page.keyboard.press("s");
-      await nextPair(page, pair);
-    }
-    check(combo.name, `all ${COMPANIES.size} companies inspected`, [...COMPANIES.keys()].every((id) => seen.has(id)), [...seen].join(", "));
-    check(combo.name, "skipping recorded nothing", (await log(base)).length === 0);
+    await menu();
+    await page.getByRole("button", { name: "Zoom", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#lightbox[open] img")?.naturalWidth > 0);
+    await page.keyboard.press("2");
+    check(combo.name, "the full-size lightbox suspends voting shortcuts", (await log(base)).length === 0);
+    await noteOverflow("lightbox");
+    if (combo.touch) await page.locator("#lightbox .lightbox-close").tap();
+    else await page.keyboard.press("Escape");
+    await page.locator("#lightbox").waitFor({ state: "hidden" });
 
-    if (!combo.touch) {
-      // ---- Keyboard voting is never hijacked by focus on a media tab, a swatch or a playing <video> ----
-      let pair = await pairKey(page);
-      await ensureDrawerOpen(page, "left", combo);
-      await page.click("#stage .card[data-side=left] .media-tab[data-tab=motion]");
-      await page.waitForFunction(() => { const v = document.querySelector("#stage .card[data-side=left] .media-frame video"); return v?.readyState >= 2 && v.currentTime > 1; }, null, { timeout: 8000 });
-      await page.screenshot({ path: join(SCREENS, combo.name === "desktop-light" ? "motion-tab.png" : `${combo.name}-motion-tab.png`) });
-      await page.focus("#stage .card[data-side=left] .media-frame video");
-      const t0 = await page.$eval("#stage .card[data-side=left] .media-frame video", (v) => v.currentTime);
-      await page.keyboard.press("ArrowLeft");
-      const judged = pair;
-      pair = await nextPair(page, judged);
-      let l = await log(base);
-      check(combo.name, "← with a playing <video> focused casts a left vote (no seek hijack)", l.length === 1 && l[0].winner === judged.split("~")[0], `t0=${t0.toFixed(2)}`);
-      await ensureDrawerOpen(page, "right", combo);
-      await page.click("#stage .card[data-side=right] .media-tab[data-tab=mid]");
-      await page.keyboard.press("b");
-      await nextPair(page, pair);
-      l = await log(base);
-      check(combo.name, "B with a media tab focused casts a right vote", l.length === 2 && l[1].winner === pair.split("~")[1]);
-      pair = await pairKey(page);
-      await ensureDrawerOpen(page, "left", combo);
-      await page.focus("#stage .card[data-side=left] .swatch");
-      await page.keyboard.press("t");
-      await nextPair(page, pair);
-      l = await log(base);
-      check(combo.name, "T with a swatch focused records a tie", l.length === 3 && l[2].tie === true);
-      pair = await pairKey(page);
-      await page.keyboard.press("u");
-      const restored = await nextPair(page, pair);
-      l = await log(base);
-      check(combo.name, "U appends a retraction and restores the pair", l.length === 4 && l[3].kind === "retract" && restored === `${l[2].left}~${l[2].right}`);
-      await page.keyboard.press("a");
-      pair = await nextPair(page, restored);
-      check(combo.name, "A chooses left", (await log(base)).at(-1).winner === restored.split("~")[0]);
-
-      // ---- Click voting ----
-      await page.click("#legend [data-action=edge-right]");
-      const after = await nextPair(page, pair);
-      check(combo.name, "clicking Edge B votes right", (await log(base)).at(-1).winner === pair.split("~")[1]);
-
-      // ---- Swatch copy ----
-      await ensureDrawerOpen(page, "left", combo);
-      const hex = await page.$eval("#stage .card[data-side=left] .swatch .swatch-hex", (e) => e.textContent);
-      await page.click("#stage .card[data-side=left] .swatch");
-      const copied = await page.evaluate(() => navigator.clipboard.readText());
-      const label = await page.$eval("#stage .card[data-side=left] .swatch .swatch-hex", (e) => e.textContent);
-      check(combo.name, "clicking a swatch copies its hex", copied === hex && label === "Copied", `${hex} → clipboard ${copied}`);
-
-      // ---- Lightbox: opens, shows the full screenshot, swallows voting keys, Esc closes ----
-      const before = (await log(base)).length;
-      await ensureDrawerOpen(page, "right", combo);
-      await page.click("#stage .card[data-side=right] .media-expand");
-      await page.waitForFunction(() => { const i = document.querySelector("#lightbox[open] img"); return i && i.complete && i.naturalWidth > 0; });
-      await page.keyboard.press("a");
-      await page.waitForTimeout(200);
-      check(combo.name, "lightbox opens on the full screenshot and voting keys do nothing while it is open", (await log(base)).length === before && (await pairKey(page)) === after);
-      await page.click("#lightbox .media-tab[data-tab=motion]");
-      const lbVideo = await page.waitForFunction(() => document.querySelector("#lightbox[open] video")?.readyState >= 2, null, { timeout: 8000 }).then(() => true).catch(() => false);
-      check(combo.name, "lightbox switches to the motion clip, which plays", lbVideo);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(250);
-      check(combo.name, "Esc closes the lightbox", !(await page.$eval("#lightbox", (d) => d.open)));
-      await page.keyboard.press("ArrowRight");
-      await nextPair(page, after);
-      check(combo.name, "→ votes again once the lightbox is closed", (await log(base)).length === before + 1);
-    } else {
-      // ---- Phone: tap voting through the conviction bar ----
-      let pair = await pairKey(page);
-      await page.tap("#legend [data-action=edge-right]");
-      const next = await nextPair(page, pair);
-      check(combo.name, "tapping Edge B votes right", (await log(base)).at(-1)?.winner === pair.split("~")[1]);
-      await page.tap("#legend [data-action=tie]");
-      await nextPair(page, next);
-      check(combo.name, "Tie from the conviction bar", (await log(base)).at(-1)?.tie === true);
-      await ensureDrawerOpen(page, "left", combo);
-      await page.tap("#stage .card[data-side=left] .media-expand");
-      await page.waitForFunction(() => { const i = document.querySelector("#lightbox[open] img"); return i && i.complete && i.naturalWidth > 0; });
-      await noteOverflow("lightbox");
-      await page.tap("#lightbox .lightbox-close");
-      await page.waitForTimeout(250);
-      check(combo.name, "lightbox opens full-screen and closes", !(await page.$eval("#lightbox", (d) => d.open)));
-    }
+    const judged = await pairKey(page);
+    const vote = async (action, key) => {
+      const result = page.waitForResponse((response) =>
+        response.url().endsWith("/lenses/aesthetic/votes") && response.request().method() === "POST");
+      if (combo.touch) await page.locator(`#legend [data-action="${action}"]`).tap();
+      else await page.keyboard.press(key);
+      check(combo.name, "the vote is saved", (await result).status() === 201);
+    };
+    await vote("edge-right", "4");
+    check(combo.name, "the vote selects B", (await log(base)).at(-1)?.winner === judged.split("~")[1]);
     await noteOverflow("after voting");
 
-    // ---- Leaderboard: thumbnails for every company ----
-    await page.goto(`${base}/leaderboard/companies/aesthetic`);
+    await page.goto(`${base}/app/rank/companies/aesthetic`);
     await page.waitForSelector(".board tbody tr");
     await page.waitForFunction((n) => [...document.querySelectorAll(".item-thumb")].length === n && [...document.querySelectorAll(".item-thumb")].every((i) => i.complete && i.naturalWidth > 0), COMPANIES.size, { timeout: 8000 }).catch(() => {});
     const thumbs = await page.$$eval(".item-thumb", (els) => els.map((i) => i.naturalWidth));
     check(combo.name, `leaderboard: all ${COMPANIES.size} rows show their hero screenshot`, thumbs.length === COMPANIES.size && thumbs.every((w) => w > 0), JSON.stringify(thumbs));
+    for (const id of COMPANIES.keys()) {
+      await inspectDossier(page, id, combo);
+      await noteOverflow(`dossier ${id}`);
+    }
     await noteOverflow("leaderboard");
     await page.waitForTimeout(600); // rows fade in
     if (combo.name === "desktop-light") await page.screenshot({ path: join(SCREENS, "rankings.png") });

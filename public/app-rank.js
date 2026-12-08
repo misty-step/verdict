@@ -1,5 +1,5 @@
 import {
-  enc, expandIcon, h, kindBadge, lineageTags, liveLink, liveUrl, openLive, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
+  copyRiffButton, enc, expandIcon, h, kindBadge, lineageTags, liveLink, liveUrl, openLive, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
 } from "./app-kit.js";
 
 // Rank: the live Elo leaderboard for one Deck, plus a visual dossier inspector for whichever Entry is selected.
@@ -130,6 +130,7 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
             h("div", { class: "rank-record" },
               deck.initiative && preview ? liveLink(preview, "Open preview") : null,
               h("span", { class: "item-sub" }, `${r.wins}–${r.losses}–${r.ties}`, h("span", { class: "visually-hidden" }, " wins, losses, ties"), ` · ${plural(r.games, "vote")}`)),
+            r.riff ? copyRiffButton([{ codename: r.codename, url: r.riff.url }], r.riff.note) : null,
             promotionControl(api, deck.list, r, label),
             r.bothWeak ? h("span", { class: "weak-count" }, `Both weak · ${r.bothWeak}`) : null,
             r.notes.length ? h("ul", { class: "item-notes", "aria-label": "Gut notes" }, ...r.notes.map((n) => h("li", {}, n))) : null))),

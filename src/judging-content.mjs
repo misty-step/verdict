@@ -88,3 +88,37 @@ export function runnerBody(body) {
   }
 }
 
+
+const WEB_DOCUMENT = /\.x?html?$/i;
+
+/**
+ * Whether an address is a web page a judge can open and use. Only an http(s) address whose last path segment has no
+ * file extension, or an explicit web-document one (.html, .htm, .xhtml), is a page. Every other extension is a file.
+ */
+export function isLivePageUrl(raw) {
+  if (typeof raw !== "string") return false;
+  let url;
+  try { url = new URL(raw); } catch { return false; }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  // An encoded dot ("hero%2Ewebp", "hero%252Ewebp") is still a file extension: decode before reading the last segment.
+  let pathname = url.pathname;
+  for (let depth = 0; /%[\da-f]{2}/i.test(pathname); depth++) {
+    if (depth === 8) return false;
+    try { pathname = decodeURIComponent(pathname); } catch { return false; }
+  }
+  const segment = pathname.slice(pathname.lastIndexOf("/") + 1);
+  return !segment.includes(".") || WEB_DOCUMENT.test(segment);
+}
+
+export const previewAddress = (item) => item?.liveUrl ?? item?.artifactUrl;
+
+export function comparisonDetails(item, declared) {
+  const terms = [...declared, "high", "xhigh"];
+  const clean = (value) => typeof value === "string" && value.trim()
+    && !scanProvenance(value, terms).length ? value.trim().slice(0, 360) : null;
+  const axis = clean(item?.axis);
+  const parent = clean(item?.parent);
+  const tradeoffs = (Array.isArray(item?.tradeoffs) ? item.tradeoffs : [item?.tradeoffs])
+    .map(clean).filter(Boolean).slice(0, 6);
+  return { ...(axis ? { axis } : {}), ...(parent ? { parent } : {}), ...(tradeoffs.length ? { tradeoffs } : {}) };
+}

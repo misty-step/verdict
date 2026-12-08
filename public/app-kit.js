@@ -436,3 +436,31 @@ export function toggleSyncedVideos(stage) {
     }
   }, options);
 }
+
+export function copyRiffButton(survivors, note) {
+  const brief = [
+    "# Riff Winner · Generation gen+1",
+    "",
+    "## Survivors",
+    ...survivors.map(({ codename, url }) => `- ${codename} — ${url}`),
+    "",
+    "## Judge's note",
+    note || "No note recorded.",
+    "",
+    "## Genetic crossover / mutation",
+    survivors.length > 1
+      ? "Inspect the live survivors and combine their strongest traits in one crossover. Produce one focused mutation of that crossover."
+      : "Inspect the live survivor. Preserve its strongest traits and produce two focused mutations, each changing a different design axis.",
+    "Use the judge's note to guide what to retain. For each new candidate, provide a live URL, the parent codename(s), the changed axis, and its tradeoffs.",
+  ].join("\n");
+  return h("button", { class: "pill", type: "button", onclick: async (event) => {
+    const button = event.currentTarget;
+    try {
+      await navigator.clipboard.writeText(brief);
+      button.textContent = "Riff brief copied";
+    } catch {
+      button.textContent = "Couldn’t copy. Try again";
+    }
+    announce(button.textContent);
+  } }, "Copy Riff Brief");
+}
