@@ -60,6 +60,15 @@ test("Chrome preseed gate detects missing images, errors, empty text, overflow a
   }
 });
 
+test("Chrome preseed gate fails when horizontal overflow is confined to mobile", async (t) => {
+  const dir = await fixture(t, '<style>aside{width:500px}</style><aside>' + copy + action + '</aside>');
+  const proof = await checkPlayability(dir, { headless });
+  assert.equal(proof.desktop_overflow_px, 0);
+  assert.ok(proof.mobile_overflow_px > 0);
+  assert.equal(proof.passed, false);
+  assert.ok(proof.details.includes(`mobile: horizontal overflow of ${proof.mobile_overflow_px}px`));
+});
+
 test("Chrome preseed gate checks post-click images and rejects cross-origin hotlinks on demand", async (t) => {
   const external = createServer((req, res) => res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(svg));
   await new Promise((ready) => external.listen(0, "127.0.0.1", ready));

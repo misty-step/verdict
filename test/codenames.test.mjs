@@ -530,7 +530,7 @@ test("only an extensionless or web-document preview is live code; any other file
     candidate("root", `${cdn}/`),
     candidate("path", `${cdn}/app/demo`),
     candidate("declared-live", `${cdn}/build.pdf`, { candidate_kind: "live_code" }),
-    candidate("declared-concept", `${cdn}/app/demo`, { candidate_kind: "visual_concept" }),
+    candidate("declared-concept", `${cdn}/app/concept`, { candidate_kind: "visual_concept" }),
   ] })).status, 201);
   const kinds = {
     heif: "visual_concept", mpeg: "visual_concept", pdf: "visual_concept", zip: "visual_concept",

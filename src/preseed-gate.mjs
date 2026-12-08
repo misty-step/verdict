@@ -110,7 +110,7 @@ export async function checkPlayability(target, { requireSelfHostedImages = false
         const account = (result) => {
           report[`${name}_overflow_px`] = Math.max(report[`${name}_overflow_px`], result.overflow);
           if (result.text < 40) issue(`visible text has ${result.text} characters (minimum 40)`);
-          if (name === "desktop" && result.overflow) issue(`horizontal overflow of ${result.overflow}px`);
+          if (result.overflow) issue(`horizontal overflow of ${result.overflow}px`);
           for (const src of result.broken) issue(`broken image: ${src}`);
           for (const src of result.external) issue(`external image: ${src}`);
         };
