@@ -34,7 +34,8 @@ export async function verifyAccessJwt(token, { team, aud, now = Date.now(), fetc
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlBytes(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
     if (!ok) return null;
     const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    if (!audiences.includes(aud)) return null;
+    const allowedAuds = String(aud).split(",").map((s) => s.trim()).filter(Boolean);
+    if (!audiences.some((a) => allowedAuds.includes(a))) return null;
     if (payload.iss !== `https://${team}`) return null;
     const t = Math.floor(now / 1000);
     if (typeof payload.exp !== "number" || payload.exp <= t) return null;
