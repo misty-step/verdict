@@ -103,6 +103,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
   const host = opt("host", "127.0.0.1");
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && !args.includes("--host")) throw new Error("refusing non-loopback host");
-  const { url } = await startServer({ port: Number(opt("port", process.env.PORT ?? 8787)), host, dbPath: opt("db", process.env.VERDICT_DB ?? join(root, ".dev-data", "verdict.sqlite")) });
+  const { url } = await startServer({
+    port: Number(opt("port", process.env.PORT ?? 8787)), host,
+    dbPath: opt("db", process.env.VERDICT_DB ?? join(root, ".dev-data", "verdict.sqlite")),
+    vars: {
+      VERDICT_VERIFIER_PUBKEY: process.env.VERDICT_VERIFIER_PUBKEY,
+      EVOKE_VERIFIER_PUBKEY: process.env.EVOKE_VERIFIER_PUBKEY,
+      REQUIRE_VERIFIER_SIGNATURES: process.env.REQUIRE_VERIFIER_SIGNATURES,
+    },
+  });
   console.log(`Verdict (local) on ${url}  ·  judge: local-judge  ·  D1: node:sqlite`);
 }

@@ -19,6 +19,6 @@ A judge can try both prototypes, return to where they left off, and pick a direc
 
 ## Pre-seed playability
 
-Run `bin/verdict-preseed-gate.mjs --require-self-hosted-images <preview-url-or-directory>` in an environment with headed Chrome or Chromium. Set `CHROME_BIN` if the executable is installed outside the standard paths. The gate opens an isolated session at 1440×900 and 390×844. Each view needs at least 40 visible text characters, zero broken images and browser errors, and an observable DOM, form or canvas change from at least one of up to five safe control clicks. Desktop horizontal overflow fails the gate. The report records mobile overflow.
+Run `bin/verdict-preseed-gate.mjs --require-self-hosted-images <preview-url-or-directory>` in an environment with headed Chrome or Chromium. Set `CHROME_BIN` if the executable is installed outside the standard paths. The gate opens an isolated session at 1440×900 and 390×844. Each view needs at least 40 visible text characters, zero broken images, browser errors and horizontal overflow, and an observable DOM, form or canvas change from at least one of up to five safe control clicks.
 
 Attach the emitted `playability_proof` object to the candidate before seeding. A failing check exits nonzero and includes diagnostics. When enabled, the self-hosted media check rejects external HTTP(S) images, including cross-origin image redirects. Local directories are served on loopback so relative assets and JavaScript modules use a normal HTTP origin.

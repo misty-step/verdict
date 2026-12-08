@@ -493,6 +493,8 @@ async function api(request, env, url, judge) {
   if (parts.length === 3 && method === "POST") {
     if (parts[2] === "items") return json(await addInitiativeCandidates(db, parts[1], await readJson(request), {
       skipPlayabilityGate: env.ENVIRONMENT === "test" && env.SKIP_PLAYABILITY_GATE === true,
+      verifierPublicKey: env.VERDICT_VERIFIER_PUBKEY || env.EVOKE_VERIFIER_PUBKEY,
+      requireVerifierSignatures: env.REQUIRE_VERIFIER_SIGNATURES === "true",
     }), 201);
     if (parts[2] === "archive") return json(await archiveList(db, parts[1]));
   }

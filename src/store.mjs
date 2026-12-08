@@ -1,4 +1,5 @@
-import { playabilityProblems } from "./playability-proof.mjs";
+import { BOOT_MANIFEST_DOMAIN, VISION_RECEIPT_DOMAIN, importVerifierKey, verifyPayload } from "./ed25519-lock.mjs";
+import { overflowProblems, playabilityProblems } from "./playability-proof.mjs";
 import { ARTIFACT_LINK, blindMedia, comparisonDetails, isLivePageUrl, previewAddress, runnerBody, stripJson } from "./judging-content.mjs";
 import { scanProvenance } from "./science/blind.mjs";
 import { ARTIFACT_ORIGIN, proxiedMedia, visualPreview } from "./media.mjs";
@@ -483,7 +484,83 @@ export function candidateKind(item, address) {
   return declared ?? (!visualPreview(address) && isLivePageUrl(address) ? "live_code" : "visual_concept");
 }
 
-export async function addInitiativeCandidates(db, listId, candidates, { blind, skipPlayabilityGate = false } = {}) {
+const sha256 = /^(?:sha256:)?[0-9a-f]{64}$/i;
+const normalizedLabel = (value) => textField(value).normalize("NFKC").trim().toLowerCase();
+const invalidCandidateProof = (reasons) => new StoreError("unsigned_or_invalid_candidate_proof", 422, { reasons });
+
+async function signatureProblems({ boot_manifest: boot, boot_manifest_sig, vision_receipt: vision, vision_receipt_sig }, id, kind, key) {
+  const [bootVerified, visionVerified] = await Promise.all([
+    object(boot) && verifyPayload(BOOT_MANIFEST_DOMAIN, boot, boot_manifest_sig, key),
+    object(vision) && verifyPayload(VISION_RECEIPT_DOMAIN, vision, vision_receipt_sig, key),
+  ]);
+  const problems = [];
+  if (!bootVerified) problems.push("boot_manifest and a valid Ed25519 boot_manifest_sig are required");
+  if (!visionVerified) problems.push("vision_receipt and a valid Ed25519 vision_receipt_sig are required");
+  if (bootVerified) {
+    const nonReasoningRender = kind === "visual_concept" && boot.kind === "media_render"
+      && ["none", "non_reasoning"].includes(boot.reasoning_effort);
+    if (!["high", "xhigh"].includes(boot.reasoning_effort) && !nonReasoningRender) {
+      problems.push("boot_manifest.reasoning_effort must be high or xhigh, with an explicit non-reasoning mode allowed for media renders");
+    }
+    for (const name of ["harness", "model"]) {
+      const label = normalizedLabel(boot[name]);
+      if (!label || label === "openrouter-fetch") problems.push(`boot_manifest.${name} must be present and cannot be openrouter-fetch`);
+    }
+    if (!normalizedLabel(boot.family)) problems.push("boot_manifest.family is required");
+    for (const name of ["owner_taste", "brand_kit"]) {
+      const digest = boot.context_digests?.[name];
+      if (!object(boot.context_digests) || typeof digest !== "string" || !sha256.test(digest)) {
+        problems.push(`boot_manifest.context_digests.${name} must be a SHA-256 digest`);
+      }
+    }
+  }
+  if (visionVerified) {
+    if (!["PASS", "PASS_WITH_MINOR_FINDINGS"].includes(vision.verdict)) problems.push("vision_receipt.verdict must be PASS or PASS_WITH_MINOR_FINDINGS");
+    const criticFamily = normalizedLabel(vision.critic_family);
+    if (!criticFamily || (bootVerified && criticFamily === normalizedLabel(boot.family))) {
+      problems.push("vision_receipt.critic_family must be present and differ from boot_manifest.family");
+    }
+    if (vision.live_browser !== true) problems.push("vision_receipt.live_browser must be true");
+    if (!Array.isArray(vision.hard_auto_rejects) || vision.hard_auto_rejects.length) {
+      problems.push("vision_receipt.hard_auto_rejects must be an empty array");
+    }
+    problems.push(...overflowProblems(vision).map((problem) => `vision_receipt.${problem}`));
+    if (vision.candidate_id !== id) problems.push("vision_receipt.candidate_id must match the candidate ID");
+  }
+  return problems;
+}
+
+function distinctArmProblems(input, entries) {
+  const seen = new Map();
+  return entries.flatMap((entry, index) => {
+    const { content_sha256, model, axis, provenance, boot_manifest, vision_receipt } = input[index];
+    const hashes = [content_sha256, provenance?.content_sha256, boot_manifest?.content_sha256, vision_receipt?.content_sha256]
+      .map(normalizedLabel).filter(Boolean).map((hash) => hash.replace(/^sha256:/, ""));
+    const { video, desktop, desktop_dark, mobile, images, preview_url } = entry.meta.media;
+    const addresses = [entry.url, preview_url, video].filter(Boolean);
+    const still = desktop ?? desktop_dark ?? mobile ?? images?.[0];
+    if (!addresses.length && still) addresses.push(still);
+    const urls = addresses.map((url) => new URL(url, "https://verdict.invalid").href);
+    const models = [boot_manifest?.model, model, provenance?.model].map(normalizedLabel).filter(Boolean);
+    const axes = [axis, provenance?.axis].map(normalizedLabel).filter(Boolean);
+    const title = normalizedLabel(entry.title);
+    const tuples = models.flatMap((name) => axes.map((armAxis) => JSON.stringify([name, armAxis, title])));
+    const problems = [];
+    for (const [field, values] of [["id", [entry.id]], ["content_sha256", hashes], ["url", urls], ["(model, axis, title)", tuples]]) {
+      for (const value of new Set(values)) {
+        const key = `${field}:${value}`;
+        const prior = seen.get(key);
+        if (prior === undefined) seen.set(key, index);
+        else problems.push(`duplicate ${field} also used by candidate at index ${prior}`);
+      }
+    }
+    return problems.length ? [{ index, id: entry.id, problems }] : [];
+  });
+}
+
+export async function addInitiativeCandidates(db, listId, candidates, {
+  blind, skipPlayabilityGate = false, verifierPublicKey, requireVerifierSignatures = false,
+} = {}) {
   const ctx = await getList(db, listId);
   if (ctx.list.archived_at) throw new StoreError("This list has been archived.", 409);
   const input = object(candidates) && Object.hasOwn(candidates, "candidates") ? candidates.candidates : [candidates];
@@ -491,14 +568,35 @@ export async function addInitiativeCandidates(db, listId, candidates, { blind, s
   const isBlind = ctx.list.meta?.blind === true || blind === true;
   const declared = isBlind ? [...new Set([...initiativeProvenance, ...input.flatMap(declaredProvenance)])] : [];
   const entries = input.map((candidate) => initiativeCandidate(candidate, isBlind, declared));
+  const kinds = entries.map((entry) => candidateKind(entry, entry.meta.media.preview_url ?? entry.url));
+  if (verifierPublicKey || requireVerifierSignatures) {
+    let key;
+    try {
+      key = await importVerifierKey(verifierPublicKey);
+    } catch {
+      throw invalidCandidateProof([{ problems: ["A valid Ed25519 verifier public key must be configured"] }]);
+    }
+    const reasons = [];
+    for (const [index, { id }] of entries.entries()) {
+      const problems = await signatureProblems(input[index], id, kinds[index], key);
+      if (problems.length) reasons.push({ index, id, problems });
+    }
+    if (reasons.length) throw invalidCandidateProof(reasons);
+  }
+
   const details = entries.flatMap((entry, index) => {
-    const proof = input[index].playability_proof;
-    if (candidateKind(entry, entry.meta.media.preview_url ?? entry.url) !== "live_code") return [];
-    if (!Object.hasOwn(input[index], "playability_proof") && (ctx.list.kind !== "visual" || skipPlayabilityGate)) return [];
-    const problems = playabilityProblems(proof);
+    const candidate = input[index];
+    const hasProof = Object.hasOwn(candidate, "playability_proof");
+    const liveCode = kinds[index] === "live_code";
+    if (!hasProof && (!liveCode || ctx.list.kind !== "visual" || skipPlayabilityGate)) return [];
+    const problems = liveCode ? playabilityProblems(candidate.playability_proof) : overflowProblems(candidate.playability_proof);
     return problems.length ? [{ index, id: entry.id, problems }] : [];
   });
   if (details.length) throw new StoreError("playability_gate_failed", 422, { details });
+  if (entries.length > 1) {
+    const reasons = distinctArmProblems(input, entries);
+    if (reasons.length) throw invalidCandidateProof(reasons);
+  }
 
   const at = new Date().toISOString();
   await db.batch(entries.map((it) => db.prepare(`INSERT INTO items

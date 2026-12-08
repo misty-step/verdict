@@ -1,8 +1,8 @@
 ---
 surface: https://verdict.mistystep.io/app/new
-covers: [public/app.js, src/app.mjs, src/decks.mjs, src/import.mjs, src/store.mjs, src/lineage.mjs, src/playability-proof.mjs]
+covers: [public/app.js, src/app.mjs, src/decks.mjs, src/import.mjs, src/store.mjs, src/lineage.mjs, src/playability-proof.mjs, src/ed25519-lock.mjs]
 checks:
-  - node --test src/import.test.mjs src/app.test.mjs src/brand-kit-gate.test.mjs test/initiative-decks.test.mjs
+  - node --test src/import.test.mjs src/app.test.mjs src/brand-kit-gate.test.mjs test/initiative-decks.test.mjs test/ed25519-lock.test.mjs
 ---
 # Preview and build a deck
 
@@ -23,7 +23,16 @@ A judge turns an existing list into judgeable entries and can update the source 
 
 - POST to `/api/lists/:id/items` to append one candidate or a batch. Reused IDs keep the stored candidate. Any minimum batch size beyond a single candidate is a generator pipeline policy.
 - Decks are viewable at any size. A lens becomes judgeable as soon as it has two active candidates, including on decks created with the former visual gate flag.
-- Visual live-code candidates, including inferred live pages, require a passing structured `playability_proof` from the [Chrome gate](pick-live-prototypes.md). A failed or missing required report rejects the entire batch with HTTP 422, `playability_gate_failed` and per-candidate `details`. The test environment can explicitly waive missing reports for legacy fixtures.
+- Visual live-code candidates, including inferred live pages, require a passing structured `playability_proof` from the [Chrome gate](pick-live-prototypes.md). Every submitted report must record numeric zero for both desktop and mobile overflow. A failed or missing required report rejects the entire batch with HTTP 422, `playability_gate_failed` and per-candidate `details`. The test environment can explicitly waive missing reports for legacy fixtures.
+- Ingest rejects a batch atomically when entries repeat a candidate ID, `content_sha256`, candidate address or complete `(model, axis, title)` tuple. These checks also apply when signature enforcement is disabled.
+
+## Signed candidate proofs
+
+- Configure `VERDICT_VERIFIER_PUBKEY` or its fallback `EVOKE_VERIFIER_PUBKEY` in the Worker or local server environment to enforce signed proofs for live code and visual concepts, including video-only candidates. The key accepts `ed25519:<64 hex>`, raw hex, base64-encoded raw bytes or SPKI PEM. Set `REQUIRE_VERIFIER_SIGNATURES=true` to enforce the gate even when a key is missing.
+- Sign the root-level `boot_manifest` and `vision_receipt` by prefixing each payload’s UTF-8 canonical JSON with `overmind-boot-manifest/v1\n` or `overmind-vision-receipt/v1\n`, respectively. Sort object keys recursively and preserve array order. Send the signatures in `boot_manifest_sig` and `vision_receipt_sig` as `ed25519:<128 hex>`.
+- The boot manifest identifies the harness, model and builder family, and includes SHA-256 digests for `context_digests.owner_taste` and `context_digests.brand_kit`. The harness and model may never be `openrouter-fetch`. Reasoning effort is `high` or `xhigh`. Visual concepts with a `media_render` manifest may explicitly declare `none` or `non_reasoning`.
+- The receipt binds to the submitted candidate ID and names a critic family distinct from the builder family. It must report `PASS` or `PASS_WITH_MINOR_FINDINGS`, `live_browser: true`, an empty `hard_auto_rejects` array and zero overflow on both viewports.
+- Missing or invalid signed proofs and duplicate arms reject the entire batch with HTTP 422, `unsigned_or_invalid_candidate_proof` and structured `reasons`.
 
 ## Import acceptance
 
