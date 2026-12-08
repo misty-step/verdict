@@ -12,6 +12,8 @@ A judge encounters new entries early. Forever decks revisit close calls after a 
 
 ## Contracts
 
+- Two active lens matches suffice to start a comparison for either cadence. A finite round target is capped by the number of unique unordered pairs.
+
 - Given the same eligible entries, live judge/lens log, recent pairs and seed, return the same pair. Use FNV-1a over the seed and Mulberry32 for jitter and side assignment. Count only live votes between active lens matches. Another judge’s votes never affect pair selection.
 - Finite cadence anchors on fewest live judgments with seeded tie breaking. Among unjudged opponents, minimize `10 × opponent games + |ΔElo| / 10`, with seeded jitter for ties. Never self-pair or serve a previously voted unordered pair in the same judge and lens history. Undo restores the original pair explicitly and retracts its rating effect. Its pair stays excluded from automatic selection.
 - Prefer to skip the most recent pair and a third consecutive appearance with at least four eligible entries while unseen alternatives allow it. A fresh lens covers everyone once before anyone appears three times. Selection takes at most 50 ms for 200 items and 5,000 judgments. At the end of the sweep, return `pair: null`, `exhausted: true`, and settled progress.

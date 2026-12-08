@@ -21,8 +21,8 @@ A judge turns an existing list into judgeable entries and can update the source 
 - Lenses share entries. Each supplies its own question, and pairing and ranking use active entries that match its filter.
 - Aesthetic lists require visual reference media. Initiative decks accept candidates and their screenshots, walkthroughs, and optional lineage through the API.
 
-- To finalize a new finite visual deck, POST to `/api/lists/:id/items` with at least five distinct active candidates after the append. Count a normalized preview URL or candidate URL once, ignoring URL fragments. For candidates without a URL, count a normalized title and axis once. Reused IDs keep the stored candidate and retired candidates contribute zero. A short batch returns HTTP 422 with `min_candidates_required`, `minimum` and `actual` before writing any rows.
-- Use `allow_partial: true` to append incrementally. The ingest response, deck, and next-pair views expose `ready_to_judge`. An underfilled deck returns no pair and rejects votes. Finite decks created before the minimum was introduced retain their original eligibility.
+- POST to `/api/lists/:id/items` to append one candidate or a batch. Reused IDs keep the stored candidate. Any minimum batch size beyond a single candidate is a generator pipeline policy.
+- Decks are viewable at any size. A lens becomes judgeable as soon as it has two active candidates, including on decks created with the former visual gate flag.
 - Visual live-code candidates, including inferred live pages, require a passing structured `playability_proof` from the [Chrome gate](pick-live-prototypes.md). A failed or missing required report rejects the entire batch with HTTP 422, `playability_gate_failed` and per-candidate `details`. The test environment can explicitly waive missing reports for legacy fixtures.
 
 ## Import acceptance

@@ -17,7 +17,7 @@ import { comparisonDetails, isLivePageUrl, previewAddress } from "./judging-cont
 import { LineageError, canRevealLineage, generationBreakdown, lineageOf, usesLineage, withoutLineage } from "./lineage.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
-  StoreError, candidateKind, visualReadiness, addInitiativeCandidates, archiveList, blindLink, blindTerms, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
+  StoreError, candidateKind, addInitiativeCandidates, archiveList, blindLink, blindTerms, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
 } from "./store.mjs";
 
 export { isLivePageUrl };
@@ -225,20 +225,18 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
   const lastSeq = records.filter((r) => r.judge === judge).reduce((m, r) => Math.max(m, r.seq), 0);
   const { cadence } = ctx.list;
   const pairing = { items: [...ids], votes: mine, seed: [ctx.list.id, lens.id, judge, lastSeq, skip?.join("~") ?? "", salt].join("|") };
-  const readiness = visualReadiness(ctx);
   const history = cadence === "forever" ? mine : finitePairHistory(records, judge, lens.id, ids);
-  const pair = readiness.ready_to_judge === false ? null : (cadence === "forever"
+  const pair = cadence === "forever"
     ? selectForeverPair({ ...pairing, previous: recent[0] })
-    : selectPair({ ...pairing, recent, history }));
+    : selectPair({ ...pairing, recent, history });
   const byId = new Map(items.map((i) => [i.id, i]));
   const prog = deckProgress(cadence, [...ids], mine, history);
   const total = pairCapacity(items.length);
   prog.pairs = { total, remaining: total - judgedPairs(history).size };
-  const exhausted = readiness.ready_to_judge !== false && cadence !== "forever" && total > 0 && prog.pairs.remaining === 0;
+  const exhausted = cadence !== "forever" && total > 0 && prog.pairs.remaining === 0;
   let empty = null;
   if (!pair) {
-    if (readiness.ready_to_judge === false) empty = "Add at least five distinct candidates to start judging.";
-    else if (exhausted) empty = "All unique pairs judged.";
+    if (exhausted) empty = "All unique pairs judged.";
     else empty = lens.filter && ctx.items.filter((i) => !i.retired).length >= 2
       ? `This lens matches ${items.length} item${items.length === 1 ? "" : "s"}. Change its filter or add items.`
       : "Add at least two items to start judging.";
@@ -246,7 +244,6 @@ function nextPairView(ctx, lens, records, judge, { skip = null, salt = "" } = {}
   const deck = deckOf(ctx);
   return {
     cadence,
-    ...readiness,
     ...(cadence === "forever" ? {} : { exhausted }),
     pair: pair ? { left: cardOf(byId.get(pair.left), deck), right: cardOf(byId.get(pair.right), deck) } : null,
     progress: prog,
@@ -504,7 +501,7 @@ async function api(request, env, url, judge) {
   const { blind } = deck;
 
   if (parts.length === 2 && method === "GET") {
-    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), ...visualReadiness(ctx), items: ctx.items.map((it) => ({ ...cardOf(it, deck), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
+    return json({ list: ctx.list, lenses: ctx.lenses.map(lensSummary), items: ctx.items.map((it) => ({ ...cardOf(it, deck), ...(blind ? {} : { meta: it.meta }), retired: it.retired })) });
   }
   if (parts.length === 3 && parts[2] === "votes.jsonl" && method === "GET") {
     const records = await getRecords(db, ctx.list.id);
@@ -540,7 +537,6 @@ async function api(request, env, url, judge) {
 
   if (action === "votes" && method === "POST") {
     const body = await readJson(request);
-    if (visualReadiness(ctx).ready_to_judge === false) throw new HttpError(409, "Add at least five distinct candidates to start judging.");
     const active = new Set(lensItems(ctx, lens).map((i) => i.id));
     const { left, right } = body;
     const outcome = body.outcome === "both_weak" ? "tie" : body.outcome;
