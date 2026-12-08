@@ -113,3 +113,45 @@ Verdict speaks plainly and briefly, like a good tool label.
 - The chosen state never relies on colour alone: it combines border weight, lift and the announcement.
 - Text scales to 200% without loss of content or horizontal scroll. Layout reflows at 320px.
 - `prefers-reduced-motion: reduce` swaps stage movement for a fade or an instant update.
+
+## 8. Stage layout and inspection
+
+- At 1440 × 900 the judging viewport includes the workspace bar, question, comparison stage, vote controls, shortcuts and progress. At 390 × 844 it includes the question, stage and thumb controls above the safe area. Use a 64px desktop bar, a 56px phone bar, 12px phone margins for cards, and compact chrome around the full-bleed live stage. Keep the primary action targets at 48px and secondary targets at least 44px.
+- In card-based comparisons, give both entries equal width and height in a stage up to 1200px, with a 32px desktop gutter. Visual cards can fill the available stage with a 360px minimum on desktop. Center text and URL cards and cap their height at 520px. For a stacked card comparison, top is left in the vote log. Keep Tie within thumb reach. Expansion is its own target and does not vote.
+- Text cards use up to eight preview lines on desktop and four on phone. URL previews use 16:9 cropping and a mono domain. A missing preview leaves title, domain and description. Fit visual candidate stills and image items whole. Show the filename in muted ink. Render imported isolated HTML at a 1280 × 800 virtual viewport scaled to fit. Retain the title and filename when rendering fails.
+- Full inspection uses a scrim and restores focus on Escape. Text opens at reading measure, URL items expose the full description and explicit outbound link, images open at native resolution with scrolling, and imported HTML renders at its own width with interactive scroll and hover. For paired inspection use two panes on desktop and a Top/Bottom switch on phone. Zooming an image or examining the dossier does not vote.
+- Use matching full-bleed frames for live prototypes. Keep both mounted through each pair; switch visibility immediately with no motion. In Split, divide the stage equally. Use accessible candidate labels and live controls described in [the picker intent](intent/pick-live-prototypes.md). Treat the closed Axes & Tradeoffs drawer as secondary to the prototype.
+
+## 9. Motion timing
+
+Apply these timing contracts to the corresponding actions. The live flip is immediate even with motion enabled.
+
+| Event | Standard | Reduced motion |
+| --- | --- | --- |
+| Press | Scale to 0.98 within 120ms or show the pressed state within 100ms on touch | Outline |
+| Choose | 2px accent border, accent wash and 2px lift within 120ms; other side dims to 40% | Border and fill |
+| Next pair | Start after 80ms, enter 12px upward with a 200ms fade, enable input at half opacity | 120ms crossfade |
+| Tie | Both sides take the accent border while next pair begins | Border |
+| Undo | Pair returns 12px downward and its note returns | 120ms crossfade |
+| Note staged | Note line fades in under question within 120ms | Immediate |
+| Save failure | Restore the pair and introduce the error with a single 4px nudge within 200ms | Immediate tint and message |
+| Lens change | Crossfade the question and enter 12px sideways in lens order | Crossfade |
+| Loading | Real layout skeleton rows with a subtle 1.6s shimmer and aria-busy | Static skeleton |
+| Row change | Ease insertion and removal over 200ms without shifting focus | Immediate |
+
+On touch, commit a card choice on release. Dragging off the target cancels it. When a note is staged, show it in ochre. Confirm a choice briefly in muted ink before restoring the key legend. No decorative looping animation.
+
+## 10. Detail layouts and acceptance
+
+- Use an 860px maximum left-aligned reading column and up to 1200px for tables. Tables use at most four columns, 56px rows, hairlines and no zebra stripes. Rank shows Rank, Item, Rating and Judgments, with a shared uncertainty axis and a 6px rating dot. Compact layouts omit the separate count column and place the band under the rating.
+- A lens comparison shows Item and up to three lens columns, with a picker for more. A thin accent rule marks the largest rank gap. Item details show the card, lens ranks and judgment history, with ochre notes and struck-through retractions.
+- Rank and Analyze show small wrapping generation and origin pills and a muted parent label when lineage is visible. Analyze groups by generation and origin with average Elo and wins per appearance. Judge omits these fields.
+- Import offers paste, upload and drop, selectable 48px preview rows, section filtering for Markdown and a counted commit action. Empty lists offer Import and explain the minimum of two entries. An underfilled lens explains its filter. At the coverage mark, “Settled. More judgments sharpen the edges.” keeps further judging available.
+- Card choices have a button-equivalent name and description. Group the stage under the lens question. Provide a visible equivalent for keyboard shortcuts, a named focus target for every control and polite announcements for the next pair, choice and undo. Match keyboard and screen-reader operation end to end.
+- Verify zero horizontal overflow between 320px and 1920px, 200% text zoom, desktop and phone reference views, system light/dark, reduced motion without transforms, and all touch sizes. Run `npm run check` for token contrast and touch-target floors. Load only self-hosted Instrument Serif, IBM Plex Sans and IBM Plex Mono. Check sentence case and restrained status language across screens.
+
+## 11. Public landing and demo
+
+- Use the Misty Step brand palette, Verdict balance mark and shared self-hosted faces. The public header links to How, Elo, Why and What, the live demo and the private workspace. Its labeled theme control cycles Auto, Light and Dark. Auto follows the system.
+- Lead with a paired comparison and a route to start judging. Landing illustrations and the balance-beam hero are explanatory and decorative. The accessible heading and comparison labels carry the meaning. Reduced motion keeps the hero usable without continuous movement. Workspace Judge keeps decoration out of the comparison.
+- Give the demo its own sandboxed state. Show the fixed comparison and its seeded evidence, let visitors choose, and explain the Elo and flow views without writing to the private vote logs. Keep cards, rank examples and diagrams legible at phone width, and expose text discovery independently of JavaScript.
