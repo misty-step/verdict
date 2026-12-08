@@ -18,6 +18,16 @@ test("comparison metadata exposes only safe human-readable fields", () => {
     { parent: "Quiet Harbor" });
 });
 
+test("Axes & Tradeoffs payload strips standalone GPT from every comparison field", () => {
+  for (const value of ["vs GPT", "Bolder than GPT", "GPT"]) {
+    assert.deepEqual(comparisonDetails({
+      axis: value,
+      parent: value,
+      tradeoffs: ["Fewer links", value],
+    }, []), { tradeoffs: ["Fewer links"] }, value);
+  }
+});
+
 test("Chromium flips two interactive full-size prototypes instantly and exports a blind riff brief", async (t) => {
   const app = await startServer({ port: 0 });
   const fixtures = createServer((request, response) => {
@@ -139,7 +149,7 @@ test("Chromium flips two interactive full-size prototypes instantly and exports 
         assert.match(payload.codename, /^\S+ \S+$/);
         assert.ok(brief.includes(`${payload.codename} — ${payload.media.preview_url}`), slot);
       }
-      assert.match(brief, /gen\+1/);
+      assert.equal(brief.split("\n")[0], "# Next Generation (Riff)");
       assert.match(brief, /Keep the navigation rhythm/);
       assert.doesNotMatch(brief, /claude|sonnet|\bx?high\b/i);
 

@@ -439,7 +439,7 @@ export function toggleSyncedVideos(stage) {
 
 export function copyRiffButton(survivors, note) {
   const brief = [
-    "# Riff Winner · Generation gen+1",
+    "# Next Generation (Riff)",
     "",
     "## Survivors",
     ...survivors.map(({ codename, url }) => `- ${codename} — ${url}`),

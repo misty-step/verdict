@@ -63,6 +63,12 @@ test("provenance scan flags vendor, model, declared identity, filename and encod
   assert.deepEqual(scanProvenance("try test mode", ["test", "human"]), []);
 });
 
+test("provenance scan flags standalone GPT and versioned GPT model names", () => {
+  for (const value of ["vs GPT", "Bolder than GPT", "GPT", "gPt", "gpt-6.2-sol"]) {
+    assert.deepEqual(scanProvenance(value), ["model"], value);
+  }
+});
+
 test("Elo replays the committed sequence deterministically and separates lanes and factors", () => {
   const defaults = { lane: "human", varied_factor: "skill", left: "plain", right: "dense" };
   const votes = [
