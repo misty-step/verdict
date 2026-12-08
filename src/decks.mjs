@@ -5,7 +5,7 @@ import { listOpenDuelDecks } from "./duels.mjs";
 import { isBothWeak, leaderboard, liveVotes, judgedPairs, pairCapacity, progress, roundProgress } from "./elo.mjs";
 import { isAestheticList } from "./import.mjs";
 import { canRevealLineage, generationBreakdown, lineageOf, usesLineage } from "./lineage.mjs";
-import { getList, getRecords, visualReadiness, lensItems, listDeckInputs, listLists, tasteFromRow } from "./store.mjs";
+import { getList, getRecords, lensItems, listDeckInputs, listLists, tasteFromRow } from "./store.mjs";
 
 /** A judge is `frontier` when it is a Frontier seat or a service identity, else `human`. */
 export const judgeKind = (judge, frontierJudges = {}) =>
@@ -34,8 +34,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const DEFAULT_QUESTION = "Which is better?";
 const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
-  : deck.ready_to_judge === false ? false
-    : deck.cadence === "forever" ? deck.entries >= 2
+  : deck.cadence === "forever" ? deck.entries >= 2
     : deck.unjudged > 0 && !deck.progress.round.complete;
 
 export const defaultDeckLens = (lenses) => lenses.find((lens) => lens.id === "default") ?? lenses[0];
@@ -85,7 +84,6 @@ function projectRankingDeck(ctx, lens, judge, records) {
     collection: ctx.list.title,
     tags: [visual ? "Visual" : "Text", plural(items.length, "entry", "entries")],
     entries: items.length,
-    ...visualReadiness(ctx),
     pairs,
     unjudged: Math.max(0, pairs - seen),
     votes: votes.length,

@@ -47,7 +47,6 @@ const duelPath = (id, verb = "judge") => `/app/${verb}/duels/${enc(id)}`;
 const duelApi = (id) => `/api/duels/${enc(id)}`;
 const awaitingRound = (deck) => deck.kind === "duel" ? Boolean(deck.unjudged)
   : deck.cadence === "forever" ? deck.entries >= 2
-    : deck.ready_to_judge === false ? false
     : deck.unjudged > 0 && !deck.progress.round.complete;
 
 function resolveDeck(listId, lensId) {

@@ -374,7 +374,7 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
   assert.ok(ranged.length > 0, "Chrome streamed the walkthrough through ranged media responses");
 });
 
-test("visual ingest requires passing reports and five distinct active candidates before judging", async (t) => {
+test("visual live-code ingest requires passing reports even for a single candidate", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
   const send = async (path, body) => {
@@ -404,53 +404,80 @@ test("visual ingest requires passing reports and five distinct active candidates
   const inferred = await send(path, { ...live, candidate_kind: undefined });
   assert.equal(inferred.data.error, "playability_gate_failed");
   assert.deepEqual((await send(deck)).data.items, []);
-  const valid = { ...live, playability_proof: proof };
-  const four = [valid, ...candidates.slice(1, 4)];
-  const duplicates = [
-    { ...valid, id: "different-id", title: "Different title", liveUrl: valid.liveUrl + "#section" },
-    { ...candidates[1], id: "duplicate-title", title: "  A LAYOUT   STUDY 1 " },
-    { ...candidates[4], id: candidates[2].id },
-  ];
-  assert.deepEqual(await send(path, { candidates: [...four, ...duplicates] }), {
-    status: 422, data: { error: "min_candidates_required", minimum: 5, actual: 4 },
-  });
-  assert.deepEqual((await send(deck)).data.items, []);
-  assert.equal((await send(path, { allow_partial: true, candidates: four })).data.ready_to_judge, false);
-  for (const next of [`${lens}/pair`, `${lens}/next`, `/api/decks/${id}/default/next`]) {
-    const { data } = await send(next);
-    assert.equal(data.pair, null);
-    assert.equal(data.ready_to_judge, false);
-  }
-  assert.equal((await send(`${lens}/votes`, { left: valid.id, right: candidates[1].id, outcome: "tie" })).status, 409);
-  assert.equal((await send(path, candidates[4])).data.ready_to_judge, true);
-  assert.equal((await send(deck)).data.ready_to_judge, true);
-  assert.ok((await send(`${lens}/next`)).data.pair);
-  const queue = (await send("/api/decks")).data.decks;
-  assert.equal(queue.find((row) => row.list === id).ready_to_judge, true);
-  await env.DB.prepare("UPDATE items SET retired = 1 WHERE list_id = ? AND id = ?").bind(id, candidates[4].id).run();
-  assert.equal((await send(path, candidates[4])).data.actual, 4, "a retired ID cannot satisfy the minimum");
-  assert.equal((await send(`${lens}/next`)).data.ready_to_judge, false);
-  await env.DB.prepare("UPDATE lists SET visual_candidate_gates = 0 WHERE id = ?").bind(id).run();
-  assert.ok((await send(`${lens}/next`)).data.pair, "existing decks remain judgeable");
+  assert.equal((await send(path, { ...live, playability_proof: proof })).status, 201);
+  assert.equal((await send(deck)).data.items.length, 1);
 });
 
-test("concurrent visual appends cannot invalidate a finalized batch's minimum", async (t) => {
+test("legacy flagged visual decks judge any lens with two or more active candidates", async (t) => {
   const env = createEnv();
   t.after(() => env.DB.close());
-  const post = (path, body) => handle(new Request(origin + path, {
+  const send = async (path, body) => {
+    const response = await handle(new Request(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+    assert.ok(response.ok, `${path} returned ${response.status}`);
+    return response.json();
+  };
+  for (const size of [2, 3, 4, 5, 10]) {
+    const listId = `pitch-${size}`;
+    const listPath = `${lists}/${listId}`;
+    const lensPath = `${listPath}/lenses/default`;
+    const added = Array.from({ length: size }, (_, i) => ({
+      id: `clip-${i}`, media: { video: `${host}/clip-${i}.mp4` },
+    }));
+    await send(lists, { ...input, id: listId });
+    await env.DB.prepare("UPDATE lists SET visual_candidate_gates = 1 WHERE id = ?").bind(listId).run();
+    await send(`${listPath}/items`, added[0]);
+    assert.equal((await send(`${lensPath}/next`)).pair, null);
+    await send(`${listPath}/items`, { candidates: added.slice(1) });
+    assert.equal((await send(listPath)).items.length, size);
+    const queue = (await send("/api/decks")).decks;
+    assert.equal(queue.find((row) => row.list === listId).entries, size);
+    assert.ok((await send(`${lensPath}/pair`)).pair);
+    let next = await send(`/api/decks/${listId}/default/next`);
+    const capacity = size * (size - 1) / 2;
+    assert.ok(next.progress.round.target <= capacity);
+    const pairs = new Set();
+    while (next.pair) {
+      const { left, right } = next.pair;
+      assert.match(left.media.video, /^\/api\/media\?url=/);
+      const key = [left.id, right.id].sort().join("/");
+      assert.ok(!pairs.has(key), `pair ${key} repeated`);
+      pairs.add(key);
+      ({ next } = await send(`${lensPath}/votes`, { left: left.id, right: right.id, outcome: "tie" }));
+    }
+    assert.equal(next.exhausted, true);
+    assert.equal(pairs.size, capacity);
+  }
+});
+
+test("Chrome opens a legacy three-video deck and plays its first comparison", async (t) => {
+  const assets = assetsFromDir(fileURLToPath(new URL("../public", import.meta.url)).replace(/\/$/, ""));
+  const server = await startServer({ port: 0, vars: {
+    MEDIA_FETCH: (_url, init) => assets.fetch(new Request("https://local.test/brand-kits/factory/motion.mp4", { headers: init.headers })),
+  } });
+  let browser;
+  t.after(async () => { await browser?.close(); await server.close(); });
+  const post = (path, body) => fetch(server.url + path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }), env);
-  assert.equal((await post(lists, input)).status, 201);
-  const conflict = { ...candidates[1], id: candidates[0].id };
-  const path = `${deck}/items`;
-  const [partial, finalize] = await Promise.all([
-    post(path, { candidates: [conflict], allow_partial: true }),
-    post(path, { candidates }),
-  ]);
-  assert.equal(partial.status, 201);
-  assert.ok([409, 422].includes(finalize.status));
-  const read = await handle(new Request(origin + deck), env);
-  const result = await read.json();
-  assert.equal(result.ready_to_judge, false);
-  assert.equal(result.items.length, 1);
+  });
+  const listId = "sp-pitch-videos";
+  assert.equal((await post(lists, { id: listId, title: "Pitch videos" })).status, 201);
+  await server.env.DB.prepare("UPDATE lists SET visual_candidate_gates = 1 WHERE id = ?").bind(listId).run();
+  assert.equal((await post(`${lists}/${listId}/items`, {
+    candidates: candidates.slice(0, 3).map(({ id, media }) => ({ id, media: { video: media.video } })),
+  })).status, 201);
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await page.goto(server.url + "/app");
+  await page.locator(`[data-deck="${listId}/default"]`).getByRole("link", { name: "Judge" }).click();
+  await page.locator("#progress-line").filter({ hasText: /^0\/3$/ }).waitFor();
+  await page.waitForFunction(() => {
+    const video = document.querySelector('#stage [data-active="true"] video');
+    return video && !video.hidden && !video.paused && video.currentTime > 0;
+  });
+  assert.equal(await page.locator("#stage img").count(), 0);
 });
