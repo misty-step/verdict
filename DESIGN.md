@@ -22,7 +22,7 @@ deliberate: a calm judge gives better answers.
 4. **Every action answers.** Each press, choice, undo, load and error gets a short, quiet motion that says what
    happened (§4). Nothing moves without a cause.
 5. **Blind by construction.** Ratings, ranks and predictions never appear on the judging screen.
-   Blind Judge APIs and views also omit candidate generation, parent and origin, including nested lineage.
+   Blind Judge APIs and views omit candidate generation, parent IDs and origin, including nested lineage. An author may supply a blind-safe parent label in Axes & Tradeoffs.
 6. **Honest at every size.** The layout holds from 320px to a wide desktop with zero horizontal overflow. No touch
    target is under 44px, primary targets are 48px, and every text pair meets WCAG AA in both themes.
 
@@ -76,6 +76,7 @@ outlined text.
 
 - Keep the main A/B stage within the viewport on desktop and phone. Show one active candidate at a time for visual comparisons. Use the same stage and controls for both candidates so neither side looks heavier.
 - Keep the A/B switcher visible over visual pairs. Put the conviction controls near the bottom and group less frequent actions in the Judge menu. Use the stage for the content and the surrounding chrome for navigation, actions, and progress.
+- Keep both live prototypes mounted edge to edge. Flip visibility instantly and offer a split view for simultaneous inspection. Keep Axes & Tradeoffs in a closed drawer until requested.
 - Fit screenshots whole on the stage. Use the primary still first and place Video beside the available stills in the media switcher. Use a compact frosted Pause and Play control and tabular speed buttons for the active walkthrough, in a separate row above the floating vote controls. See [the Judge contracts](intent/judge-a-pair.md) for view switching and fallback.
 - Give text and URL entries readable titles and descriptions. If a link has a preview, allow the judge to inspect it, and keep the link available when the preview is missing.
 - Give shortcut actions a visible equivalent and list the keys in the `?` sheet. Suspend voting shortcuts while a text field or inspection dialog has focus.

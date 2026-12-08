@@ -13,7 +13,7 @@ export async function blindOrder(first, second, seed) {
 }
 
 const patterns = {
-  model: /claude|\b(?:opus|fable|sonnet|haiku)(?=\d|[._-]|\b)|\bgpt[-_ ]?[a-z0-9._-]+|gemini|\bgrok\b|\bdeepseek\b|\bllama\b|\bmistral\b|\bqwen\b/i,
+  model: /claude|\b(?:opus|fable|sonnet|haiku)(?=\d|[._-]|\b)|\bgpt(?:[-_ ]?[a-z0-9._-]+|\b)|gemini|\bgrok\b|\bdeepseek\b|\bllama\b|\bmistral\b|\bqwen\b/i,
   vendor: /open[\s_-]*ai|anthropic|deep[\s_-]*mind|\bgoogle\b|\bxai\b|codex|antigravity/i,
   file: /(?:^|[^\w])\.?[\w-]+\.(?:jsonl?|ya?ml|toml|jsx?|tsx?|mjs|css|html?|md|txt|svg|png|webp|mp4|py|env)\b|private-key|\bDockerfile\b/i,
   path: /\bfile:\/\/|(?:^|[\s("'=])(?:\.{0,2}[\\/]|[a-z]:[\\/])[^\s]+|\b[\w.-]+[\\/][\w.-]+[\\/][\w.-]+|\b[\w.-]+[\\/][\w.-]+\.[a-z]{2,6}\b/i,

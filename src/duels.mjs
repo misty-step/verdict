@@ -1,10 +1,11 @@
 import { isLocalImage, isLocalVideo } from "./import.mjs";
 import { validateTaste } from "./taste.mjs";
+import { codenamesForDeck } from "./codename.mjs";
 import { blindOrder, scanProvenance, sha256 } from "./science/blind.mjs";
 import { duelLeaderboard } from "./science/elo.mjs";
 import { pairedStats } from "./science/stats.mjs";
-import { StoreError } from "./store.mjs";
-import { ARTIFACT_LINK, artifact, blindMedia, runnerBody, stripJson } from "./judging-content.mjs";
+import { blindLink, StoreError } from "./store.mjs";
+import { ARTIFACT_LINK, artifact, blindMedia, comparisonDetails, isLivePageUrl, previewAddress, runnerBody, stripJson } from "./judging-content.mjs";
 import { validConviction } from "./elo.mjs";
 
 export const FRONTIER_SEATS = Object.freeze({
@@ -60,7 +61,7 @@ export function frontierPreview(env) {
 }
 
 function validateHumanPayload(payload, content) {
-  const visual = Object.values(content.media ?? {}).some((value) => Array.isArray(value) ? value.length : value)
+  const visual = content.live || Object.values(content.media ?? {}).some((value) => Array.isArray(value) ? value.length : value)
     || content.links.some(({ kind }) => kind === "image" || kind === "video");
   const prose = stripJson(payload.body).replace(ARTIFACT_LINK, " ").replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/gi, " ").trim();
   if (!visual && (prose.length < 12 || !/\p{L}/u.test(prose))) {
@@ -75,8 +76,15 @@ const kitMedia = (kit) => [
 
 function blindPayload(payload, declared, { legacyKinds = false } = {}) {
   const links = new Map();
-  const { media, invalid: invalidMedia } = blindMedia(payload.media, declared);
-  let invalid = invalidMedia;
+  const { preview_url, ...visual } = payload.media ?? {};
+  const { media, invalid: invalidMedia } = blindMedia(object(payload.media) ? visual : payload.media, declared);
+  const explicit = [previewAddress(payload), payload.url, preview_url].filter((value) => value != null);
+  let invalid = invalidMedia || explicit.some((value) => !blindLink(value, declared));
+  if (preview_url && !isLivePageUrl(preview_url) && media) {
+    const preview = blindMedia({ preview_url }, declared);
+    invalid ||= preview.invalid;
+    Object.assign(media, preview.media);
+  }
   const add = (href, label) => {
     const link = artifact(href, declared, label);
     if (!link) { invalid = true; return ""; }
@@ -96,7 +104,8 @@ function blindPayload(payload, declared, { legacyKinds = false } = {}) {
     else add(link);
   }
   for (const { href, label } of kitMedia(payload.brand_kit)) add(href, label);
-  return { invalid, body: invalid ? copy.trim() : body, copy: copy.trim(), links: [...links.values()], media };
+  const live = explicit.find((url) => isLivePageUrl(url) && blindLink(url, declared));
+  return { invalid, live, body: invalid ? copy.trim() : body, copy: copy.trim(), links: [...links.values()], media };
 }
 
 const declaredProvenance = (base, arms) => [base, ...arms.flatMap((arm) => [
@@ -128,7 +137,7 @@ function armManifest(value, lane) {
   if (builder_model !== undefined && factors.model !== undefined && builder_model !== factors.model) {
     bad("Builder model and the model factor must agree.");
   }
-  if (!onlyKeys(payload, ["title", "body", "links", "brand_kit", "media"]) || !string(payload.title, 160)
+  if (!onlyKeys(payload, ["title", "body", "links", "brand_kit", "media", "url", "liveUrl", "artifactUrl", "axis", "tradeoffs", "parent"]) || !string(payload.title, 160)
       || (lane === "human" ? (payload.body != null && (typeof payload.body !== "string" || payload.body.length > 12000))
         : !string(payload.body, 12000))
       || (payload.links !== undefined && (!Array.isArray(payload.links) || payload.links.length > 12 || !payload.links.every((url) => string(url, 2048))))
@@ -179,7 +188,7 @@ export async function createDuel(db, body, judge) {
   return duelView(await findDuel(db, id, judge), { judge });
 }
 
-const duelQuery = `SELECT d.*, v.winner_slot AS my_vote, v.conviction AS my_conviction
+const duelQuery = `SELECT d.*, v.winner_slot AS my_vote, v.conviction AS my_conviction, v.taste_note AS my_taste_note
   FROM duels d LEFT JOIN duel_votes v ON v.duel_id = d.id AND v.judge_id = ?`;
 const armsOf = (row) => ({ a: JSON.parse(row.arm_a_json), b: JSON.parse(row.arm_b_json) });
 
@@ -199,15 +208,19 @@ function duelView(row, { judge, local = false, forceBlind = false } = {}) {
   const revealed = status === "settled";
   const declared = revealed ? [] : declaredProvenance(row.base_sha, Object.values(manifests));
   const overrides = row.media_override_json ? JSON.parse(row.media_override_json) : {};
+  const names = codenamesForDeck(id, ["A", "B"]);
   const arms = ["A", "B"].map((slot) => {
     const key = order[slot];
     const original = manifests[key].payload;
     const payload = overrides[slot] ? { ...original, media: { ...original.media, ...overrides[slot] } } : original;
-    const { body, copy, links, media } = blindPayload(payload, declared, { legacyKinds: lane === "frontier_agent" });
+    const { body, copy, links, media, live } = blindPayload(payload, declared, { legacyKinds: lane === "frontier_agent" });
     return {
       slot, label: `Arm ${slot}`,
       payload: { title: payload.title, body, ...(copy !== body ? { copy } : {}), ...(links.length ? { links } : {}),
-        ...(media && Object.keys(media).length ? { media } : {}) },
+        ...comparisonDetails(payload, declared),
+        ...(media && Object.keys(media).length ? { media } : {}),
+        ...(live ? { codename: names.get(slot), candidate_kind: "live_code",
+          media: { ...media, preview_url: live } } : {}) },
       ...(revealed ? { role: key === "a" ? "control" : "treatment", manifest: manifests[key] } : {}),
     };
   });
@@ -215,6 +228,7 @@ function duelView(row, { judge, local = false, forceBlind = false } = {}) {
     id, title, lane, varied_factor, status, created_at, arms, cadence: "finite",
     ...(forceBlind ? {} : { my_vote: row.my_vote, can_settle: status === "open" && !row.archived_at && ownsDuel(row, judge, local) }),
     ...(!forceBlind && row.archived_at ? { archived_at: row.archived_at } : {}),
+    ...(!forceBlind && row.my_taste_note ? { my_taste_note: row.my_taste_note } : {}),
     ...(!forceBlind && row.my_conviction ? { my_conviction: row.my_conviction } : {}),
     ...(revealed ? { base_sha: row.base_sha, settled_at: row.settled_at, blind_order: order } : {}),
   };

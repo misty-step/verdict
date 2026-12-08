@@ -2,7 +2,7 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, api, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, keyCap, kindBadge, liveLink, liveUrl, openLive,
+  $, announce, copyRiffButton, api, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, keyCap, kindBadge, liveLink, liveUrl, openLive,
   mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, store, swatchEl, toggleSyncedVideos, toggleVideo,
 } from "./app-kit.js";
 
@@ -308,6 +308,9 @@ function buildJudge() {
   }, text);
   const votes = Object.entries(CHOICES).filter(([id]) => id !== "tie");
   const legend = h("footer", { class: "judge-votes", id: "legend", role: "group", "aria-label": "Vote" }, ...votes.map(voteButton));
+  const liveVotes = h("footer", { class: "judge-votes", role: "group", "aria-label": "Live vote", hidden: true },
+    ...[["clear-left", "Vote A"], ["clear-right", "Vote B"], ["tie", "Tie"]].map(([action, label]) =>
+      h("button", { type: "button", class: "judge-vote", onclick: () => act(action) }, label)));
   const ack = h("p", { class: "judge-ack", "aria-hidden": "true", hidden: true });
   const noteInput = h("input", { id: "note-input", type: "text", maxlength: "280", autocomplete: "off", placeholder: "Taste note" });
   const closeButton = () => h("button", { class: "pill", type: "submit" }, "Close");
@@ -320,6 +323,9 @@ function buildJudge() {
   const detailsContent = h("div", { class: "drawer-sections" });
   const details = h("dialog", { class: "judge-dialog", "aria-labelledby": "judge-details-title" },
     h("form", { method: "dialog" }, h("h2", { id: "judge-details-title" }, "Candidate details"), detailsContent, closeButton()));
+  const axesContent = h("div", { class: "drawer-sections" });
+  const axes = h("dialog", { class: "judge-dialog", "aria-labelledby": "judge-axes-title" },
+    h("form", { method: "dialog" }, h("h2", { id: "judge-axes-title" }, "Axes & Tradeoffs"), axesContent, closeButton()));
   const menuAction = (action, label, attrs = {}) => h("button", { type: "button", "data-action": action, ...attrs,
     onclick: () => { els.menu.hidePopover(); act(action); },
   }, label);
@@ -332,8 +338,11 @@ function buildJudge() {
     menuAction("note", "Add Note…", { "aria-keyshortcuts": "N" }));
   const zoom = menuAction("zoom", "Zoom", { hidden: true });
   const inspect = menuAction("inspect", "Candidate details", { hidden: true });
+  const axesButton = menuAction("axes", "Axes & Tradeoffs", { hidden: true });
+  const split = h("button", { type: "button", class: "judge-chip-button", hidden: true, "aria-keyshortcuts": "F",
+    onclick: () => toggleSplit() }, "Split");
   const menu = h("div", { class: "judge-menu", id: "judge-menu", popover: "", "aria-label": "Judge actions" },
-    pairActions, options, zoom, inspect, menuAction("hide", "Hide UI", { "aria-keyshortcuts": "H" }),
+    pairActions, options, zoom, inspect, axesButton, menuAction("hide", "Hide UI", { "aria-keyshortcuts": "H" }),
     h("button", { type: "button", popovertarget: "keys-sheet" }, "? Keyboard shortcuts"));
   const switcher = h("div", { class: "judge-switch", role: "group", "aria-label": "Active candidate", hidden: true },
     ...["A", "B"].map((slot) => h("button", { type: "button", "data-slot": slot, "aria-pressed": String(slot === "A"),
@@ -358,15 +367,15 @@ function buildJudge() {
       h("div", { class: "judge-overlay-side" },
         h("a", { class: "judge-chip-button", href: "/app", "data-link": true, "aria-label": "Back to Decks" }, "←"), progress),
       switcher,
-      h("div", { class: "judge-overlay-side judge-overlay-end" }, viewport,
+      h("div", { class: "judge-overlay-side judge-overlay-end" }, viewport, split,
         h("button", { class: "judge-chip-button", type: "button", popovertarget: "judge-menu", "aria-label": "More actions" }, "⋯"))),
     identity,
     h("p", { class: "error-line judge-error", id: "error-line", role: "alert", hidden: true }),
-    h("div", { class: "judge-bottom" }, ack, fallback, playback.element, assets, legend),
-    menu, note, details);
+    h("div", { class: "judge-bottom" }, ack, fallback, playback.element, assets, legend, liveVotes),
+    menu, note, details, axes);
   main.replaceChildren(view);
   els = { view, question, prompt, stage, noteInput, note, details, detailsContent, menu, switcher, identity, viewport, assets, zoom, inspect,
-    pairActions, error: $("#error-line"), legend, ack, progress, options, playback, fallback };
+    pairActions, axes, axesContent, axesButton, split, liveVotes, error: $("#error-line"), legend, ack, progress, options, playback, fallback };
 
   let touchStart;
   let suppressClickUntil = 0;
@@ -490,12 +499,13 @@ function renderComplete(message, pair = null) {
     heading, h("p", {}, message),
     h("div", { class: "deck-actions" },
       h("a", { class: "pill primary", href: rank, "data-link": true }, "View Rankings"),
+      state.duel ? duelRiff(state.duel) : null,
       !deck?.initiative ? h("a", { class: "pill", href: next?.href ?? "/app", "data-link": true }, "Next Deck") : null,
       pair ? h("button", { class: "pill quiet", type: "button", onclick: () => {
         state.keepJudging = true;
         renderProgress();
         showPair(pair);
-        els.legend.querySelector("button")?.focus();
+        (els.legend.hidden ? els.liveVotes : els.legend).querySelector("button")?.focus();
       } }, "Keep judging") : null,
       pair ? h("button", { class: "pill quiet", type: "button", onclick: undo }, "Undo") : null)));
   heading.focus({ preventScroll: true });
@@ -574,7 +584,13 @@ export function openLightbox(item, tab) {
 /** How a candidate is named aloud: its codename when it has one, so two blind entries never sound alike. */
 const spoken = (item) => item.codename ?? item.title;
 
-function candidateLayer(item, slot) {
+function candidateLayer(item, slot, live) {
+  if (live) {
+    const frame = h("iframe", { class: "judge-live-frame", src: live, title: `${slot} · ${spoken(item)}`,
+      sandbox: "allow-scripts allow-forms", referrerpolicy: "no-referrer" });
+    return { layer: h("article", { class: "judge-candidate", "data-slot": slot, "data-item": item.id }, frame),
+      assets: [], nodes: new Map(), item };
+  }
   const assets = judgeAssets(item, { previews: Boolean(state.duelId) });
   const nodes = new Map(assets.map((asset) => [asset, judgeAssetNode(asset, `${slot} · ${asset.label}`)]));
   const layer = h("article", { class: "judge-candidate card", "data-slot": slot, "data-item": item.id, "aria-label": item.codename ? `${slot} · ${item.codename}` : slot },
@@ -600,7 +616,7 @@ function setCandidate(slot) {
     const active = letter === slot;
     const visibleAsset = currentAsset(candidate);
     candidate.layer.dataset.active = String(active);
-    candidate.layer.inert = !active;
+    candidate.layer.inert = !active && !els.stage.classList.contains("is-split");
     for (const [entry, node] of candidate.nodes) {
       node.hidden = entry !== visibleAsset;
       if (entry.video && node !== video) node.pause();
@@ -616,7 +632,7 @@ function setCandidate(slot) {
   els.identity.hidden = !item.codename;
   els.identity.replaceChildren(...(item.codename ? [
     h("span", { class: "judge-identity-name" }, h("b", {}, slot), " · ", item.codename),
-    kindBadge(item),
+    els.split.hidden ? kindBadge(item) : null,
     live ? openLive(live, item.codename) : null,
   ].filter(Boolean) : []));
   const mobile = els.selectedView === "mobile";
@@ -638,6 +654,13 @@ function setCandidate(slot) {
 
 function flipCandidate() {
   setCandidate(els.active === "A" ? "B" : "A");
+}
+
+function toggleSplit() {
+  if (els.split.hidden) return;
+  const split = els.stage.classList.toggle("is-split");
+  els.split.textContent = split ? "Full size" : "Split";
+  setCandidate(els.active);
 }
 
 function setViewport(mode) {
@@ -702,11 +725,11 @@ function openDetails() {
 }
 
 function hideMediaControls() {
-  els.view.classList.remove("is-chrome-hidden");
+  els.view.classList.remove("is-chrome-hidden", "has-live-pair");
   els.video?.pause();
   els.video = undefined;
   els.playback.show();
-  for (const control of [els.viewport, els.switcher, els.identity, els.assets, els.fallback, els.zoom, els.inspect, els.pairActions]) control.hidden = true;
+  for (const control of [els.viewport, els.switcher, els.identity, els.assets, els.fallback, els.zoom, els.inspect, els.pairActions, els.axesButton, els.split, els.liveVotes]) control.hidden = true;
 }
 
 /** Mount both candidates once for the lifetime of the pair. */
@@ -717,19 +740,39 @@ function showPair(pair, canVote = true) {
   els.video?.pause();
   els.video = undefined;
   els.selectedView = undefined;
-  els.candidates = { A: candidateLayer(pair.left, "A"), B: candidateLayer(pair.right, "B") };
+  const left = liveUrl(pair.left);
+  const right = liveUrl(pair.right);
+  const live = Boolean(left && right);
+  els.view.classList.toggle("has-live-pair", live);
+  els.split.hidden = !live;
+  els.split.textContent = "Split";
+  els.candidates = { A: candidateLayer(pair.left, "A", live && left), B: candidateLayer(pair.right, "B", live && right) };
+  const sections = Object.entries(els.candidates).flatMap(([slot, { item }]) => {
+    const { axis, tradeoffs, parent } = item;
+    if (!axis && !tradeoffs?.length && !parent) return [];
+    return [h("section", {},
+      h("h3", {}, `${slot} · ${spoken(item)}`),
+      axis ? h("p", {}, h("strong", {}, "Axis "), axis) : null,
+      tradeoffs?.length ? h("ul", {}, ...tradeoffs.map((entry) => h("li", {}, entry))) : null,
+      parent ? h("p", {}, h("strong", {}, "Parent "), parent) : null)];
+  });
+  els.axesContent.replaceChildren(...sections);
+  els.axesButton.hidden = !sections.length;
   for (const button of els.switcher.children) {
     const { codename } = els.candidates[button.dataset.slot].item;
     button.replaceChildren(button.dataset.slot, ...(codename ? [h("span", { class: "judge-switch-name", "aria-hidden": "true" }, ` · ${codename}`)] : []));
   }
   els.stage.className = "stage is-comparing";
   els.stage.replaceChildren(els.candidates.A.layer, els.candidates.B.layer);
-  els.switcher.hidden = els.inspect.hidden = false;
+  els.switcher.hidden = false;
+  els.inspect.hidden = false;
   els.viewport.hidden = !Object.values(els.candidates).some(({ assets }) => assets.some(({ id }) => id === "mobile"));
   setCandidate("A");
   state.shownAt = performance.now();
   state.locked = !canVote;
-  els.legend.hidden = els.pairActions.hidden = !canVote;
+  els.legend.hidden = !canVote || live;
+  els.liveVotes.hidden = !canVote || !live;
+  els.pairActions.hidden = !canVote;
   for (const control of els.pairActions.querySelectorAll(".list-action")) control.hidden = Boolean(state.duelId);
 }
 
@@ -797,7 +840,8 @@ async function choose({ outcome, conviction, label }) {
   state.locked = true;
   const ms = Math.round(performance.now() - state.shownAt);
   els.note.close();
-  els.legend.classList.add("is-saving");
+  const votes = els.legend.hidden ? els.liveVotes : els.legend;
+  votes.classList.add("is-saving");
   hideError();
   const taste = tastePayload();
   try {
@@ -807,6 +851,7 @@ async function choose({ outcome, conviction, label }) {
       await api(`${duelApi(duelId)}/vote`, { method: "POST", body: { winner_slot, conviction, ...taste, ...state.duelSeat?.() } });
       const deck = state.decks.find((d) => d.duel === duelId);
       if (deck) Object.assign(deck, { myVotes: 1, unjudged: 0 });
+      if (isCurrent()) Object.assign(state.duel, { my_vote: winner_slot, my_conviction: conviction, my_taste_note: taste.taste_note });
     } else {
       ({ next } = await api(`${lensPath(listId, lensId)}/votes`, {
         method: "POST", body: { left: pair.left.id, right: pair.right.id, outcome, conviction, note: state.legacyNote || undefined, ...taste, ms },
@@ -818,7 +863,7 @@ async function choose({ outcome, conviction, label }) {
     if (!isCurrent()) return;
     resetTaste();
     if (duelId) {
-      const queued = eligibleDuels().find((d) => d.unjudged && d.duel !== duelId);
+      const queued = els.split.hidden && eligibleDuels().find((d) => d.unjudged && d.duel !== duelId);
       if (queued) {
         const ready = navigate(queued.href);
         const nextGuard = currentGuard("judge");
@@ -852,7 +897,7 @@ async function choose({ outcome, conviction, label }) {
     if (state.inFlightToken === reqSeq) {
       state.inFlight = false;
       state.inFlightToken = null;
-      els.legend.classList.remove("is-saving");
+      votes.classList.remove("is-saving");
     }
   }
 }
@@ -922,10 +967,12 @@ function act(action) {
   if (Object.hasOwn(CHOICES, action)) return choose(CHOICES[action]);
   if (action === "undo") return undo();
   if (action === "skip") return skip();
-  if (action === "note" && state.pair && !els.legend.hidden && !els.note.open) {
+  if (action === "note" && state.pair && (!els.legend.hidden || !els.liveVotes.hidden) && !els.note.open) {
     els.note.showModal();
     els.noteInput.focus();
   }
+  if (action === "split") return toggleSplit();
+  if (action === "axes" && !els.axesButton.hidden) return els.axes.showModal();
   if (action === "desktop") return setViewport("desktop");
   if (action === "mobile") return setViewport("mobile");
   if (action === "zoom") return openComparison();
@@ -936,6 +983,7 @@ function act(action) {
   if (action === "playback") return toggleVideo(els.video);
 }
 
+const LIVE_KEYS = { 1: "A", 2: "B", 3: null, 4: null, 5: null, f: "split", F: "split" };
 const KEYMAP = {
   ArrowLeft: "A", a: "A", A: "A", ArrowRight: "B", b: "B", B: "B", " ": "flip",
   1: "clear-left", 2: "edge-left", 3: "both-weak", 4: "edge-right", 5: "clear-right",
@@ -1000,10 +1048,12 @@ function onKeyDown(e) {
     return;
   }
   if (state.view !== "judge" || !els) return;
-  if (els.note.open || els.details.open || els.menu.matches(":popover-open") || $("#keys-sheet").matches(":popover-open")) return;
+  if (els.note.open || els.details.open || els.axes.open || els.menu.matches(":popover-open") || $("#keys-sheet").matches(":popover-open")) return;
   const stageFocused = [document.body, main, els.stage].includes(e.target);
   // Tab flickers from the stage; Shift+Tab and Tab on controls still navigate normally.
-  const action = e.key === "Tab" && !e.shiftKey && stageFocused ? "flip" : KEYMAP[e.key];
+  let action = KEYMAP[e.key];
+  if (!els.split.hidden && Object.hasOwn(LIVE_KEYS, e.key)) action = LIVE_KEYS[e.key];
+  if (e.key === "Tab" && !e.shiftKey && stageFocused) action = "flip";
   if (!action || (!state.pair && action !== "undo")) return;
   if (action === "playback" && !els.video) return;
   if (e.key === " " && e.target instanceof Element && e.target.closest("button, a")) return;
@@ -1013,6 +1063,13 @@ function onKeyDown(e) {
 }
 
 // ---- Rank ----
+
+function duelRiff(duel) {
+  if (!duel.my_vote || duel.my_conviction === "both_weak") return null;
+  const survivors = duel.arms.filter(({ slot }) => duel.my_vote === "tie" || duel.my_vote === slot)
+    .map(({ payload }) => ({ codename: payload.codename, url: liveUrl(payload) }));
+  return survivors.length && survivors.every(({ url }) => url) ? copyRiffButton(survivors, duel.my_taste_note) : null;
+}
 
 async function showDuelRank() {
   const id = state.duelId;
@@ -1035,12 +1092,13 @@ async function showDuelRank() {
         h("p", { class: "page-sub" }, result)),
       h("div", { class: "queue-actions" },
         h("a", { class: "pill", href: duelPath(id), "data-link": true }, "Open duel"),
+        duelRiff(duel),
         duel.status === "settled" ? h("a", { class: "pill", href: `/app/duels/${enc(id)}`, "data-link": true }, "View reveal") : null)),
       h("div", { class: "board-wrap" }, h("table", { class: "board" },
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Rank"), h("th", { scope: "col" }, "Entry"))),
         h("tbody", {}, ...arms.map((arm, index) => h("tr", {},
           h("td", {}, weak || !duel.my_vote ? "—" : tied ? "1" : String(index + 1)),
-          h("td", {}, arm.payload.title)))))));
+          h("td", {}, arm.payload.codename ?? arm.payload.title)))))));
   } catch (err) {
     if (guard()) panel.replaceChildren(h("p", { role: "alert", class: "error-line" }, err.message));
   } finally {

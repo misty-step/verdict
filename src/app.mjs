@@ -13,11 +13,14 @@ import { deckProgress, defaultDeckLens, listDecks, rankingDeck, voteFlows } from
 import { leaderboard, liveVotes, pairKey, progress, selectForeverPair, selectPair, validConviction } from "./elo.mjs";
 import { eloDeck, evalTrialRows, jsonl, votesJsonl } from "./export.mjs";
 import { ImportError, VisualProofError, isLocalImage, parseSource, publicBrandKit } from "./import.mjs";
+import { comparisonDetails, isLivePageUrl, previewAddress } from "./judging-content.mjs";
 import { LineageError, canRevealLineage, generationBreakdown, lineageOf, usesLineage, withoutLineage } from "./lineage.mjs";
 import { clientError, reportWorkerError } from "./sentry.mjs";
 import {
   StoreError, addInitiativeCandidates, archiveList, blindLink, blindTerms, candidateLink, createOrGetInitiativeList, appendRetraction, appendVote, findLens, getList, getRecords, importItems, itemsDigest, lensItems, listLists, seed, updateDeckCadence,
 } from "./store.mjs";
+
+export { isLivePageUrl };
 
 export const CSP = [
   "default-src 'self'",
@@ -33,7 +36,8 @@ export const CSP = [
 ].join("; ");
 
 export const WORKSPACE_CSP = CSP.replace("img-src 'self' data:", "img-src 'self' data: https:")
-  .replace("media-src 'self'", "media-src 'self' https:");
+  .replace("media-src 'self'", "media-src 'self' https:")
+  + "; frame-src https: http://localhost:* http://127.0.0.1:*";
 
 export const SECURITY_HEADERS = {
   "Content-Security-Policy": CSP,
@@ -105,6 +109,7 @@ function deckOf(ctx) {
   return {
     id: ctx.list.id,
     blind,
+    initiative: Boolean(ctx.list.meta),
     codenames: codenamesForDeck(ctx.list.id, ctx.items.map((item) => item.id)),
     get terms() { return terms ??= blindTerms(ctx.items); },
   };
@@ -139,27 +144,6 @@ function scrubBlindProvenance(value, deck, itemId) {
   return value;
 }
 
-const WEB_DOCUMENT = /\.x?html?$/i;
-
-/**
- * Whether an address is a web page a judge can open and use. Only an http(s) address whose last path segment has no
- * file extension, or an explicit web-document one (.html, .htm, .xhtml), is a page. Every other extension is a file.
- */
-export function isLivePageUrl(raw) {
-  if (typeof raw !== "string") return false;
-  let url;
-  try { url = new URL(raw); } catch { return false; }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  // An encoded dot ("hero%2Ewebp", "hero%252Ewebp") is still a file extension: decode before reading the last segment.
-  let pathname = url.pathname;
-  for (let depth = 0; /%[\da-f]{2}/i.test(pathname); depth++) {
-    if (depth === 8) return false;
-    try { pathname = decodeURIComponent(pathname); } catch { return false; }
-  }
-  const segment = pathname.slice(pathname.lastIndexOf("/") + 1);
-  return !segment.includes(".") || WEB_DOCUMENT.test(segment);
-}
-
 /**
  * What the judging screen may see of an item: content only, never a rating. Every card carries its deck codename and
  * whether it is live code or a visual concept. `safeLinks` withholds a preview link that names its builder.
@@ -175,14 +159,14 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
   if (Array.isArray(item.meta?.media?.images)) {
     media.images = item.meta.media.images.map(shown).filter(Boolean);
   }
-  const previewUrl = item.meta?.media?.preview_url;
+  const previewUrl = previewAddress(item.meta) ?? item.meta?.media?.preview_url ?? (deck.initiative ? item.url : null);
   // Scanned on every read: a later import can declare a builder that an already stored link names.
   const link = safeLinks ? blindLink(previewUrl, deck.terms) : candidateLink(previewUrl);
   // Only a link the judge may open is rendered, so a withheld address never reaches the stills or the video.
   const preview = visualPreview(link);
   if (preview?.kind === "video") media.video ??= preview.src;
   if (preview?.kind === "image" && !media.images?.includes(preview.src)) (media.images ??= []).push(preview.src);
-  if (link) media.preview_url = preview?.src ?? link;
+  if (link && (item.meta?.media?.preview_url || preview || isLivePageUrl(link))) media.preview_url = preview?.src ?? link;
   // A page a judge can open and use is live code. Screenshots, clips and prose are visual concepts, wherever they are
   // hosted. The kind is read from the stored link, so it does not change when the link is withheld.
   const stored = candidateLink(previewUrl);
@@ -193,7 +177,8 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
     codename: deck.codenames.get(item.id),
     candidate_kind: live ? "live_code" : "visual_concept",
   };
-  if (blind) return { id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
+  const comparison = comparisonDetails(item.meta, deck.terms);
+  if (blind) return { ...comparison, id: item.id, title: "Visual candidate", ...identity, kind: item.kind, body: item.body, media };
   // The candidate's own address is held to the same scan, and its domain is only read from an address that is shown.
   const itemUrl = safeLinks ? blindLink(item.url, deck.terms) : item.url;
   let domain = null;
@@ -213,6 +198,7 @@ function cardOf(item, deck, { blind = deck.blind, safeLinks = blind } = {}) {
     id: item.id,
     title: item.title,
     ...identity,
+    ...comparison,
     ...(Object.keys(media).length ? { media } : {}),
     kind: item.kind,
     body: item.body,
@@ -596,6 +582,12 @@ async function api(request, env, url, judge) {
     if (action === "rank") {
       const { results } = await db.prepare("SELECT item_id, status FROM item_promotions WHERE list_id = ?").bind(ctx.list.id).all();
       const promotions = new Map(results.map(({ item_id, status }) => [item_id, status]));
+      const survivorVotes = new Map();
+      for (const vote of mine) {
+        if (vote.conviction === "both_weak") continue;
+        if (vote.outcome !== "right") survivorVotes.set(vote.left, vote);
+        if (vote.outcome !== "left") survivorVotes.set(vote.right, vote);
+      }
       board.rows = board.rows.map((row) => {
         const item = byId.get(row.id);
         // Rank shows the full dossier. Until this judge has voted on a blind deck, a preview link that names its builder stays withheld.
@@ -607,7 +599,10 @@ async function api(request, env, url, judge) {
         if (!revealLineage && provenance && typeof provenance === "object" && !Array.isArray(provenance)
           && "preview_url" in provenance && !card.media?.preview_url) delete provenance.preview_url;
         // A withheld address is left off the row rather than sent empty.
-        return { ...row, codename: card.codename, candidate_kind: card.candidate_kind,
+        const vote = survivorVotes.get(row.id);
+        const riff = vote && cardOf(item, deck).media?.preview_url;
+        return { ...row, ...(riff && card.candidate_kind === "live_code" && isLivePageUrl(riff)
+          ? { riff: { url: riff, note: vote.taste_note ?? vote.note ?? "" } } : {}), codename: card.codename, candidate_kind: card.candidate_kind,
           promotion_status: promotions.get(row.id) ?? null, matches: row.games, media: card.media ?? {},
           ...(provenance ? { provenance } : {}), ...(revealLineage || card.url ? { url: card.url } : {}) };
       });

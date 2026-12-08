@@ -1,4 +1,4 @@
-import { ARTIFACT_LINK, blindMedia, runnerBody, stripJson } from "./judging-content.mjs";
+import { ARTIFACT_LINK, blindMedia, comparisonDetails, isLivePageUrl, previewAddress, runnerBody, stripJson } from "./judging-content.mjs";
 import { scanProvenance } from "./science/blind.mjs";
 import { ARTIFACT_ORIGIN, proxiedMedia } from "./media.mjs";
 // Storage over the Cloudflare D1 API (prepare / bind / all / first / run / batch). The same code runs against D1 in
@@ -448,7 +448,7 @@ function initiativeCandidate(candidate, blind, declared) {
   }
   const input = candidate.media ?? {};
   // A preview can be a live page. Only proxyable visual media can be rendered as screenshots or video.
-  const { preview_url, ...visual } = input;
+  const { preview_url = previewAddress(candidate), ...visual } = input;
   const { media, invalid } = blindMedia(visual, blind ? declared : null);
   if (!object(input) || invalid || Object.values(media ?? {}).flat().some((src) => !proxiedMedia(src))
     || (preview_url != null && !candidateLink(preview_url))) {
@@ -457,7 +457,7 @@ function initiativeCandidate(candidate, blind, declared) {
   const url = candidate.url == null ? null : candidateLink(candidate.url);
   if (candidate.url != null && !url) throw new StoreError("Supply a valid candidate URL.", 422);
   const prose = stripJson(body).replace(ARTIFACT_LINK, " ").replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/gi, " ").trim();
-  if (!Object.values(media).flat().length && !preview_url && (prose.length < 12 || !/\p{L}/u.test(prose))) {
+  if (!Object.values(media).flat().length && !preview_url && !isLivePageUrl(url) && (prose.length < 12 || !/\p{L}/u.test(prose))) {
     throw new StoreError("Each candidate needs a visual preview or at least 12 characters of human-readable prose.", 422);
   }
   const id = candidate.id ?? crypto.randomUUID();
@@ -474,7 +474,7 @@ function initiativeCandidate(candidate, blind, declared) {
     throw new StoreError("candidate_kind must be live_code or visual_concept.", 422);
   }
   return { id, title, body: body.slice(0, 600), url, lineage, kind: Object.keys(media).length ? "image" : "text",
-    meta: { media, provenance, blind, ...(candidate_kind ? { candidate_kind } : {}) } };
+    meta: { ...comparisonDetails(candidate, [...declared, ...declaredProvenance(candidate)]), media, provenance, blind, ...(candidate_kind ? { candidate_kind } : {}) } };
 }
 
 export async function addInitiativeCandidates(db, listId, candidates, { blind } = {}) {
