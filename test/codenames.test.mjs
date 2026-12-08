@@ -70,7 +70,7 @@ async function legacyDeck(t, env = createEnv()) {
     assert.ok(response.ok, `${path} ${response.status}`);
     return response.json();
   };
-  await send("/api/lists", { title: "Landing gen2", question: "Which landing page earns the click?" });
+  await send("/api/lists", { kind: "text", title: "Landing gen2", question: "Which landing page earns the click?" });
   const stored = {
     "arm-a": { media: { desktop: `${host}/landing-gen2/arm-a/desktop.png`, preview_url: `${host}/landing-gen2/arm-a/index.html` },
       provenance: { engine: "anthropic", model: "claude-fable", label: "Builder One" } },
@@ -168,7 +168,7 @@ test("a builder declared by a later import withholds an earlier blind candidate'
   };
   const leak = "https://juniper-studio.example.test/app";
   const base = "/api/lists/cross-import";
-  await call("/api/lists", { title: "Cross import", blind: true });
+  await call("/api/lists", { kind: "text", title: "Cross import", blind: true });
   const first = await call(`${base}/items`, { candidates: [{ id: "cand-a", title: "First study",
     media: { desktop: `${host}/cross-import/cand-a.png`, preview_url: leak } }] });
   assert.equal(first.items[0].meta.blind, true);
@@ -303,7 +303,7 @@ test("a builder declared only inside nested provenance withholds a matching prev
   const env = createEnv();
   const { send } = await legacyDeck(t, env);
   // A two-candidate blind deck, so next always deals both.
-  await send("/api/lists", { title: "Nested builders", question: "Which page earns the click?" });
+  await send("/api/lists", { kind: "text", title: "Nested builders", question: "Which page earns the click?" });
   const nested = "/api/lists/nested-builders/lenses/default";
   const leak = "https://artifacts.mistystep.io/a/sample/orchid-press.html";
   const second = "https://artifacts.mistystep.io/a/sample/tidewater-studio.html";
@@ -347,7 +347,7 @@ test("a candidate or deck id that is part of a declared builder does not mask th
   const env = createEnv();
   const { send } = await legacyDeck(t, env);
   // The deck id "orchid" and the candidate id "press" are both pieces of the declared builder "Orchid Press".
-  await send("/api/lists", { title: "Orchid", question: "Which page earns the click?" });
+  await send("/api/lists", { kind: "text", title: "Orchid", question: "Which page earns the click?" });
   const base = "/api/lists/orchid/lenses/default";
   const leak = "https://artifacts.mistystep.io/a/sample/orchid-press.html";
   const clean = `${host}/sample/press/index.html`;
@@ -385,7 +385,7 @@ test("a candidate or deck id that is part of a declared builder does not mask th
 test("a two-character declared builder such as v0 withholds a preview_url that names it from next and pre-vote rank", async (t) => {
   const env = createEnv();
   const { send } = await legacyDeck(t, env);
-  await send("/api/lists", { title: "Short builders", question: "Which page earns the click?" });
+  await send("/api/lists", { kind: "text", title: "Short builders", question: "Which page earns the click?" });
   const base = "/api/lists/short-builders/lenses/default";
   const leak = "https://artifacts.mistystep.io/a/sample/v0/sp205.html";
   // "v0" only counts as a whole segment: inside a longer word or number it is not the builder.
@@ -420,7 +420,7 @@ test("a two-character declared builder such as v0 withholds a preview_url that n
 test("an explicitly stored generation 1 withholds a preview_url that names it from next and pre-vote rank", async (t) => {
   const env = createEnv();
   const { send } = await legacyDeck(t, env);
-  await send("/api/lists", { title: "First generation", question: "Which page earns the click?" });
+  await send("/api/lists", { kind: "text", title: "First generation", question: "Which page earns the click?" });
   const base = "/api/lists/first-generation/lenses/default";
   const leak = "https://artifacts.mistystep.io/a/gen-1/sp205.html";
   const clean = "https://artifacts.mistystep.io/a/sample/sp206.html";
@@ -447,7 +447,7 @@ test("an explicitly stored generation 1 withholds a preview_url that names it fr
 test("a builder declared as an address withholds a preview_url on its host from next and pre-vote rank", async (t) => {
   const env = createEnv();
   const { send } = await legacyDeck(t, env);
-  await send("/api/lists", { title: "Hosted builders", question: "Which page earns the click?" });
+  await send("/api/lists", { kind: "text", title: "Hosted builders", question: "Which page earns the click?" });
   const base = "/api/lists/hosted-builders/lenses/default";
   const leak = "https://studio.example.test/sp205.html";
   const clean = "https://artifacts.mistystep.io/a/sample/sp206.html";
@@ -498,7 +498,7 @@ test("previews with less common image, video and audio extensions are visual con
   const post = (path, body) => handle(new Request(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
   }), env);
-  assert.equal((await post("/api/lists", { title: "Static kinds", blind: false })).status, 201);
+  assert.equal((await post("/api/lists", { kind: "text", title: "Static kinds", blind: false })).status, 201);
   const previews = { cover: "/cover.bmp", trailer: "/trailer.m4v", scan: "/scan.TIFF?v=2", theme: "/theme.mp3" };
   assert.equal((await post("/api/lists/static-kinds/items", { candidates: [
     ...Object.entries(previews).map(([id, path]) => ({ id, title: `Study ${id}`,
@@ -518,7 +518,7 @@ test("only an extensionless or web-document preview is live code; any other file
   const post = (path, body) => handle(new Request(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
   }), env);
-  assert.equal((await post("/api/lists", { title: "Page kinds", blind: false })).status, 201);
+  assert.equal((await post("/api/lists", { kind: "text", title: "Page kinds", blind: false })).status, 201);
   const cdn = "https://cdn.example.test";
   const candidate = (id, preview_url, extra) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/page-kinds/${id}.png`, preview_url }, ...extra });
   assert.equal((await post("/api/lists/page-kinds/items", { candidates: [
@@ -560,7 +560,7 @@ test("a percent-encoded file extension is decoded before a preview is classified
   const post = (path, body) => handle(new Request(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
   }), env);
-  assert.equal((await post("/api/lists", { title: "Encoded kinds", blind: false })).status, 201);
+  assert.equal((await post("/api/lists", { kind: "text", title: "Encoded kinds", blind: false })).status, 201);
   const cdn = "https://cdn.example.test";
   const candidate = (id, preview_url) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/encoded-kinds/${id}.png`, preview_url } });
   assert.equal((await post("/api/lists/encoded-kinds/items", { candidates: [
@@ -598,7 +598,7 @@ test("a builder-bearing address stored as a still or a video is withheld from bl
     assert.ok(response.ok, `${path} ${response.status}`);
     return response.json();
   };
-  await call("/api/lists", { title: "Stored media" });
+  await call("/api/lists", { kind: "text", title: "Stored media" });
   const base = `${host}/stored-media`;
   const still = `${base}/still-one/claude-still.png`;
   const clip = `${base}/clip-one/gpt-5/clip.mp4`;
@@ -644,7 +644,7 @@ test("image and video previews hosted elsewhere are visual concepts, and a decla
   const post = (path, body) => handle(new Request(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
   }), env);
-  assert.equal((await post("/api/lists", { title: "Media kinds", blind: false })).status, 201);
+  assert.equal((await post("/api/lists", { kind: "text", title: "Media kinds", blind: false })).status, 201);
   const candidate = (id, preview_url, extra) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/kinds/${id}.png`, preview_url }, ...extra });
   assert.equal((await post("/api/lists/media-kinds/items", { candidates: [
     candidate("still", "https://cdn.example.test/still.png"),
@@ -669,7 +669,7 @@ test("open decks carry codenames too, and initiative ingest validates candidate_
   const post = (path, body) => handle(new Request(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body),
   }), env);
-  assert.equal((await post("/api/lists", { title: "Checkout studies", blind: false })).status, 201);
+  assert.equal((await post("/api/lists", { kind: "text", title: "Checkout studies", blind: false })).status, 201);
   const candidate = (id, extra) => ({ id, title: `Study ${id}`, media: { desktop: `${host}/checkout/${id}.png` }, ...extra });
   assert.equal((await post("/api/lists/checkout-studies/items", { candidates: [candidate("one", { candidate_kind: "prototype" })] })).status, 422);
   assert.equal((await post("/api/lists/checkout-studies/items", { candidates: [

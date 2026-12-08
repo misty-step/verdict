@@ -20,7 +20,7 @@ Judge presents one question and two candidates. The comparison stays quiet and k
 
 - Judge keeps the vote attached to the pair that was shown. A held key cannot cast repeated votes, and a failed save reports an error on the current pair.
 - Each lens and judge has its own live judgments. Finite pairing favors underjudged entries and close, infrequent comparisons. Sides vary, and entries cannot face themselves.
-- Finite rounds target 1.5 judgments per entry rounded up, with an independent convergence signal. Forever decks continue, favor unseen pairs and fresh entries, and revisit close comparisons after a sweep.
+- Finite rounds target 1.5 judgments per entry rounded up and capped at N(N−1)/2, with an independent convergence signal. Each unordered pair is offered at most once per judge and lens. At exhaustion, open round completion with a link to rankings. Forever decks continue, favor unseen pairs and fresh entries, and revisit close comparisons after a sweep.
 - Candidate media in full-height and embedded Judge opens on a still, with desktop preferred. Video-only candidates open on their walkthrough. A/B flips carry an explicitly selected view when available on both entries.
 - Walkthroughs offer Pause and Play and 0.5×, 0.75×, and 1× speeds. The speed persists during the session across A/B flips and candidate switches. Playback controls appear on the video view.
 - Blind Judge responses and views keep generation, parent, and origin private, including nested lineage.

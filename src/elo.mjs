@@ -39,6 +39,9 @@ export function validConviction(conviction, tied) {
     (tied ? conviction === "both_weak" : conviction === "edge");
 }
 
+export const pairCapacity = (count) => count * (count - 1) / 2;
+export const judgedPairs = (votes) => new Set(votes.map(({ left, right }) => pairKey(left, right)));
+
 export const pairKey = (a, b) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
 
 /**
@@ -189,9 +192,10 @@ export function leaderboard(records, { items, lens, judge = null }) {
 }
 
 /** A short judging round with a separate signal for confidence in the lead. */
-export function roundProgress({ items, votes }) {
-  const judged = votes.length;
-  const target = items.length < 2 ? 0 : Math.ceil(items.length * 1.5);
+export function roundProgress({ items, votes, finite = true }) {
+  const judged = finite ? judgedPairs(votes).size : votes.length;
+  const capacity = finite ? pairCapacity(items.length) : Infinity;
+  const target = items.length < 2 ? 0 : Math.min(capacity, Math.ceil(items.length * 1.5));
   const { ratings } = replayElo(votes, { items });
   const rows = [...ratings.values()].sort((a, b) => b.rating - a.rating);
   const [first, second] = rows;
@@ -230,16 +234,17 @@ export function makeRng(seed) {
  * The next pair for one judge under one lens: the pair whose answer teaches the most.
  *
  * 1. Anchor: the eligible item with the fewest live judgments (under-sampled, highest uncertainty first).
- * 2. Opponent: lowest cost = 100 × prior meetings + 10 × opponent judgments + |Δelo| / 10, the benchmarked
+ * 2. Opponent: lowest cost among unjudged pairs = 10 × opponent judgments + |Δelo| / 10, the benchmarked
  *    reference selector from supercortex tools/elo, so close calls between uncertain items win.
  * 3. Sides: random.
  *
- * `votes` are this judge's live votes in this lens, in seq order. `recent` lists the pairs most recently shown,
+ * `votes` are this judge's live votes in this lens, in seq order. `history` includes retracted judgments.
+ * `recent` lists the pairs most recently shown,
  * newest first (normally derived from `votes`; a skipped pair is prepended by the caller). Pairing rules
- * prevent an item from facing itself. The pair just shown is skipped unless only two items are active. An item
- * appears in at most two consecutive pairs unless fewer than four are active.
+ * prevent an item from facing itself or revisiting a judged pair. Prefer to skip the last shown pair and
+ * rest items shown twice consecutively when at least four are active.
  */
-export function selectPair({ items, votes, seed, recent }) {
+export function selectPair({ items, votes, seed, recent, history = votes }) {
   const ids = [...new Set(items)];
   if (ids.length < 2) return null;
   const rng = makeRng(seed);
@@ -247,8 +252,8 @@ export function selectPair({ items, votes, seed, recent }) {
   const active = new Set(ids);
   const counted = votes.filter((v) => active.has(v.left) && active.has(v.right));
   const { ratings } = replayElo(counted, { items: ids });
-  const met = new Map();
-  for (const v of counted) met.set(pairKey(v.left, v.right), (met.get(pairKey(v.left, v.right)) ?? 0) + 1);
+  const met = judgedPairs(history.filter((v) => active.has(v.left) && active.has(v.right)));
+  if (met.size === pairCapacity(ids.length)) return null;
 
   const shown = (recent ?? counted.slice(-2).reverse().map((v) => [v.left, v.right])).filter(Boolean);
   const lastKey = shown[0] ? pairKey(shown[0][0], shown[0][1]) : null;
@@ -258,7 +263,7 @@ export function selectPair({ items, votes, seed, recent }) {
   }
   const forbidPair = ids.length > 2 && lastKey !== null;
 
-  const choose = (allowTired, allowRepeat) => {
+  const choose = (allowTired, allowSkipped) => {
     const pool = ids.filter((id) => allowTired || !tired.has(id));
     if (pool.length < 2) return null;
     const anchors = [...pool].sort((a, b) => ratings.get(a).games - ratings.get(b).games || jitter.get(a) - jitter.get(b));
@@ -267,19 +272,18 @@ export function selectPair({ items, votes, seed, recent }) {
       for (const id of pool) {
         if (id === anchor) continue;
         const key = pairKey(anchor, id);
-        if (!allowRepeat && forbidPair && key === lastKey) continue;
-        const prior = met.get(key) ?? 0;
-        const cost = 100 * prior + 10 * ratings.get(id).games + Math.abs(ratings.get(id).rating - ratings.get(anchor).rating) / 10 + jitter.get(id) * 1e-3;
-        if (!best || cost < best.cost) best = { id, cost, prior };
+        if (met.has(key) || (!allowSkipped && forbidPair && key === lastKey)) continue;
+        const cost = 10 * ratings.get(id).games + Math.abs(ratings.get(id).rating - ratings.get(anchor).rating) / 10 + jitter.get(id) * 1e-3;
+        if (!best || cost < best.cost) best = { id, cost };
       }
-      if (best) return { anchor, opponent: best.id, prior: best.prior };
+      if (best) return { anchor, opponent: best.id };
     }
     return null;
   };
-  // Relax the consecutive-appearance rule before the repeat rule; both only bind on tiny lists.
+  // Rest items and honor skips while unjudged alternatives remain.
   const pick = choose(false, false) ?? choose(true, false) ?? choose(true, true);
   const [left, right] = rng() < 0.5 ? [pick.anchor, pick.opponent] : [pick.opponent, pick.anchor];
-  return { left, right, anchor: pick.anchor, priorMeetings: pick.prior };
+  return { left, right, anchor: pick.anchor, priorMeetings: 0 };
 }
 
 /** Sweep unseen pairs before revisiting close comparisons with a discount for recent repeats. */
@@ -340,9 +344,10 @@ export function selectForeverPair({ items, votes, seed, previous }) {
  * Progress toward a settled order, as information and never a score: judgments per item against the mark of 12,
  * and a plain estimate of the time left at the judge's own median pace.
  */
-export function progress({ judgments, activeItems, msSamples = [] }) {
+export function progress({ judgments, activeItems, msSamples = [], finite = true }) {
   const perItem = activeItems > 0 ? (2 * judgments) / activeItems : 0;
-  const needed = Math.max(0, Math.ceil((SETTLED_MARK * activeItems) / 2) - judgments);
+  const target = Math.min(Math.ceil((SETTLED_MARK * activeItems) / 2), finite ? pairCapacity(activeItems) : Infinity);
+  const needed = Math.max(0, target - judgments);
   const samples = msSamples.filter((ms) => Number.isFinite(ms) && ms > 0).slice(-50).sort((a, b) => a - b);
   const paceMs = samples.length >= 3 ? samples[Math.floor(samples.length / 2)] : 2500;
   const minutes = Math.ceil((needed * paceMs) / 60000);
@@ -350,8 +355,9 @@ export function progress({ judgments, activeItems, msSamples = [] }) {
   const perItemText = `${perItem.toFixed(1)} judgments per item`;
   let text;
   if (activeItems < 2) text = "";
+  else if (finite && judgments === pairCapacity(activeItems)) text = "All unique pairs judged.";
   else if (settled) text = "Settled. More judgments sharpen the edges.";
   else if (minutes <= 1) text = `${perItemText} · about a minute to a settled order`;
   else text = `${perItemText} · about ${minutes} minutes to a settled order`;
-  return { judgments, activeItems, perItem: round1(perItem), mark: SETTLED_MARK, remaining: needed, minutes, settled, text };
+  return { judgments, activeItems, perItem: round1(perItem), mark: activeItems ? 2 * target / activeItems : SETTLED_MARK, remaining: needed, minutes, settled, text };
 }

@@ -121,21 +121,51 @@ test("Forever next continues past the sweep and switches back to unseen pairs wh
   assert.equal((await send(nextPath)).data.total_votes, 11);
 });
 
-test("existing finite lens routes and deck aliases keep the same pairs and round completion", async (t) => {
-  const send = client(t);
-  await send("/api/lists", "POST", { id, title });
-  await send(`${list}/items`, "POST", candidates("a", "b", "c"));
-  for (let index = 0; index <= 5; index++) {
-    const { data: next } = await send(`${deck}/next`);
-    assert.deepEqual(next, (await send(`${lens}/pair`)).data);
-    assert.equal(next.cadence, "finite");
-    assert.equal(next.progress.round.target, 5);
-    assert.equal(next.progress.round.complete, index === 5);
-    assert.equal(next.progress.round.judged, index);
-    assert.equal(Object.hasOwn(next, "revisiting"), false);
-    if (index < 5) await send(`${lens}/votes`, "POST", { left: next.pair.left.id, right: next.pair.right.id, outcome: "tie" });
-  }
-});
+for (const n of [3, 4, 5, 6]) {
+  test(`finite next exhausts all ${n}-item pairs across lens and deck routes`, async (t) => {
+    const send = client(t);
+    await send("/api/lists", "POST", { id, title, kind: "text" });
+    assert.equal((await send(`${list}/items`, "POST", candidates(...Array.from({ length: n }, (_, i) => `entry-${i}`)))).status, 201);
+    const total = n * (n - 1) / 2;
+    const target = Math.min(total, Math.ceil(n * 1.5));
+    const seen = new Set();
+    for (let index = 0; index <= total; index++) {
+      const { status, data: next } = await send(`${deck}/next`);
+      assert.equal(status, 200);
+      assert.deepEqual(next, (await send(`${lens}/pair`)).data);
+      assert.equal(next.cadence, "finite");
+      assert.equal(next.progress.round.target, target);
+      assert.equal(next.progress.round.complete, index >= target);
+      assert.equal(next.progress.round.judged, index);
+      assert.equal(next.progress.pairs.remaining, total - index);
+      assert.equal(next.progress.settled, index === total);
+      assert.equal(next.exhausted, index === total);
+      assert.equal(Object.hasOwn(next, "revisiting"), false);
+      if (index === total) {
+        assert.equal(next.pair, null);
+        assert.equal(next.empty, "All unique pairs judged.");
+      } else {
+        const { left, right } = next.pair;
+        const key = pairKey(left.id, right.id);
+        assert.ok(!seen.has(key), "unordered pair must be new");
+        seen.add(key);
+        const { status, data } = await send(`${lens}/votes`, "POST", { left: right.id, right: left.id, outcome: "tie" });
+        assert.equal(status, 201);
+        assert.deepEqual(data.next.pair, (await send(`${lens}/next`)).data.pair);
+      }
+    }
+    assert.equal(seen.size, total);
+    const otherJudge = (await send(`${lens}/next`, "GET", undefined, { "Cf-Access-Authenticated-User-Email": "other-judge" })).data;
+    assert.equal(otherJudge.progress.round.judged, 0);
+    assert.ok(otherJudge.pair);
+    const undo = await send(`${lens}/undo`, "POST", {});
+    const next = (await send(`${lens}/next`)).data;
+    assert.equal(next.exhausted, true);
+    assert.equal(next.pair, null);
+    assert.equal(next.progress.round.judged, total - 1);
+    assert.ok(seen.has(pairKey(undo.data.restored.left.id, undo.data.restored.right.id)));
+  });
+}
 
 test("Chrome shows the Forever badge and keeps mobile judging full-viewport past a finite round", async (t) => {
   const server = await startServer({ port: 0 });

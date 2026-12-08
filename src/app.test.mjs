@@ -358,8 +358,8 @@ test("list conviction persists across the log, round progress, Rank, undo and ex
     const { json, status } = await c.post(`${arena}/votes`, { ...sides, outcome: i === 1 ? "tie" : "both_weak", conviction: "both_weak" });
     assert.equal(status, 201);
     assert.equal(json.vote.conviction, "both_weak");
-    assert.equal(json.next.progress.round.judged, i);
-    assert.equal(json.next.progress.round.complete, i === 12);
+    assert.equal(json.next.progress.round.judged, 1, "repeated historical judgments count once toward coverage");
+    assert.equal(json.next.progress.round.complete, false);
     assert.equal(json.next.progress.round.converged, false);
   }
   const board = (await c.get(`${arena}/leaderboard`)).json;
@@ -453,7 +453,7 @@ test("migration 0003 attaches a captured brand kit to every company, idempotentl
   assert.equal(asset.status, 200);
 });
 
-test("migrations 0005..0017 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0017 databases", async () => {
+test("migrations 0005..0018 upgrade existing 0001..0004 D1 databases AND match fresh 0001..0018 databases", async () => {
   const migrationsDir = join(repo, "migrations");
   const anthropicKit = JSON.parse(readFileSync(join(repo, "public", "brand-kits", "anthropic", "kit.json"), "utf8"));
 
@@ -469,17 +469,17 @@ test("migrations 0005..0017 upgrade existing 0001..0004 D1 databases AND match f
   upgraded.sqlite.prepare("INSERT INTO votes (list_id, lens_id, kind, judge, left_id, right_id, outcome, created_at) VALUES ('companies', 'aesthetic', 'vote', 'owner@example.com', 'anthropic', 'openai', 'left', '2026-12-03T18:00:00.000Z')").run();
 
   const applied = applyMigrations(upgraded, migrationsDir);
-  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql", "0015_promotion_status.sql", "0016_deck_cadence.sql", "0017_candidate_lineage.sql"]);
+  assert.deepEqual(applied, ["0005_lens_questions.sql", "0006_anthropic_hero_capture.sql", "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql", "0015_promotion_status.sql", "0016_deck_cadence.sql", "0017_candidate_lineage.sql", "0018_visual_candidate_gates.sql"]);
 
-  // (b) Fresh D1 applying 0001..0017 from scratch.
+  // (b) Fresh D1 applying 0001..0018 from scratch.
   const fresh = new D1Database(":memory:");
   const freshApplied = applyMigrations(fresh, migrationsDir);
   assert.deepEqual(freshApplied, [
     "0001_init.sql", "0002_seed.sql", "0003_company_brand_kits.sql", "0004_reference_previews.sql", "0005_lens_questions.sql", "0006_anthropic_hero_capture.sql",
-    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql", "0015_promotion_status.sql", "0016_deck_cadence.sql", "0017_candidate_lineage.sql",
+    "0007_add_superlogical.sql", "0008_duels_and_science.sql", "0009_mistystep_arena_brand_kits.sql", "0010_add_slopcannon.sql", "0011_conviction_voting.sql", "0012_taste_notes.sql", "0013_duel_archive.sql", "0014_initiative_decks.sql", "0015_promotion_status.sql", "0016_deck_cadence.sql", "0017_candidate_lineage.sql", "0018_visual_candidate_gates.sql",
   ]);
 
-  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0017", upgraded], ["fresh 0001..0017", fresh]]) {
+  for (const [label, db] of [["upgraded 0001..0004 -> 0005..0018", upgraded], ["fresh 0001..0018", fresh]]) {
     const superlogical = db.sqlite.prepare("SELECT list_id, position FROM items WHERE id = 'superlogical' ORDER BY list_id").all();
     assert.deepEqual(superlogical.map((r) => [r.list_id, r.position]), [["companies", 10], ["references", 19]], `${label}: Superlogical appended to both lists`);
     const row = db.sqlite.prepare("SELECT meta FROM items WHERE list_id = 'companies' AND id = 'anthropic'").get();
@@ -765,6 +765,7 @@ test("with Access JWT verification configured, only a valid signed token names t
     })).status, 403);
     assert.equal((await c.post("/api/lists", initiative, { headers: serviceHeaders })).status, 201);
     assert.equal((await c.post("/api/lists/checkout-layouts/items", {
+      allow_partial: true,
       body: "A simpler checkout form with fewer fields.",
     }, { headers: serviceHeaders })).status, 201);
     assert.equal((await c.post("/api/lists/checkout-layouts/archive", {}, { headers: serviceHeaders })).status, 200);

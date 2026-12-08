@@ -156,7 +156,7 @@ test("promotion writes are scoped to a list item and persist in rank until reset
 });
 
 test("initiative ingest accepts Evoke-sized batches and its longer candidate prose", async (t) => {
-  const env = createEnv();
+  const env = createEnv({ vars: { ENVIRONMENT: "test", SKIP_PLAYABILITY_GATE: true } });
   t.after(() => env.DB.close());
   const post = (path, body) => handle(new Request(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -372,4 +372,85 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     for (let n = 0; n < 2; n++) assert.equal((await post(`${lens}/undo`, {})).status, 200);
   }
   assert.ok(ranged.length > 0, "Chrome streamed the walkthrough through ranged media responses");
+});
+
+test("visual ingest requires passing reports and five distinct active candidates before judging", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const send = async (path, body) => {
+    const response = await handle(new Request(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", "X-Verdict-Skip-Playability-Gate": "true" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+    return { status: response.status, data: await response.json() };
+  };
+  const path = `${deck}/items`;
+  assert.equal((await send(lists, { ...input, kind: "visual" })).status, 201);
+  const proof = { passed: true, checked_at: new Date().toISOString(), images_checked: 2, broken_images: 0,
+    console_errors: 0, page_errors: 0, interactive_checks_passed: 2, desktop_overflow_px: 0, mobile_overflow_px: 0 };
+  const live = { ...candidates[0], candidate_kind: "live_code", liveUrl: `${host}/study-0/index.html` };
+  for (const [field, value] of Object.entries({
+    passed: false, checked_at: "", images_checked: -1, broken_images: 1, console_errors: 1, page_errors: 1,
+    interactive_checks_passed: 0, desktop_overflow_px: 1, mobile_overflow_px: "0",
+  })) {
+    const result = await send(path, { candidates: [live, { ...live, id: "invalid", playability_proof: { ...proof, [field]: value } }],
+      allow_partial: true, skip_playability_gate: true });
+    assert.equal(result.status, 422);
+    assert.equal(result.data.error, "playability_gate_failed");
+    assert.equal(result.data.details.length, 2);
+    assert.match(result.data.details[1].problems.join(" "), new RegExp(field));
+  }
+  const inferred = await send(path, { ...live, candidate_kind: undefined });
+  assert.equal(inferred.data.error, "playability_gate_failed");
+  assert.deepEqual((await send(deck)).data.items, []);
+  const valid = { ...live, playability_proof: proof };
+  const four = [valid, ...candidates.slice(1, 4)];
+  const duplicates = [
+    { ...valid, id: "different-id", title: "Different title", liveUrl: valid.liveUrl + "#section" },
+    { ...candidates[1], id: "duplicate-title", title: "  A LAYOUT   STUDY 1 " },
+    { ...candidates[4], id: candidates[2].id },
+  ];
+  assert.deepEqual(await send(path, { candidates: [...four, ...duplicates] }), {
+    status: 422, data: { error: "min_candidates_required", minimum: 5, actual: 4 },
+  });
+  assert.deepEqual((await send(deck)).data.items, []);
+  assert.equal((await send(path, { allow_partial: true, candidates: four })).data.ready_to_judge, false);
+  for (const next of [`${lens}/pair`, `${lens}/next`, `/api/decks/${id}/default/next`]) {
+    const { data } = await send(next);
+    assert.equal(data.pair, null);
+    assert.equal(data.ready_to_judge, false);
+  }
+  assert.equal((await send(`${lens}/votes`, { left: valid.id, right: candidates[1].id, outcome: "tie" })).status, 409);
+  assert.equal((await send(path, candidates[4])).data.ready_to_judge, true);
+  assert.equal((await send(deck)).data.ready_to_judge, true);
+  assert.ok((await send(`${lens}/next`)).data.pair);
+  const queue = (await send("/api/decks")).data.decks;
+  assert.equal(queue.find((row) => row.list === id).ready_to_judge, true);
+  await env.DB.prepare("UPDATE items SET retired = 1 WHERE list_id = ? AND id = ?").bind(id, candidates[4].id).run();
+  assert.equal((await send(path, candidates[4])).data.actual, 4, "a retired ID cannot satisfy the minimum");
+  assert.equal((await send(`${lens}/next`)).data.ready_to_judge, false);
+  await env.DB.prepare("UPDATE lists SET visual_candidate_gates = 0 WHERE id = ?").bind(id).run();
+  assert.ok((await send(`${lens}/next`)).data.pair, "existing decks remain judgeable");
+});
+
+test("concurrent visual appends cannot invalidate a finalized batch's minimum", async (t) => {
+  const env = createEnv();
+  t.after(() => env.DB.close());
+  const post = (path, body) => handle(new Request(origin + path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }), env);
+  assert.equal((await post(lists, input)).status, 201);
+  const conflict = { ...candidates[1], id: candidates[0].id };
+  const path = `${deck}/items`;
+  const [partial, finalize] = await Promise.all([
+    post(path, { candidates: [conflict], allow_partial: true }),
+    post(path, { candidates }),
+  ]);
+  assert.equal(partial.status, 201);
+  assert.ok([409, 422].includes(finalize.status));
+  const read = await handle(new Request(origin + deck), env);
+  const result = await read.json();
+  assert.equal(result.ready_to_judge, false);
+  assert.equal(result.items.length, 1);
 });
