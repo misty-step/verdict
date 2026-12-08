@@ -233,8 +233,9 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     const cards = page.locator("#stage .card");
     assert.deepEqual(await cards.evaluateAll((elements) => elements.map((card) => card.dataset.slot)), ["A", "B"]);
     for (const candidate of await cards.all()) {
-      const video = candidate.locator("video[loop][muted][playsinline][preload=auto]:not([controls])");
+      const video = candidate.locator("video[loop][controls][playsinline][preload=auto]:not([muted])");
       assert.equal(await video.count(), 1);
+      assert.equal(await video.evaluate((node) => node.muted), false);
       assert.match(await video.getAttribute("src"), /^\/api\/media\?url=/);
       assert.match(await video.getAttribute("poster"), /^\/api\/media\?url=/);
     }
@@ -306,7 +307,7 @@ test("Chrome compares adaptive media and persists rank promotion without overflo
     await page.keyboard.press("z");
     const dialog = page.locator("#lightbox");
     await dialog.waitFor();
-    assert.equal(await dialog.locator("video:not([controls])").count(), 1);
+    assert.equal(await dialog.locator("video[controls]:not([muted])").count(), 1);
     assert.ok(await dialog.getByRole("group", { name: "Walkthrough playback" }).isVisible());
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
@@ -453,10 +454,10 @@ test("legacy flagged visual decks judge any lens with two or more active candida
   }
 });
 
-test("Chrome opens a legacy three-video deck and plays its first comparison", async (t) => {
-  const assets = assetsFromDir(fileURLToPath(new URL("../public", import.meta.url)).replace(/\/$/, ""));
+test("Chrome plays a legacy video-only comparison with sound and pauses clips when switching or leaving", async (t) => {
+  const assets = assetsFromDir(fileURLToPath(new URL("../testdata/", import.meta.url)).replace(/\/$/, ""));
   const server = await startServer({ port: 0, vars: {
-    MEDIA_FETCH: (_url, init) => assets.fetch(new Request("https://local.test/brand-kits/factory/motion.mp4", { headers: init.headers })),
+    MEDIA_FETCH: (_url, init) => assets.fetch(new Request("https://local.test/walkthrough-with-audio.mp4", { headers: init.headers })),
   } });
   let browser;
   t.after(async () => { await browser?.close(); await server.close(); });
@@ -469,15 +470,63 @@ test("Chrome opens a legacy three-video deck and plays its first comparison", as
   assert.equal((await post(`${lists}/${listId}/items`, {
     candidates: candidates.slice(0, 3).map(({ id, media }) => ({ id, media: { video: media.video } })),
   })).status, 201);
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--autoplay-policy=document-user-activation-required"] });
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
-  await page.goto(server.url + "/app");
-  await page.locator(`[data-deck="${listId}/default"]`).getByRole("link", { name: "Judge" }).click();
+  await page.goto(`${server.url}/app/judge/${listId}/default`);
   await page.locator("#progress-line").filter({ hasText: /^0\/3$/ }).waitFor();
-  await page.waitForFunction(() => {
-    const video = document.querySelector('#stage [data-active="true"] video');
-    return video && !video.hidden && !video.paused && video.currentTime > 0;
-  });
   assert.equal(await page.locator("#stage img").count(), 0);
+  const clip = (slot) => page.locator(`#stage [data-slot="${slot}"] video`);
+  const a = clip("A");
+  const b = clip("B");
+  const link = page.getByRole("link", { name: "Open video in new tab", exact: true });
+  const assertLink = async (slot) => {
+    const id = await page.locator(`#stage [data-slot="${slot}"]`).getAttribute("data-item");
+    const src = `/api/media?url=${encodeURIComponent(candidates.find((candidate) => candidate.id === id).media.video)}`;
+    assert.equal(await clip(slot).getAttribute("src"), src);
+    assert.equal(await link.getAttribute("href"), src);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+    return src;
+  };
+  await page.waitForFunction(() => [...document.querySelectorAll("#stage video[controls]")]
+    .filter((video) => video.readyState >= video.HAVE_CURRENT_DATA).length === 2);
+  for (const video of [a, b]) {
+    assert.deepEqual(await video.evaluate((node) => [node.controls, node.muted, node.defaultMuted, node.paused]),
+      [true, false, false, true]);
+  }
+  await assertLink("A");
+  await page.getByRole("button", { name: "Play walkthrough" }).click();
+  const waitForSound = (slot) => page.waitForFunction((slot) => {
+    const video = document.querySelector(`#stage [data-slot="${slot}"] video`);
+    return !video.paused && !video.muted && video.volume > 0 && video.currentTime > 0 && video.webkitAudioDecodedByteCount > 0;
+  }, slot);
+  await waitForSound("A");
+  await a.focus();
+  await page.keyboard.press("Space");
+  assert.equal(await a.evaluate((video) => video.paused), true);
+  await a.evaluate((video) => { video.muted = true; });
+  await page.keyboard.press("Space");
+  await waitForSound("A");
+  await a.evaluate((video) => { video.muted = true; });
+  const slots = page.getByRole("group", { name: "Active candidate" });
+  await slots.getByRole("button", { name: "B", exact: true }).click();
+  assert.equal(await a.evaluate((video) => video.paused), true);
+  await waitForSound("B");
+  const bSrc = await assertLink("B");
+  const opened = page.context().waitForEvent("page");
+  await link.click();
+  const raw = await opened;
+  await raw.waitForURL(new URL(bSrc, server.url).href);
+  await raw.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+  assert.equal(await raw.evaluate(() => window.opener), null);
+  await raw.close();
+  assert.equal(await b.evaluate((video) => video.paused), true);
+  await slots.getByRole("button", { name: "A", exact: true }).click();
+  await waitForSound("A");
+  assert.equal(await b.evaluate((video) => video.paused), true);
+  const playing = await a.elementHandle();
+  await page.getByRole("link", { name: "Back to Decks" }).click();
+  assert.deepEqual(await playing.evaluate((video) => [video.paused, video.isConnected]), [true, false]);
+  await page.locator(`[data-deck="${listId}/default"]`).getByRole("link", { name: "Judge" }).waitFor();
 });

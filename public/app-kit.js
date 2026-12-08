@@ -134,7 +134,6 @@ export function roleLabel(role) {
   return words.map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(" ");
 }
 
-/** A muted, looping H.264 clip. Never keeps keyboard focus after a pointer interaction: keys belong to judging. */
 const isClip = (url) => /\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(url ?? "");
 export const darkPreviews = matchMedia("(prefers-color-scheme: dark)");
 const usesDarkPreview = () => document.documentElement.dataset.theme === "dark"
@@ -153,8 +152,8 @@ export function duelScreenshot(item, mode, fallback = true) {
   return desktop ?? (fallback ? mobile : null);
 }
 
-export function duelClip(item) {
-  return item.media?.video ?? (isClip(item.media?.preview_url) ? item.media.preview_url : null)
+export function candidateVideoSrc(item) {
+  return item.brandKit?.media.motion ?? item.media?.video ?? (isClip(item.media?.preview_url) ? item.media.preview_url : null)
     ?? item.links?.find((link) => link.kind === "video" || (/^https:/i.test(link.href) && isClip(link.href)))?.href;
 }
 
@@ -181,7 +180,7 @@ export function judgeAssets(item, { previews = true } = {}) {
   if (!stills.length && primary && primary !== mobile) stills.push({ id: "image", src: primary, label: "Image" });
   const assets = stills.filter(({ src }, index) => stills.findIndex((asset) => asset.src === src) === index);
   if (mobile) assets.push({ id: "mobile", src: mobile, label: "Mobile" });
-  const clip = kit?.media.motion ?? duelClip(item);
+  const clip = candidateVideoSrc(item);
   if (clip) assets.splice(1, 0, { id: "video", src: clip, label: "Video", poster: assets[0]?.src, video: true });
   return assets;
 }
@@ -197,30 +196,35 @@ export function proxyMediaUrl(url) {
   return url;
 }
 
-export function motionVideo(src, { poster, label, controls = true, autoplay = false, preload = autoplay ? "auto" : "metadata", className = "media-video" } = {}) {
+export function openVideoLink(src) {
+  return h("a", { class: "site-link open-video", href: proxyMediaUrl(src), target: "_blank", rel: "noopener noreferrer" },
+    "Open video in new tab", externalIcon());
+}
+
+function motionVideo(src, { poster, label, preload = "metadata", className = "media-video" }) {
   const video = h("video", {
-    class: className, src: proxyMediaUrl(src), muted: true, loop: true, playsinline: true, controls, preload,
+    class: className, src: proxyMediaUrl(src), loop: true, playsinline: true, preload,
     poster: proxyMediaUrl(poster), "aria-label": label, disablepictureinpicture: true, controlslist: "nodownload noremoteplayback",
   });
-  video.muted = true; // the attribute alone does not mute a node created from script
-  video.addEventListener("pointerup", () => setTimeout(() => video.blur(), 0));
-  if (autoplay && !reduceMotion.matches) {
-    video.autoplay = true;
-    video.addEventListener("loadeddata", () => video.play().catch(() => {}), { once: true });
-  }
+  video.controls = true;
+  video.addEventListener("play", () => { if (!video.paused) video.muted = false; });
   return video;
 }
 
 export function judgeAssetNode(asset, label, className = "judge-visual") {
   if (!asset.video) return h("img", { class: className, src: proxyMediaUrl(asset.src), alt: label, decoding: "async", draggable: "false" });
-  const video = motionVideo(asset.src, { poster: asset.poster, label, controls: false, preload: "auto", className });
-  video.classList.add("judge-video");
-  return video;
+  return motionVideo(asset.src, { poster: asset.poster, label, preload: "auto", className: `${className} judge-video` });
+}
+
+export function playVideo(video) {
+  video.muted = false;
+  // When autoplay is blocked, the video stays paused with its native controls available.
+  video.play().catch(() => {});
 }
 
 export function toggleVideo(video) {
   if (!video) return;
-  if (video.paused) video.play().catch(() => {});
+  if (video.paused) playVideo(video);
   else video.pause();
 }
 
@@ -264,7 +268,7 @@ export function judgePlaybackControls() {
 
 export function mediaNode(kit, { id, alt }, title) {
   const src = kit.media[id];
-  if (id === "motion") return motionVideo(src, { poster: kit.media.hero, label: `${title} ${alt}`, autoplay: true });
+  if (id === "motion") return motionVideo(src, { poster: kit.media.hero, label: `${title} ${alt}` });
   return h("img", { class: `media-img${id === "mobile" ? " is-mobile" : ""}`, src: proxyMediaUrl(src), alt: `${title}: ${alt}`, decoding: "async", draggable: "false" });
 }
 
@@ -358,84 +362,6 @@ export function openLive(url, name) {
 }
 
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-const syncedStages = new WeakMap();
-
-export function syncVideoControls(stage) {
-  const videos = [...stage.querySelectorAll("video")];
-  const duration = (video) => Number.isFinite(video.duration) ? video.duration : Infinity;
-  const leader = () => videos.reduce((shortest, video) => duration(video) < duration(shortest) ? video : shortest);
-  const propagatedPauses = new WeakSet();
-  const pause = () => {
-    for (const video of videos) {
-      if (video.paused) continue;
-      propagatedPauses.add(video);
-      video.pause();
-    }
-  };
-  const align = (video, time) => {
-    if (Math.abs(video.currentTime - time) > 0.06) video.currentTime = time;
-  };
-  const play = (source) => {
-    const time = source.currentTime < duration(leader()) - 0.1 ? source.currentTime : 0;
-    for (const video of videos) {
-      align(video, time);
-      if (video.paused) video.play().catch(() => {});
-    }
-  };
-  for (const video of videos) {
-    video.addEventListener("play", () => { if (!video.paused && videos.some((peer) => peer.paused)) play(video); });
-    video.addEventListener("ratechange", () => {
-      for (const peer of videos) {
-        if (peer.playbackRate !== video.playbackRate) peer.playbackRate = video.playbackRate;
-      }
-    });
-    video.addEventListener("pause", () => {
-      if (!propagatedPauses.delete(video) && video.paused) pause();
-    });
-    video.addEventListener("timeupdate", () => {
-      if (!stage.isConnected || !stage.contains(video)) { pause(); return; }
-      if (video !== leader() || video.paused) return;
-      for (const peer of videos) if (peer !== video && !peer.seeking) align(peer, video.currentTime);
-    });
-  }
-  syncedStages.set(stage, () => {
-    if (!videos.length) return;
-    if (videos.some((video) => !video.paused)) pause();
-    else play(leader());
-  });
-}
-
-export function toggleSyncedVideos(stage) {
-  const synced = syncedStages.get(stage);
-  if (synced) return synced();
-  const videos = [...stage.querySelectorAll("video")].filter((video) => video.getClientRects().length > 0);
-  if (!videos.length) return;
-  if (videos.some((video) => !video.paused)) {
-    for (const video of videos) video.pause();
-    return;
-  }
-  const duration = (video) => video.duration || Infinity;
-  const leader = videos.reduce((shortest, video) => duration(video) < duration(shortest) ? video : shortest);
-  const start = leader.currentTime < duration(leader) - 0.1 ? leader.currentTime : 0;
-  for (const video of videos) {
-    video.currentTime = start;
-    video.play().catch(() => {});
-  }
-  if (videos.length < 2) return;
-
-  // Anchor the shared timeline to the shortest clip, including when it loops.
-  const followers = videos.filter((video) => video !== leader);
-  const playing = new AbortController();
-  const options = { signal: playing.signal };
-  for (const video of videos) video.addEventListener("pause", () => playing.abort(), options);
-  leader.addEventListener("timeupdate", () => {
-    if (!leader.isConnected) return playing.abort();
-    for (const video of followers) {
-      if (!video.seeking && Math.abs(video.currentTime - leader.currentTime) > 0.1) video.currentTime = leader.currentTime;
-    }
-  }, options);
-}
 
 export function copyRiffButton(survivors, note) {
   const brief = [

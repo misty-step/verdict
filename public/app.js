@@ -2,8 +2,9 @@ import { showDuels } from "./duels.js";
 import { showAnalyze } from "./app-analyze.js";
 import { showRank } from "./app-rank.js";
 import {
-  $, announce, copyRiffButton, api, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, keyCap, kindBadge, liveLink, liveUrl, openLive,
-  mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, store, swatchEl, toggleSyncedVideos, toggleVideo,
+  $, announce, api, candidateVideoSrc, copyRiffButton, darkPreviews, enc, h, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls,
+  keyCap, kindBadge, liveLink, liveUrl, mediaNode, mediaTabs, metadataRows, openLive, openVideoLink, playVideo, plural, presentation,
+  reduceMotion, siteHost, specimenRow, store, swatchEl, toggleVideo,
 } from "./app-kit.js";
 
 // Verdict cockpit. Three nouns (Entry · Deck · Vote), three verbs (Judge · Rank · Analyze).
@@ -122,12 +123,17 @@ function navigate(path, { replace = false } = {}) {
   return route();
 }
 
+function pauseWorkspaceVideos() {
+  for (const video of document.querySelectorAll("#main video, #lightbox video")) video.pause();
+}
+
 async function route() {
   $("#keys-sheet").hidePopover();
   els?.menu.hidePopover();
   els?.note.close();
   els?.details.close();
-  els?.video?.pause();
+  pauseWorkspaceVideos();
+  if (lightbox) lightbox.resume = null;
   state.navGen += 1;
   state.requestSeq += 1;
   state.inFlight = false;
@@ -358,6 +364,7 @@ function buildJudge() {
   const progress = h("span", { class: "judge-progress", id: "progress-line", hidden: true });
   const stage = h("div", { class: "stage", id: "stage", "data-judge-stage": true, tabindex: "-1", role: "group", "aria-labelledby": "question" });
   const assets = h("div", { class: "judge-assets", role: "group", "aria-label": "Candidate media", hidden: true });
+  const videoLink = h("div", { class: "judge-video-link", hidden: true });
   const playback = judgePlaybackControls();
   const fallback = h("span", { class: "judge-fallback", hidden: true }, "Desktop preview");
   const question = h("h1", { class: "visually-hidden", id: "question" });
@@ -371,17 +378,17 @@ function buildJudge() {
         h("button", { class: "judge-chip-button", type: "button", popovertarget: "judge-menu", "aria-label": "More actions" }, "⋯"))),
     identity,
     h("p", { class: "error-line judge-error", id: "error-line", role: "alert", hidden: true }),
-    h("div", { class: "judge-bottom" }, ack, fallback, playback.element, assets, legend, liveVotes),
+    h("div", { class: "judge-bottom" }, ack, fallback, playback.element, assets, videoLink, legend, liveVotes),
     menu, note, details, axes);
   main.replaceChildren(view);
   els = { view, question, prompt, stage, noteInput, note, details, detailsContent, menu, switcher, identity, viewport, assets, zoom, inspect,
-    pairActions, axes, axesContent, axesButton, split, liveVotes, error: $("#error-line"), legend, ack, progress, options, playback, fallback };
+    pairActions, axes, axesContent, axesButton, split, liveVotes, error: $("#error-line"), legend, ack, progress, options, playback, fallback, videoLink };
 
   let touchStart;
   let suppressClickUntil = 0;
   stage.addEventListener("touchstart", (event) => {
     suppressClickUntil = 0;
-    touchStart = event.touches.length === 1 ? event.touches[0] : null;
+    touchStart = event.touches.length === 1 && !event.target.closest("video") ? event.touches[0] : null;
   }, { passive: true });
   stage.addEventListener("touchcancel", () => { touchStart = null; });
   stage.addEventListener("touchend", (event) => {
@@ -399,8 +406,7 @@ function buildJudge() {
     }
   }, { passive: false });
   stage.addEventListener("click", (event) => {
-    if (performance.now() < suppressClickUntil || event.target.closest("a, button")) return;
-    if (event.target === els.video) return toggleVideo(els.video);
+    if (performance.now() < suppressClickUntil || event.target.closest("a, button, video")) return;
     if (state.pair) toggleChrome();
   });
 }
@@ -541,9 +547,11 @@ function buildLightbox() {
   const media = h("div", { class: "lightbox-media" });
   const caption = h("p", { class: "lightbox-caption", id: "lightbox-caption" });
   const tabs = h("div", { class: "media-tabs", role: "group", "aria-label": "Views" });
+  const videoLink = h("span", { hidden: true });
   const close = h("button", { class: "pill lightbox-close", type: "button" }, "Close ", h("kbd", {}, "Esc"));
   const playback = judgePlaybackControls();
-  const dialog = h("dialog", { class: "lightbox", id: "lightbox", "aria-labelledby": "lightbox-caption" }, h("div", { class: "lightbox-bar" }, caption, tabs, close), media, playback.element);
+  const dialog = h("dialog", { class: "lightbox", id: "lightbox", "aria-labelledby": "lightbox-caption" },
+    h("div", { class: "lightbox-bar" }, caption, tabs, videoLink, close), media, playback.element);
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
   dialog.addEventListener("close", () => {
@@ -551,34 +559,42 @@ function buildLightbox() {
     for (const video of media.querySelectorAll("video")) video.pause();
     media.replaceChildren();
     playback.show();
-    if (state.view === "judge" && els?.video) {
-      els.playback.show(els.video);
-      if (lightbox.resume === els.video) els.video.play().catch(() => {});
-    }
+    if (state.view === "judge" && els?.video) els.playback.show(els.video);
+    if (lightbox.resume?.isConnected) playVideo(lightbox.resume);
     lightbox.resume = null;
   });
   document.body.append(dialog);
-  lightbox = { dialog, media, caption, tabs, playback };
+  lightbox = { dialog, media, caption, tabs, playback, videoLink };
   return lightbox;
 }
 
-export function openLightbox(item, tab) {
+function showVideoLink(container, src) {
+  container.replaceChildren(...(src ? [openVideoLink(src)] : []));
+  container.hidden = !src;
+}
+
+export function openLightbox(item, tab, sourceVideo) {
   const lb = lightbox ?? buildLightbox();
   const kit = item.brandKit;
   const tabs = mediaTabs(kit);
+  lb.resume = sourceVideo && !sourceVideo.paused ? sourceVideo : null;
+  sourceVideo?.pause();
   lb.tabs.hidden = false;
+  showVideoLink(lb.videoLink, kit.media.motion);
   const render = (t) => {
     const view = tabs.find((entry) => entry.id === t);
     const node = mediaNode(kit, view, item.title);
     node.classList.add("lightbox-node");
+    lb.media.querySelector("video")?.pause();
     lb.media.replaceChildren(node);
     lb.media.dataset.tab = t;
     lb.caption.textContent = `${item.title} · ${view.label}`;
     for (const b of lb.tabs.children) b.setAttribute("aria-pressed", String(b.dataset.tab === t));
+    if (node instanceof HTMLVideoElement && !reduceMotion.matches) playVideo(node);
   };
   lb.tabs.replaceChildren(...tabs.map((t) => h("button", { class: "media-tab", type: "button", "data-tab": t.id, onclick: () => render(t.id) }, t.label)));
-  render(tab);
   if (!lb.dialog.open) lb.dialog.showModal();
+  render(tab);
   lb.tabs.querySelector('[aria-pressed="true"]')?.focus();
 }
 
@@ -624,11 +640,12 @@ function setCandidate(slot) {
     }
   }
   els.playback.show(video);
-  if (changedVideo && video && !lightbox?.dialog.open) video.play().catch(() => {});
+  if (changedVideo && video && !lightbox?.dialog.open) playVideo(video);
   for (const button of els.switcher.children) {
     button.setAttribute("aria-pressed", String(button.dataset.slot === slot));
   }
   const { item } = candidate;
+  showVideoLink(els.videoLink, candidateVideoSrc(item));
   const live = liveUrl(item);
   els.identity.hidden = !item.codename;
   els.identity.replaceChildren(...(item.codename ? [
@@ -684,6 +701,7 @@ function openComparison() {
   lb.media.querySelector("video")?.pause();
   lb.tabs.hidden = true;
   lb.tabs.replaceChildren();
+  showVideoLink(lb.videoLink, candidateVideoSrc(candidate.item));
   const node = judgeAssetNode(asset, `${els.active} · ${asset.label}`, "lightbox-node");
   lb.media.replaceChildren(node);
   lb.media.dataset.tab = "hero";
@@ -691,10 +709,7 @@ function openComparison() {
   if (!lb.dialog.open) lb.dialog.showModal();
   els.video?.pause();
   lb.playback.show(asset.video ? node : undefined);
-  if (asset.video) {
-    node.addEventListener("click", () => toggleVideo(node));
-    node.play().catch(() => {});
-  }
+  if (asset.video) playVideo(node);
   lb.dialog.querySelector(".lightbox-close").focus({ preventScroll: true });
 }
 
@@ -730,6 +745,7 @@ function hideMediaControls() {
   els.video?.pause();
   els.video = undefined;
   els.playback.show();
+  showVideoLink(els.videoLink);
   for (const control of [els.viewport, els.switcher, els.identity, els.assets, els.fallback, els.zoom, els.inspect, els.pairActions, els.axesButton, els.split, els.liveVotes]) control.hidden = true;
 }
 
@@ -1006,6 +1022,7 @@ const inTextField = (target) => target instanceof Element && Boolean(target.clos
 function onKeyDown(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (inTextField(e.target)) return;
+  if (e.target instanceof Element && e.target.closest("video") && (e.key === " " || e.key.startsWith("Arrow"))) return;
   if (lightbox?.dialog.open) {
     if (/^p$/i.test(e.key) && lightbox.tabs.hidden) {
       e.preventDefault();
@@ -1028,14 +1045,10 @@ function onKeyDown(e) {
   if (state.view === "duels") {
     if (/^p$/i.test(e.key)) {
       const dialog = $(".lightbox[open]", main);
-      const video = dialog && $("video", dialog);
-      const cards = !dialog && $(".vx-comparison .vx-arms", main);
-      if (video || cards?.querySelector("video")) {
+      const video = dialog ? $("video", dialog) : $(".vx-comparison video[data-active]", main);
+      if (video) {
         e.preventDefault();
-        if (!e.repeat) {
-          if (video) toggleVideo(video);
-          else toggleSyncedVideos(cards);
-        }
+        if (!e.repeat) toggleVideo(video);
       }
       return;
     }
@@ -1295,7 +1308,9 @@ function importForm() {
 
 function wire() {
   window.addEventListener("keydown", onKeyDown, { capture: true });
+  window.addEventListener("pagehide", pauseWorkspaceVideos);
   document.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest("a.open-video")) pauseWorkspaceVideos();
     const a = e.target instanceof Element ? e.target.closest("a[data-link]") : null;
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const url = new URL(a.href, location.href);

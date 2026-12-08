@@ -112,7 +112,7 @@ test("Chrome Judge shows the primary still first and keeps quiet playback contro
       return video?.currentTime > 0 && !video.paused;
     });
     assert.deepEqual(await playback.getByRole("group").getByRole("button").allTextContents(), ["0.5×", "0.75×", "1×"]);
-    assert.equal(await video.evaluate((node) => node.controls), false);
+    assert.deepEqual(await video.evaluate((node) => [node.controls, node.muted, node.defaultMuted]), [true, false, false]);
     await click(button(playback, "0.5×"));
     await checkPlayback(video, false, 0.5);
     await click(button(playback, "0.75×"));
@@ -124,7 +124,7 @@ test("Chrome Judge shows the primary still first and keeps quiet playback contro
     assert.equal(await button(playback, "Play walkthrough").getAttribute("aria-pressed"), "false");
     await click(button(playback, "Play walkthrough"));
     await checkPlayback(video, false, 1);
-    await click(video);
+    await page.keyboard.press("p");
     await checkPlayback(video, true, 1);
     await page.keyboard.press("p");
     await checkPlayback(video, false, 1);
@@ -159,7 +159,7 @@ test("Chrome Judge shows the primary still first and keeps quiet playback contro
     await page.waitForLoadState("networkidle");
     assert.deepEqual(errors, { console: [], page: [], http: [], request: [] });
     report.viewports.push({ width, height, initialMedia: "img", views: ["Desktop", "Video", "Mobile"],
-      ratesVerified: [0.5, 0.75, 1], pausePlay: "button, video, P", flippedToBRate: 0.5, controlsHiddenOnStill: true,
+      ratesVerified: [0.5, 0.75, 1], pausePlay: "button, P", flippedToBRate: 0.5, controlsHiddenOnStill: true,
       videoOnlyMedia: "video", videoOnlyRate: 0.5, ...layout,
       errors: Object.fromEntries(Object.entries(errors).map(([type, events]) => [type, events.length])),
     });
@@ -182,15 +182,19 @@ test("Judge falls back to the other candidate's still and the embedded Judge sta
   const videoSlot = await page.locator("#stage video").evaluate((video) => video.closest("[data-slot]").dataset.slot);
   await button(slots, videoSlot).click();
   assert.ok(await active.locator("img:visible").isVisible());
+  const openVideo = page.getByRole("link", { name: "Open video in new tab", exact: true });
+  assert.equal(await openVideo.getAttribute("href"), flexport.video);
   await button(page.getByRole("group", { name: "Candidate media" }), "Video").click();
   await button(slots, videoSlot === "A" ? "B" : "A").click();
   assert.ok(await active.locator("img:visible").isVisible());
+  assert.equal(await openVideo.count(), 0);
   assert.equal(await page.getByRole("group", { name: "Walkthrough playback" }).count(), 0);
   await button(slots, videoSlot).click();
   assert.ok(await active.locator("video:visible").isVisible());
   await page.keyboard.press("z");
   const zoom = page.getByRole("dialog");
-  assert.equal(await zoom.locator("video[controls]").count(), 0);
+  assert.equal(await zoom.locator("video[controls]:not([muted])").count(), 1);
+  assert.equal(await zoom.getByRole("link", { name: "Open video in new tab", exact: true }).getAttribute("href"), flexport.video);
   assert.ok(await zoom.getByRole("group", { name: "Walkthrough playback" }).isVisible());
 
   await page.goto(`${server.url}/app/duels/${mixed.id}`);
@@ -198,16 +202,22 @@ test("Judge falls back to the other candidate's still and the embedded Judge sta
   await comparison.locator(".judge-preview img").first().waitFor();
   assert.equal(await comparison.locator(".judge-preview img").count(), 2);
   assert.equal(await comparison.locator("video").count(), 0);
+  assert.equal(await comparison.getByRole("link", { name: "Open video in new tab", exact: true }).count(), 2);
   const views = comparison.getByRole("group", { name: "Preview viewport" });
   await button(views, "Video").click();
   const videos = comparison.locator(".judge-preview video");
   const playback = comparison.getByRole("group", { name: "Walkthrough playback" });
   assert.equal(await playback.count(), 2);
-  assert.equal(await comparison.locator("video[controls]").count(), 0);
+  assert.equal(await comparison.locator("video[controls]:not([muted])").count(), 2);
+  await checkPlayback(videos.first(), false, 1);
+  await checkPlayback(videos.last(), true, 1);
   await button(playback.first(), "0.75×").click();
-  await page.waitForFunction(() => [...document.querySelectorAll(".judge-preview video")].every((video) => video.playbackRate === 0.75));
-  await button(playback.first(), "Pause walkthrough").click();
-  await page.waitForFunction(() => [...document.querySelectorAll(".judge-preview video")].every((video) => video.paused));
+  await checkPlayback(videos.first(), false, 0.75);
+  await button(playback.last(), "Play walkthrough").click();
+  await checkPlayback(videos.first(), true, 0.75);
+  await checkPlayback(videos.last(), false, 0.75);
+  await page.keyboard.press("p");
+  await checkPlayback(videos.last(), true, 0.75);
   await button(views, "Desktop").click();
   assert.equal(await playback.count(), 0);
   await button(views, "Video").click();
