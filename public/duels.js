@@ -1,4 +1,4 @@
-import { judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, syncVideoControls, toggleVideo } from "./app-kit.js";
+import { candidateVideoSrc, judgeAsset, judgeAssetNode, judgeAssets, judgePlaybackControls, openVideoLink, playVideo } from "./app-kit.js";
 import { armCards, choiceLabel, laneName, node, scienceTables } from "./landing-components.js";
 
 const lanes = ["human", "frontier_agent"];
@@ -47,6 +47,7 @@ export async function showDuels(panel, api, session, selection) {
   renderLane();
 
   function renderLane() {
+    for (const video of detail.querySelectorAll("video")) video.pause();
     const lane = selection.lane;
     tabs.forEach((tab, index) => tab.setAttribute("aria-pressed", String(lane === lanes[index])));
     const available = duels.filter((duel) => duel.lane === lane);
@@ -68,6 +69,7 @@ export async function showDuels(panel, api, session, selection) {
   }
 
   function renderDuel(comparison, duel) {
+    for (const video of comparison.querySelectorAll("video")) video.pause();
     const feedback = node("p", { class: "vx-workspace-note", role: "status" });
     const controls = node("div", { class: "vx-actions" });
     const seatFamilies = session.frontier_preview;
@@ -76,18 +78,21 @@ export async function showDuels(panel, api, session, selection) {
     const frontier = duel.lane === "frontier_agent";
     const canVote = frontier ? seats || session.frontier_seat : !session.frontier_seat;
     const zoomMedia = node("div", { class: "lightbox-media" });
+    const zoomActions = node("div", { class: "lightbox-bar" });
     const close = node("button", { class: "pill lightbox-close", type: "button" }, "Close");
     const zoomPlayback = judgePlaybackControls();
-    const dialog = node("dialog", { class: "lightbox", "aria-label": "Candidate preview" }, close, zoomMedia, zoomPlayback.element);
+    const dialog = node("dialog", { class: "lightbox", "aria-label": "Candidate preview" }, zoomActions, zoomMedia, zoomPlayback.element);
     let activeVideos = [];
-    let resume = [];
+    let activeVideo;
+    let resume;
     close.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => {
       zoomMedia.querySelector("video")?.pause();
       zoomPlayback.show();
       zoomMedia.replaceChildren();
       for (const { playback, video } of activeVideos) playback.show(video);
-      for (const video of resume) video.play().catch(() => {});
+      if (resume?.isConnected) playVideo(resume);
+      resume = undefined;
     });
     const assetsBySlot = new Map(duel.arms.map(({ slot, payload }) => [slot, judgeAssets(payload)]));
     const hasView = (id) => [...assetsBySlot.values()].some((assets) => assets.some((asset) => asset.id === id));
@@ -105,40 +110,57 @@ export async function showDuels(panel, api, session, selection) {
         node("div", { class: "judge-preview", "data-preview": label }),
       ];
     });
+    function selectVideo(video) {
+      if (activeVideo === video) return;
+      if (activeVideo) {
+        activeVideo.pause();
+        delete activeVideo.dataset.active;
+      }
+      activeVideo = video;
+      video.dataset.active = "true";
+    }
     function renderPreviews() {
       cards.classList.toggle("is-mobile-preview", mode === "mobile");
       for (const { video } of activeVideos) video.pause();
       activeVideos = [];
-      for (const { slot } of duel.arms) {
+      activeVideo = undefined;
+      for (const { slot, payload } of duel.arms) {
         const target = cards.querySelector(`[data-preview="${slot}"]`);
         if (!target) continue;
         const asset = judgeAsset(assetsBySlot.get(slot), mode);
+        const clip = candidateVideoSrc(payload);
         const label = `${slot} · ${asset.label}`;
         const visual = judgeAssetNode(asset, label);
         const zoom = node("button", { type: "button", "aria-label": `Zoom ${slot}` }, "Zoom");
         zoom.addEventListener("click", () => {
-          resume = activeVideos.map(({ video }) => video).filter((video) => !video.paused);
-          for (const video of resume) video.pause();
+          resume = activeVideo && !activeVideo.paused ? activeVideo : undefined;
+          activeVideo?.pause();
           const expanded = judgeAssetNode(asset, label, "lightbox-node");
+          zoomActions.replaceChildren(...(clip ? [openVideoLink(clip)] : []), close);
           zoomMedia.replaceChildren(expanded);
           zoomPlayback.show(asset.video ? expanded : undefined);
           dialog.showModal();
-          if (asset.video) {
-            expanded.addEventListener("click", () => toggleVideo(expanded));
-            expanded.play().catch(() => {});
-          }
+          if (asset.video) playVideo(expanded);
         });
         target.replaceChildren(node("div", { class: "judge-media" }, visual, node("div", { class: "judge-media-tools" }, zoom)));
         if (asset.video) {
           const playback = judgePlaybackControls();
           playback.show(visual);
-          visual.addEventListener("click", () => toggleVideo(visual));
+          visual.addEventListener("play", () => {
+            if (visual.paused) return;
+            selectVideo(visual);
+            playback.show(visual);
+          });
           target.append(playback.element);
           activeVideos.push({ playback, video: visual });
         }
+        if (clip) target.append(openVideoLink(clip));
       }
-      syncVideoControls(cards);
-      for (const { video } of activeVideos) video.play().catch(() => {});
+      const first = activeVideos[0]?.video;
+      if (first) {
+        selectVideo(first);
+        playVideo(first);
+      }
     }
     for (const [id, label] of selectableModes) {
       const button = node("button", { type: "button", class: "viewport-choice", "aria-pressed": String(id === mode) }, label);
@@ -150,7 +172,6 @@ export async function showDuels(panel, api, session, selection) {
       });
       viewport.append(button);
     }
-    renderPreviews();
     const highlight = (slot) => {
       for (const card of cards.children) card.classList.toggle("vx-chosen", card.dataset.slot === slot || slot === "tie");
     };
@@ -217,5 +238,6 @@ export async function showDuels(panel, api, session, selection) {
       selectableModes.length > 1 ? viewport : null, cards, controls, feedback, dialog,
       duel.base_sha ? node("p", { class: "vx-kicker" }, `Base ${duel.base_sha}`) : null,
     ].filter(Boolean));
+    renderPreviews();
   }
 }

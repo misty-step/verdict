@@ -1,5 +1,6 @@
 import {
-  copyRiffButton, enc, expandIcon, h, kindBadge, lineageTags, liveLink, liveUrl, openLive, mediaNode, mediaTabs, metadataRows, plural, presentation, siteHost, specimenRow, swatchEl,
+  candidateVideoSrc, copyRiffButton, enc, expandIcon, h, kindBadge, lineageTags, liveLink, liveUrl, mediaNode, mediaTabs, metadataRows,
+  openLive, openVideoLink, playVideo, plural, presentation, reduceMotion, siteHost, specimenRow, swatchEl,
 } from "./app-kit.js";
 
 // Rank: the live Elo leaderboard for one Deck, plus a visual dossier inspector for whichever Entry is selected.
@@ -43,6 +44,7 @@ function promotionControl(api, list, row, label) {
 }
 
 export async function showRank(main, { api, deck, session, judge, onJudgeChange, judgeHref, isCurrent, openLightbox }) {
+  main.querySelector("video")?.pause();
   const base = `/api/lists/${enc(deck.list)}/lenses/${enc(deck.lens)}`;
   const judgeQ = judge === "me" ? "" : `?judge=${enc(judge)}`;
   const exports = h("div", { class: "deck-actions rank-exports" },
@@ -159,6 +161,7 @@ export async function showRank(main, { api, deck, session, judge, onJudgeChange,
 }
 
 function renderInspector(panel, item, row, openLightbox) {
+  panel.querySelector("video")?.pause();
   if (!item) { panel.replaceChildren(h("p", { class: "page-sub" }, "Select an entry to inspect it.")); return; }
   const kit = item.brandKit;
   let media = null;
@@ -170,7 +173,9 @@ function renderInspector(panel, item, row, openLightbox) {
       for (const v of frame.querySelectorAll("video")) v.pause();
       const view = tabs.find((t) => t.id === id);
       frame.dataset.tab = id;
-      frame.replaceChildren(mediaNode(kit, view, item.title));
+      const visual = mediaNode(kit, view, item.title);
+      frame.replaceChildren(visual);
+      if (visual instanceof HTMLVideoElement && !reduceMotion.matches) playVideo(visual);
       for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.tab === id));
     };
     buttons.forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
@@ -178,17 +183,20 @@ function renderInspector(panel, item, row, openLightbox) {
     media = h("div", { class: "inspector-media" }, frame,
       h("div", { class: "inspector-tabs" },
         h("div", { class: "media-tabs", role: "group", "aria-label": `${item.title} views` }, ...buttons),
-        h("button", { class: "icon-button", type: "button", "aria-label": `Expand ${item.title} media`, onclick: () => openLightbox(item, frame.dataset.tab) }, expandIcon())));
+        h("button", { class: "icon-button", type: "button", "aria-label": `Expand ${item.title} media`,
+          onclick: () => openLightbox(item, frame.dataset.tab, frame.querySelector("video")) }, expandIcon())));
   } else if (item.preview) {
     media = h("div", { class: "inspector-media" }, h("div", { class: "media-frame inspector-frame" }, h("img", { class: "media-img", src: item.preview, alt: `${item.title} preview`, decoding: "async" })));
   }
   const rows = metadataRows(item);
   const url = kit?.site ?? item.url;
+  const clip = candidateVideoSrc(item);
   panel.replaceChildren(...[
     h("p", { class: "eyebrow" }, row ? `#${row.rank} · ${row.rating.toFixed(1)} Elo · ${row.band}` : "Dossier"),
     h("h2", { class: "inspector-title" }, item.title),
     url ? liveLink(url, `Open ${siteHost(url)}`) : null,
     media,
+    clip ? openVideoLink(clip) : null,
     item.body ? h("p", { class: "inspector-body" }, item.body) : null,
     kit ? h("section", { class: "drawer-section", "aria-label": `${item.title} palette` },
       h("div", { class: "drawer-section-head" }, h("span", { class: "drawer-section-title" }, "Palette")),
