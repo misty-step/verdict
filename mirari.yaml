@@ -1,2 +1,51 @@
-# Mirari v2 discovers intent and proof from the repository layout.
-{}
+# Standing loop declarations for an external runner. Mirari v2 discovers proofs
+# from intent/ and .mirari/proofs/ and does not execute this schedule itself.
+# Cron is UTC. Run commands in Bash with pipefail at the repository root.
+# Retain output and run browser checks with the project dependencies and Chrome installed.
+# A nonzero exit fails the run. Review findings before changing code or data.
+loops:
+  live-watchdog:
+    cron: "*/5 * * * *"
+    intents: [access-verdict, report-service-health]
+    command: >-
+      curl --fail --silent --show-error --max-time 15 https://verdict.mistystep.io/healthz |
+      jq -e 'select(.status == "ok" and .service == "verdict" and .d1 == "ok" and (.release | type == "string" and length > 0))'
+    on_failure: Report the deployed release, check time and health failure to the operator.
+  brand-kit-integrity-gate:
+    cron: "15 2 * * *"
+    intents: [validate-brand-kits, build-a-deck]
+    command: node --test src/brand-kit-gate.test.mjs && node scripts/seed.mjs check
+    on_failure: Report the offending entry, asset or migration.
+  blindness-provenance-fuzz:
+    cron: "30 2 * * *"
+    intents: [enforce-blindness, run-a-blind-duel]
+    command: node --test test/blindness-fuzz.test.mjs test/codenames.test.mjs test/science.test.mjs test/candidate-lineage.test.mjs test/duels.test.mjs test/live-picker.test.mjs
+    on_failure: Report the case and leak category without reproducing sensitive input.
+  browser-instant-flip-smoke:
+    cron: "45 2 * * *"
+    intents: [pick-live-prototypes, copy-riff-brief, serve-judging-media]
+    command: node --test test/live-picker.test.mjs test/judge-media.test.mjs
+    on_failure: Report the browser, viewport and failed interaction.
+  nightly-hone:
+    cron: "0 3 * * *"
+    intents: [judge-a-pair, select-pairs, compute-elo, record-votes, read-and-export-rankings]
+    command: npm test && npm run check
+    on_failure: Report regressions with the failing contract and test evidence.
+  weekly-quintessence-reaper:
+    cron: "30 4 * * 1"
+    intents: [build-a-deck, manage-lenses, browse-deck-queue, export-judgments, collect-taste-feedback, summarize-duel-science]
+    command: mirari check --json
+    review: Inspect duplicate or superseded intent and implementation, stale or missing receipts, and uncovered journeys. File findings with evidence and preserve all current contracts and vote history.
+    on_failure: Report stale or missing proofs and their freshness reasons.
+  sentry-auto-triage:
+    cron: "*/30 * * * *"
+    intents: [report-service-health]
+    secrets: [SENTRY_AUTH_TOKEN]
+    environment: [SENTRY_ORG, SENTRY_PROJECT_ID]
+    command: >-
+      curl --fail --silent --show-error --max-time 20
+      --header "Authorization: Bearer ${SENTRY_AUTH_TOKEN:?}"
+      "https://sentry.io/api/0/organizations/${SENTRY_ORG:?}/issues/?project=${SENTRY_PROJECT_ID:?}&query=is%3Aunresolved&statsPeriod=24h" |
+      jq -e 'map(select(any(.stats["24h"][]?; .[1] > 0)) | {id: .shortId, category: .type, location: .culprit, count, lastSeen, permalink})'
+    review: Group recent unresolved events by fixed error category and known code location. Include issue IDs and recurrence in the triage report and keep request and vote content out.
+    on_failure: Report ingestion or authentication failure without logging the token.
